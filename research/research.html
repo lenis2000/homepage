@@ -147,9 +147,10 @@ nav_weight: 2
     <hr />
     <p class="small text-muted">The text of these works is primarily AI-generated; the human contributors are listed. They are posted on <a href="https://hexagonmath.org" target="_blank">Hexagon<span class="sr-only"> (opens in new tab)</span></a>, and each entry names the AI models used.</p>
 
-    <ol reversed class="my-ul-zebra research-list">
+    <style>.research-list-ai > li::marker { content: "A" counter(list-item) ". "; }</style>
+    <ol reversed class="my-ul-zebra research-list research-list-ai">
     {% for post in ai_works %}
-      <li class="mb-1" style="padding:6px" data-category="AI-generated" data-title="{{post.title | downcase}}" data-basic-search="{{post.title}} {% for coa in post.coauthors %}{{coa.name}} {% endfor %} {{post.hexagon}} AI-generated {{ post.ai-models | join: ' ' }}" data-year="{{post.date | date: '%Y'}}">
+      <li {% if post.cv-number %}value="{{post.cv-number}}" {% endif %}class="mb-1" style="padding:6px" data-category="AI-generated" data-title="{{post.title | downcase}}" data-basic-search="{% if post.cv-number %}A{{post.cv-number}} {% endif %}{{post.title}} {% for coa in post.coauthors %}{{coa.name}} {% endfor %} {{post.hexagon}} AI-generated {{ post.ai-models | join: ' ' }}" data-year="{{post.date | date: '%Y'}}">
         {% for coa in post.coauthors %}{% if coa.noweb != true and coa.name != "Leonid Petrov" %}<a href="{{coa.web}}">{%endif%}{{coa.name}}{% if coa.noweb != true and coa.name != "Leonid Petrov" %}</a>{%endif%}{% unless forloop.last %}, {% endunless %}{% endfor %}.
         <strong><a href="{{site.url}}{{post.url}}"  class="highlighted-item">{{post.title}}</a></strong> ({{post.date | date: '%Y'}})
         {% if post.hexagon %}&bull; <a href="https://hexagonmath.org/abs/{{post.hexagon}}" target="_blank">hexagon:{{post.hexagon}}<span class="sr-only"> (opens in new tab)</span></a>{% endif %}

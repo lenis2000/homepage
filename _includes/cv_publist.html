@@ -43,7 +43,7 @@
 \begin{etaremune}
 \renewcommand{\labelenumi}{[\theenumi]}
 {% for post in ai_works %}
-\item
+\item{% if post.cv-number %}{%raw%}[{[A{%endraw%}{{post.cv-number}}{%raw%}]}]{%endraw%}{% endif %}
 {% for coa in post.coauthors %}{{coa.name}}{% unless forloop.last %}, {% endunless %}{% endfor %}.
 \emph{%raw%}{{%endraw%}{{post.title}}}. {% if post.hexagon %}\href{%raw%}{{%endraw%}https://hexagonmath.org/abs/{{post.hexagon}}{%raw%}}{\texttt{{%endraw%}hexagon:{{post.hexagon}}{%raw%}}}{%endraw%}. {% endif %}{% if post.pages %}{{post.pages}} pages. {% endif %}{% if post.ai-models %}AI models: {{ post.ai-models | join: ", " }}.{% endif %}
 {% endfor %}
