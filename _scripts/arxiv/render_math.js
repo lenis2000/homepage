@@ -104,6 +104,7 @@ const ARXIV_MACROS = {
   '\\n': '\\mathfrak{n}',
   '\\GL': '\\mathrm{GL}',
   '\\SL': '\\mathrm{SL}',
+  '\\CLE': '\\mathrm{CLE}',
   '\\SO': '\\mathrm{SO}',
   '\\SU': '\\mathrm{SU}',
   '\\Sp': '\\mathrm{Sp}',
