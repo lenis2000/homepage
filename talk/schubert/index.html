@@ -1,0 +1,58 @@
+---
+layout: slides
+title: "Random Permutations from Schubert Polynomials"
+description: "Interactive talk on random permutations weighted by principal specializations of Schubert and Grothendieck polynomials (IPAM GSI Reunion Conference, Lake Arrowhead, December 2026)"
+---
+
+<!-- ==================== SLIDES ==================== -->
+
+{% include talk/schubert/title.html %}
+
+<!-- I. Schubert polynomials and the maximum problem -->
+{% include talk/schubert/schubert-def.html %}
+{% include talk/schubert/pipe-dreams.html %}
+{% include talk/schubert/stanley-question.html %}
+{% include talk/schubert/layered.html %}
+
+<!-- II. Random Schubert permutations -->
+{% include talk/schubert/part-sampling.html %}
+{% include talk/schubert/typical-max.html %}
+{% include talk/schubert/local-flips.html %}
+{% include talk/schubert/no-cftp.html %}
+{% include talk/schubert/droops.html %}
+{% include talk/schubert/results-n100.html %}
+{% include talk/schubert/fluctuations.html %}
+
+<!-- III-IV. Computing and the Merzon-Smirnov conjecture -->
+{% include talk/schubert/part-computing.html %}
+{% include talk/schubert/recurrences.html %}
+{% include talk/schubert/implementation.html %}
+{% include talk/schubert/ms-history.html %}
+{% include talk/schubert/counterexample.html %}
+{% include talk/schubert/n18-20.html %}
+{% include talk/schubert/not-lost.html %}
+
+<!-- V. Grothendieck, beta = 1 -->
+{% include talk/schubert/part-grothendieck.html %}
+{% include talk/schubert/groth-beta.html %}
+{% include talk/schubert/groth-permuton.html %}
+
+<!-- VI. Layered maxima for all beta (Panova-Petrov) -->
+{% include talk/schubert/part-layered-beta.html %}
+{% include talk/schubert/pp-blocks.html %}
+{% include talk/schubert/pp-asymptotics.html %}
+{% include talk/schubert/pp-cL.html %}
+{% include talk/schubert/pp-s17.html %}
+
+{% include talk/schubert/open-problems.html %}
+
+<!-- Global: Escape/Enter key blurs input fields for slide navigation -->
+<script>
+document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Escape' || e.key === 'Enter') && document.activeElement &&
+        (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
+        document.activeElement.blur();
+        e.preventDefault();
+    }
+});
+</script>

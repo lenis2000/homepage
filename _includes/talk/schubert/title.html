@@ -1,0 +1,211 @@
+<section class="slide slide-center" id="title" data-title="Title">
+    <style>
+        /* One length unit for the whole slide: 1vw at 16:9, height-bound in wider windows,
+           so the layout keeps its proportions at any window shape. 19.2px at 1920x1080. */
+        #title {
+            --u: min(1vw, calc((100vh - var(--footer-height)) * 16 / 9 / 100));
+            grid-template-columns: calc(15 * var(--u)) minmax(0, 1fr) calc(15 * var(--u));
+            gap: calc(1.5 * var(--u));
+            grid-template-rows: minmax(0, 1fr);
+            align-items: center;
+            padding: calc(1.2 * var(--u)) calc(1.5 * var(--u));
+            text-align: center;
+            overflow: hidden;
+        }
+
+        #title.active {
+            display: grid;
+        }
+
+        #title .collaborator-column {
+            display: grid;
+            grid-template-rows: repeat(2, auto);
+            gap: calc(1.5 * var(--u));
+            justify-items: center;
+            align-content: center;
+            height: 100%;
+            padding-bottom: calc(6 * var(--u));
+        }
+
+        #title .person-card {
+            width: calc(14.5 * var(--u));
+            margin: 0;
+        }
+
+        #title .person-card img {
+            width: 100%;
+            height: auto;
+            aspect-ratio: 1 / 1;
+            object-fit: cover;
+            display: block;
+            box-sizing: border-box;
+            border-radius: calc(0.7 * var(--u));
+            border: 3px solid rgba(35, 45, 75, 0.16);
+            box-shadow: 0 10px 24px rgba(35, 45, 75, 0.16);
+        }
+
+        #title .person-card .person-label {
+            margin-top: calc(0.5 * var(--u));
+            color: var(--slide-navy);
+            font-family: "franklingothic-demi", Arial, sans-serif;
+            font-style: normal;
+            font-size: calc(0.95 * var(--u));
+            letter-spacing: 0.02em;
+            line-height: 1.1;
+            text-align: center;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        #title .title-main {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-evenly;
+            height: 100%;
+        }
+
+        #title .title-main h1 {
+            font-size: calc(3.9 * var(--u));
+            line-height: 1.1;
+            margin: 0;
+        }
+
+        #title .title-main p {
+            margin: 0;
+            line-height: 1.3;
+        }
+
+        #title .author {
+            font-size: calc(2.8 * var(--u));
+        }
+
+        #title .affil {
+            font-size: calc(1.95 * var(--u));
+            color: var(--slide-muted);
+        }
+
+        #title .venue {
+            font-size: calc(1.95 * var(--u));
+            color: var(--slide-muted);
+            margin-top: calc(0.5 * var(--u)) !important;
+        }
+
+        #title .joint-work {
+            font-size: calc(1.75 * var(--u));
+            line-height: 1.45 !important;
+        }
+
+        #title .paper-list {
+            display: inline-grid;
+            grid-template-columns: auto auto;
+            column-gap: calc(0.8 * var(--u));
+            margin-top: calc(0.8 * var(--u));
+            text-align: left;
+        }
+
+        #title .joint-work a {
+            color: #0066cc;
+            text-decoration: underline;
+            white-space: nowrap;
+        }
+
+        #title .permuton-row {
+            display: flex;
+            justify-content: center;
+            gap: calc(3 * var(--u));
+        }
+
+        #title .permuton-row figure {
+            margin: 0;
+        }
+
+        #title .permuton-row img {
+            height: calc(15 * var(--u));
+            width: auto;
+            display: block;
+            border: 1px solid rgba(35, 45, 75, 0.25);
+        }
+
+        #title .permuton-row figcaption {
+            margin-top: calc(0.4 * var(--u));
+            color: var(--slide-muted);
+            font-size: calc(1.25 * var(--u));
+        }
+
+        #title .funding {
+            position: absolute;
+            bottom: calc(1 * var(--u));
+            left: calc(1.5 * var(--u));
+            display: flex;
+            align-items: center;
+            gap: calc(1.5 * var(--u));
+        }
+    </style>
+
+    <div class="collaborator-column" aria-label="Schubert collaborators">
+        <figure class="person-card">
+            <img src="images/person-anderson.jpg" alt="David Anderson" style="object-position: center 30%;">
+            <figcaption class="person-label">David Anderson</figcaption>
+        </figure>
+        <figure class="person-card">
+            <img src="images/person-panova.jpg" alt="Greta Panova" style="object-position: center 25%;">
+            <figcaption class="person-label">Greta Panova</figcaption>
+        </figure>
+    </div>
+
+    <div class="title-main">
+        <h1>Random Permutations from<br>Schubert Polynomials</h1>
+
+        <div>
+        <p class="author">Leonid Petrov</p>
+        <p class="affil">University of Virginia</p>
+        <p class="venue">IPAM GSI Reunion Conference &bull; Lake Arrowhead &bull; December 2026</p>
+        </div>
+
+        <div>
+        <p class="joint-work">
+            Joint works with <strong>David Anderson</strong> (Ohio State), <strong>Alejandro H. Morales</strong> (UQAM / UMass),
+            <br>
+            <strong>Greta Panova</strong> (USC), <strong>Damir Yeliussizov</strong> (KBTU)
+        </p>
+        <div class="joint-work paper-list">
+            <span class="cite">[MPPY]</span>
+            <span>Adv. Math. 480 (2025), <a href="https://arxiv.org/abs/2407.21653" target="_blank" rel="noopener">arXiv:2407.21653<span class="sr-only"> (opens in new tab)</span></a></span>
+            <span class="cite">[APP]</span>
+            <span>Proc. Natl. Acad. Sci. USA 123 (2026), <a href="https://arxiv.org/abs/2603.20104" target="_blank" rel="noopener">arXiv:2603.20104<span class="sr-only"> (opens in new tab)</span></a></span>
+            <span class="cite">[PP]</span>
+            <span><a href="https://hexagonmath.org/abs/2612.00311" target="_blank" rel="noopener">hexagon:2612.00311<span class="sr-only"> (opens in new tab)</span></a></span>
+        </div>
+        </div>
+
+        <div class="permuton-row">
+            <figure>
+                <img src="images/permuton-schubert-n100.png" alt="Density of a random permutation of size 100 weighted by the Schubert specialization">
+                <figcaption>Schubert, n = 100</figcaption>
+            </figure>
+            <figure>
+                <img src="images/permuton-grothendieck-n100.png" alt="Density of a random permutation of size 100 weighted by the Grothendieck specialization">
+                <figcaption>Grothendieck, n = 100</figcaption>
+            </figure>
+        </div>
+    </div>
+
+    <div class="collaborator-column" aria-label="Grothendieck collaborators">
+        <figure class="person-card">
+            <img src="images/person-morales.jpg" alt="Alejandro H. Morales" style="object-position: center 30%;">
+            <figcaption class="person-label">Alejandro H. Morales</figcaption>
+        </figure>
+        <figure class="person-card">
+            <img src="images/person-yeliussizov.jpg" alt="Damir Yeliussizov" style="object-position: center 40%;">
+            <figcaption class="person-label">Damir Yeliussizov</figcaption>
+        </figure>
+    </div>
+
+    <!-- Funding acknowledgment logos -->
+    <div class="funding">
+        <img src="images/nsf-logo.png" alt="NSF" style="height: calc(8 * var(--u));">
+        <img src="images/simons-logo.svg" alt="Simons Foundation" style="height: calc(3 * var(--u));">
+    </div>
+</section>
