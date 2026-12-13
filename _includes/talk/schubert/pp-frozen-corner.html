@@ -1,13 +1,13 @@
 <section class="slide slide-top" id="pp-frozen-corner" data-title="Block factors as frozen corners">
     <h2 class="slide-title">A block factor is a frozen corner</h2>
-    <img src="images/pp-frozen-corner.svg" alt="Left: a bumpless pipe dream whose south-east corner of side n-1 is all crosses. Middle and right: random bumpless pipe dreams of size 64 at beta=1/3 and beta=3 with the arctic ellipse, a corner triangle touching it, and a larger one cutting it" style="display: block; width: calc(82 * var(--u)); height: auto; margin: calc(1.4 * var(--u)) auto 0;">
-    <div style="display: grid; grid-template-columns: minmax(0,6fr) minmax(0,5fr); gap: calc(2 * var(--u)); align-items: start; margin-top: calc(0.8 * var(--u)); font-size: calc(1.5 * var(--u)); line-height: 1.4; text-align: left;">
-        <div style="background: #fff3e0; border-left: calc(0.22 * var(--u)) solid #E57200; padding: calc(0.675 * var(--u)) calc(1.5 * var(--u));">
-            <strong style="color: #E57200;">Frozen corner</strong> <span class="cite">[Kitaev&ndash;Pronko 2019, PP]</span>. Take a random bumpless pipe dream of size \(N=k+n\) with weight <span style="white-space: nowrap;">\(\beta^{\#\mathrm{empty}}(1+\beta)^{\#\mathrm{NW\,bumps}}\),</span> <span style="white-space: nowrap;">\(\beta\gt0\):</span> a free-fermion six-vertex model. Its SE corner of side <span style="white-space: nowrap;">\(n-1\)</span> is <em>frozen</em> if it is all crosses. Then
+    <img src="images/pp-frozen-corner.svg" alt="Left: a bumpless pipe dream whose south-east corner of side n-1 is all crosses. Middle and right: random bumpless pipe dreams of size 64 at beta=1/3 and beta=3 with the arctic ellipse, a corner triangle touching it, and a larger one cutting it" style="display: block; width: calc(87 * var(--u)); height: auto; margin: calc(1.4 * var(--u)) auto 0;">
+    <div style="display: grid; grid-template-columns: minmax(0,6fr) minmax(0,5fr); gap: calc(2 * var(--u)); align-items: start; margin-top: calc(0.8 * var(--u)); line-height: 1.4; text-align: left;">
+        <div style="background: #fff3e0; border-left: calc(0.22 * var(--u)) solid var(--slide-accent); padding: calc(0.675 * var(--u)) calc(1.5 * var(--u));">
+            <strong class="sb-label">Frozen corner</strong> <span class="cite">[Kitaev&ndash;Pronko 2019, PP]</span>. Take a random bumpless pipe dream of size \(N=k+n\) with weight <span style="white-space: nowrap;">\(\beta^{\#\mathrm{empty}}(1+\beta)^{\#\mathrm{NW\,bumps}}\),</span> <span style="white-space: nowrap;">\(\beta\gt0\):</span> a free-fermion six-vertex model. Its SE corner of side <span style="white-space: nowrap;">\(n-1\)</span> is <em>frozen</em> if it is all crosses. Then
             <div style="text-align: center; white-space: nowrap; margin-top: calc(0.4 * var(--u));">\(\displaystyle F(k,n,\beta)=(1+\beta)^{k(n-1)}\big(1+\tfrac1\beta\big)^{\binom n2}\,\mathbb{P}(\text{frozen})\)</div>
         </div>
         <div style="background: #e3f2fd; border-left: calc(0.22 * var(--u)) solid var(--slide-navy); padding: calc(0.675 * var(--u)) calc(1.5 * var(--u));">
-            <strong style="color: var(--slide-navy);">Transition</strong> at \(k/N=\delta=1/\sqrt{1+\beta}\): the corner touches the arctic ellipse.
+            <strong class="sb-label">Transition</strong> at \(k/N=\delta=1/\sqrt{1+\beta}\): the corner touches the arctic ellipse.
             <div>\(k/N\gt\delta\): \(\mathbb{P}(\text{frozen})\to1\) exponentially fast.</div>
             <div>\(k/N\lt\delta\): <span style="white-space: nowrap;">\(\mathbb{P}(\text{frozen})=e^{-cN^2+o(N^2)}\),</span> \(c\gt0\) <span class="cite" style="white-space: nowrap;">[Colomo&ndash;Pronko 2024, PP]</span>.</div>
         </div>
