@@ -19,6 +19,7 @@ class SlidePresenter {
         this.startedAt = null;    // timestamp while the timer runs
         this.elapsedBefore = 0;   // ms counted before the last start
         this.autoStart = true;    // start when the talk leaves its first slide
+        this.lastIndex = null;    // slide of the previous update
         this.notesShown = -1;
         this.marks = engine.slides
             .map((slide, index) => ({
@@ -145,18 +146,22 @@ class SlidePresenter {
     // ==================== Slide State ====================
 
     // Give each mirror the size of the talk window, scaled to the width of its box.
-    // The bar at the top of the talk window covers no slide content there, so the
-    // strip of that height at the bottom of the mirror is cut off.
+    // A mirror has no top bar, so a strip of the bar's height is cut off: at the
+    // bottom, where the slide box of the talk window ends that much above the edge.
     fitFrames() {
         const { width, height } = this.engine.talkSize || { width: 1920, height: 1080 };
         const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--footer-height')) || 0;
+        const stage = document.body.classList.contains('slide-stage');
         this.view.style.setProperty('--talk-ratio', width / (height - bar));
         this.frames.forEach(box => {
             const mirror = box.querySelector('iframe');
             box.style.aspectRatio = `${width} / ${height - bar}`;
             mirror.style.width = `${width}px`;
             mirror.style.height = `${height}px`;
-            mirror.style.transform = `scale(${box.clientWidth / width})`;
+            const scale = box.clientWidth / width;
+            mirror.style.transform = `scale(${scale})`;
+            // On the fixed stage the slide lies below the bar, so the strip to cut is on top
+            mirror.style.top = stage ? `${-bar * scale}px` : '0';
         });
     }
 
@@ -165,10 +170,13 @@ class SlidePresenter {
         if (!engine.talkSize) return;
         const index = engine.current;
         const slide = engine.slides[index];
-        if (this.autoStart && index > 0) {
+        // Start on leaving the first slide, or when the view opens later in the talk;
+        // not on a mere update (a resize) after Reset
+        if (this.autoStart && index > 0 && (this.lastIndex === null || this.lastIndex === 0)) {
             this.autoStart = false;
             this.start();
         }
+        this.lastIndex = index;
         this.fitFrames();
 
         const steps = engine.getFragments(slide).length + engine.getMaxSimStep(slide.id);
@@ -188,6 +196,7 @@ class SlidePresenter {
             this.notesShown = index;
             const notes = slide.querySelector('aside.notes');
             this.notes.innerHTML = notes ? notes.innerHTML : '';
+            this.notes.scrollTop = 0;
         }
         this.tick();
     }

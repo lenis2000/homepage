@@ -80,8 +80,9 @@
 
 /* Footer bar height, and the box of a slide.
    --u is the slide length unit: 1/100 of the width of the largest 16:9 box that
-   fits in the window, so 19.2px on a 1920x1080 projector. Sizes written in --u
-   keep their proportions in a window of any shape. */
+   fits in the window under the top bar. In a 1920x1080 window that box is 1877x1056,
+   so --u is 18.77px; on a printed 1920x1080 page, which has no bar, it is 19.2px.
+   Sizes written in --u keep their proportions in a window of any shape. */
 :root {
     --footer-height: 24px;
     --u: min(1vw, calc((100vh - var(--footer-height)) * 16 / 900));
@@ -132,13 +133,13 @@
 
 /* ==================== Fixed 16:9 Stage (front matter `stage: true`) ==================== */
 
-/* The slide is a 16:9 box centered in the window. For talks whose slides are sized
-   in --u; the defaults below equal the vw/rem defaults at 1920x1080. */
+/* The slide is a 16:9 box centered in the window below the top bar. For talks whose
+   slides are sized in --u; the defaults below equal the vw/rem defaults at 1920x1080. */
 .slide-stage {
     --slide-w: calc(100 * var(--u));
     --slide-h: calc(56.25 * var(--u));
     --slide-x: calc((100vw - var(--slide-w)) / 2);
-    --slide-y: calc((100vh - var(--footer-height) - var(--slide-h)) / 2);
+    --slide-y: calc(var(--footer-height) + (100vh - var(--footer-height) - var(--slide-h)) / 2);
     background: #111111;
 }
 
@@ -830,9 +831,14 @@
     background: #ffffff;
 }
 
-/* Leave room below the current slide for the timer */
+/* Leave room below the current slide for the timer, and below the next slide for
+   the notes, whatever the shape of the talk window */
 .slide-presenter-main .slide-presenter-frame {
     max-width: calc((100vh - 15rem) * var(--talk-ratio, 1.8));
+}
+
+.slide-presenter-side .slide-presenter-frame {
+    max-width: calc(45vh * var(--talk-ratio, 1.8));
 }
 
 .slide-presenter-frame iframe {
@@ -955,6 +961,11 @@
 .slide-print-bar a {
     color: var(--slide-accent);
     text-decoration: underline;
+}
+
+.slide-print-bar button:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .slide-print-bar button {
@@ -1154,13 +1165,14 @@
         font-size: 1.3rem;
     }
 
-    .slide-columns {
+    /* Not on the fixed stage, which keeps its layout at any window size */
+    body:not(.slide-stage) .slide-columns {
         gap: 2rem;
     }
 }
 
 @media screen and (max-width: 768px) {
-    .slide-columns {
+    body:not(.slide-stage) .slide-columns {
         grid-template-columns: 1fr;
         gap: 1rem;
     }

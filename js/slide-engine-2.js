@@ -48,6 +48,9 @@ class SlideEngine {
         this.mode = 'main';           // 'main' (talk window), 'presenter', 'mirror' or 'print'
         this.stateListeners = [];     // called after every change of slide or build step
         this.thumbnails = new Set();  // thumbnails kept at the size of their box
+        this.staleThumbnails = new Set();   // slides left since their thumbnail was made
+        this.printStageCopies = new Map();  // slide index -> frozen copies of its build stages
+        this.pendingState = null;     // state to reach once the slide's simulations register
     }
 
     init() {
@@ -77,6 +80,8 @@ class SlideEngine {
         if (mirror) {
             this.options.showProgress = false;
             this.options.showNav = false;
+            // 0: the slide of the talk window; 1: the slide after it
+            this.mirrorOffset = Number(params.get('offset')) || 0;
         }
 
         // Create live region for announcements
@@ -163,7 +168,9 @@ class SlideEngine {
             <button type="button">Print or save as PDF</button>
             <span>In the print dialog, turn off "Headers and footers".</span>
         `;
-        bar.querySelector('button').addEventListener('click', () => window.print());
+        this.printButton = bar.querySelector('button');
+        this.printButton.disabled = this.printStages;
+        this.printButton.addEventListener('click', () => window.print());
         document.body.prepend(bar);
         this.printCount = bar.querySelector('.slide-print-count');
         this.updatePrintCount();
@@ -176,31 +183,53 @@ class SlideEngine {
             : `${pages} pages`;
     }
 
-    // Step each slide through its builds (fragments, then simulation steps) and put a
-    // frozen copy of every stage but the last before the slide, which ends in its final build
     buildPrintStages() {
-        this.slides.forEach((slide, index) => {
-            const fragments = this.getFragments(slide).length;
-            const sims = this.getSimsForSlide(slide.id);
-            const stages = fragments + this.getMaxSimStep(slide.id);
-            for (let stage = 0; stage <= stages; stage++) {
-                if (stage <= fragments) {
-                    this.showFragmentsUpTo(slide, stage);
-                } else {
-                    sims.forEach(({ sim }) => {
-                        if (typeof sim.onStep === 'function') sim.onStep(stage - fragments);
-                    });
-                }
-                if (stage < stages) {
-                    const copy = this.createThumbnail(index, Math.min(stage, fragments));
-                    copy.className = 'slide-print-stage';
-                    this.scaleThumbnail(copy, 1);
-                    slide.before(copy);
-                }
+        this.slides.forEach((_, index) => this.buildSlideStages(index));
+        this.printStagesBuilt = true;
+        this.printButton.disabled = false;
+        this.updatePrintCount();
+    }
+
+    // Step a slide through its builds (fragments, then simulation steps) and put a frozen
+    // copy of every stage but the last before the slide, which ends in its final build.
+    // The steps run in one task, right after onSlideEnter, as when the engine restores a
+    // slide on the way back: a simulation then draws each step without animating it.
+    buildSlideStages(index) {
+        const slide = this.slides[index];
+        (this.printStageCopies.get(index) || []).forEach(copy => copy.remove());
+        const copies = [];
+        const fragments = this.getFragments(slide).length;
+        const sims = this.getSimsForSlide(slide.id);
+        const stages = fragments + this.getMaxSimStep(slide.id);
+        sims.forEach(({ sim }) => {
+            if (typeof sim.onSlideEnter === 'function') sim.onSlideEnter();
+        });
+        for (let stage = 0; stage <= stages; stage++) {
+            if (stage <= fragments) {
+                this.showFragmentsUpTo(slide, stage);
+            } else {
+                this.stepPrintSimulations(sims, stage - fragments);
+            }
+            if (stage < stages) {
+                const copy = this.createThumbnail(index, Math.min(stage, fragments));
+                copy.className = 'slide-print-stage';
+                this.scaleThumbnail(copy, 1);
+                slide.before(copy);
+                copies.push(copy);
+            }
+        }
+        this.printStageCopies.set(index, copies);
+    }
+
+    // One simulation step in the print view, dispatched as nextSimStep does it
+    stepPrintSimulations(sims, step) {
+        sims.forEach(({ sim, step: registeredStep }) => {
+            if (typeof sim.onStep === 'function') {
+                sim.onStep(step);
+            } else if (step === registeredStep && typeof sim.start === 'function') {
+                sim.start();
             }
         });
-        this.printStagesBuilt = true;
-        this.updatePrintCount();
     }
 
     // ==================== UI Building ====================
@@ -399,6 +428,7 @@ class SlideEngine {
             item.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    e.stopPropagation(); // Space would also advance the talk
                     this.goTo(index);
                     this.toggleJumpMenu(false);
                 }
@@ -484,6 +514,13 @@ class SlideEngine {
     toggleHelp(forceState) {
         this.helpOpen = forceState !== undefined ? forceState : !this.helpOpen;
         this.helpOverlay.hidden = !this.helpOpen;
+        if (this.helpOpen) this.releaseNavFocus();
+    }
+
+    // An overlay covers the top bar: a button focused there must not take Enter or Space
+    releaseNavFocus() {
+        const active = document.activeElement;
+        if (active && active.closest('.slide-nav')) active.blur();
     }
 
     buildBuildOverlay() {
@@ -501,6 +538,13 @@ class SlideEngine {
             if (e.target === overlay) {
                 this.toggleBuildOverlay(false);
             }
+        });
+
+        // The overflow marks of an open overlay follow the window size
+        window.addEventListener('resize', () => {
+            if (!this.buildOverlayOpen || this.mode !== 'main') return;
+            clearTimeout(this.overflowTimer);
+            this.overflowTimer = setTimeout(() => this.measureOverflow(), 300);
         });
     }
 
@@ -543,8 +587,7 @@ class SlideEngine {
                 });
             });
 
-            // Sort by order
-            buildSteps.sort((a, b) => a.order - b.order);
+            // Listed as they run: all fragments, then the simulation steps
 
             const isCurrent = index === this.current;
             html += `<div class="slide-build-item${isCurrent ? ' current' : ''}">`;
@@ -579,6 +622,7 @@ class SlideEngine {
         this.buildOverlayOpen = shouldOpen;
 
         if (shouldOpen) {
+            this.releaseNavFocus();
             this.updateBuildOverlay();
             if (this.mode === 'main') this.measureOverflow();
         }
@@ -588,8 +632,10 @@ class SlideEngine {
     // Lay out a hidden full-size copy of every slide, in its final build, and flag
     // in the build overlay the slides whose content does not fit
     measureOverflow() {
+        if (this.overflowProbe) this.overflowProbe.remove();
         const probe = document.createElement('div');
         probe.className = 'slide-overflow-probe';
+        this.overflowProbe = probe;
         const copies = this.slides.map((_, index) => {
             const thumb = this.createThumbnail(index);
             this.scaleThumbnail(thumb, 1);
@@ -600,12 +646,14 @@ class SlideEngine {
 
         // Wait for the images of the copies before measuring
         setTimeout(() => {
+            if (this.overflowProbe !== probe) return; // a newer measurement runs
             copies.forEach((copy, index) => {
                 const excess = Math.max(copy.scrollWidth - copy.clientWidth, copy.scrollHeight - copy.clientHeight);
                 const flag = this.buildOverlay.querySelector(`.slide-build-overflow[data-index="${index}"]`);
-                if (flag && excess > 2) flag.textContent = `overflows by ${excess}px`;
+                if (flag) flag.textContent = excess > 2 ? `overflows by ${excess}px` : '';
             });
             probe.remove();
+            this.overflowProbe = null;
         }, 300);
     }
 
@@ -618,6 +666,7 @@ class SlideEngine {
         const host = document.createElement('div');
         host.className = 'slide-thumb';
         host.setAttribute('aria-hidden', 'true');
+        host.inert = true; // links of the copy stay out of the tab order
         const root = host.attachShadow({ mode: 'open' });
         document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => {
             root.appendChild(node.cloneNode(true));
@@ -684,15 +733,18 @@ class SlideEngine {
     observeThumbnail(host) {
         if (!this.thumbnailObserver) {
             this.thumbnailObserver = new ResizeObserver(entries => entries.forEach(entry => this.fitThumbnail(entry.target)));
-            window.addEventListener('resize', () => {
-                this.thumbnails.forEach(thumb => {
-                    if (thumb.isConnected) this.fitThumbnail(thumb);
-                    else this.thumbnails.delete(thumb);
-                });
-            });
+            // After the frame, when the slides have their new size
+            window.addEventListener('resize', () => requestAnimationFrame(() => this.fitThumbnails()));
         }
         this.thumbnails.add(host);
         this.thumbnailObserver.observe(host);
+    }
+
+    fitThumbnails() {
+        this.thumbnails.forEach(thumb => {
+            if (thumb.isConnected) this.fitThumbnail(thumb);
+            else this.thumbnails.delete(thumb);
+        });
     }
 
     fitThumbnail(host) {
@@ -729,12 +781,40 @@ class SlideEngine {
         this.thumbnailsStarted = true;
     }
 
-    // Canvases are drawn as the talk goes on: show their current pixels
+    // A slide changes while it is shown (builds, simulations, canvases), so its thumbnail
+    // is made again after the talk has left it: in idle time, or when the menu opens
+    remakeThumbnail(index) {
+        const old = this.jumpItems[index].querySelector('.slide-thumb');
+        if (!old) return; // not made yet: the queue will make it from the current slide
+        const thumb = this.createThumbnail(index);
+        this.thumbnails.delete(old);
+        this.thumbnailObserver.unobserve(old);
+        old.replaceWith(thumb);
+        this.observeThumbnail(thumb);
+        this.fitThumbnail(thumb);
+    }
+
+    scheduleThumbnailRefresh() {
+        if (this.thumbnailRefreshScheduled || !this.thumbnailsStarted) return;
+        this.thumbnailRefreshScheduled = true;
+        const refresh = () => {
+            this.thumbnailRefreshScheduled = false;
+            const index = [...this.staleThumbnails].find(i => i !== this.current);
+            if (index === undefined) return;
+            this.staleThumbnails.delete(index);
+            this.remakeThumbnail(index);
+            this.scheduleThumbnailRefresh();
+        };
+        if (window.requestIdleCallback) window.requestIdleCallback(refresh, { timeout: 2000 });
+        else setTimeout(refresh, 500);
+    }
+
+    // On opening: the current slide and the slides not yet refreshed, and the sizes
     refreshJumpThumbnails() {
-        this.jumpItems.forEach((item, index) => {
-            const thumb = item.querySelector('.slide-thumb');
-            if (thumb) this.copyCanvases(this.slides[index], thumb.shadowRoot);
-        });
+        this.staleThumbnails.add(this.current);
+        this.staleThumbnails.forEach(index => this.remakeThumbnail(index));
+        this.staleThumbnails.clear();
+        this.fitThumbnails();
     }
 
     // ==================== Presenter Sync ====================
@@ -744,18 +824,21 @@ class SlideEngine {
     }
 
     // Id shared by a talk window, the presenter window it opened and the mirror frames
-    // of that. The talk window keeps it per tab, so a reload keeps the group; the
-    // others have it in their URL.
+    // of that. The presenter and the mirrors have it in their URL. The talk window keeps
+    // it in session storage, so a reload keeps the group. A tab opened from the talk
+    // window starts with a copy of that storage: it is not a reload, and takes a new id.
     pairId() {
         if (this.mode !== 'main') {
             return new URLSearchParams(window.location.search).get(this.mode);
         }
-        let id = sessionStorage.getItem('slide-engine-pair');
-        if (!id) {
-            id = Math.random().toString(36).slice(2, 10);
-            sessionStorage.setItem('slide-engine-pair', id);
+        if (!this.pair) {
+            const [navigation] = performance.getEntriesByType('navigation');
+            const reloaded = navigation && ['reload', 'back_forward'].includes(navigation.type);
+            this.pair = (reloaded && sessionStorage.getItem('slide-engine-pair')) ||
+                Math.random().toString(36).slice(2, 10);
+            sessionStorage.setItem('slide-engine-pair', this.pair);
         }
-        return id;
+        return this.pair;
     }
 
     bindPeers() {
@@ -765,6 +848,8 @@ class SlideEngine {
         // Mirrors take the size of the talk window
         if (this.mode === 'main') window.addEventListener('resize', () => this.postState());
         this.channel.postMessage({ type: 'hello', mode: this.mode });
+        // A presenter that was opened first learns where the talk is
+        if (this.mode === 'main') this.postState();
     }
 
     // The talk window alone moves through the talk and reports its state. The presenter
@@ -824,16 +909,17 @@ class SlideEngine {
         this.showFragmentsUpTo(slide, this.currentFragment);
         while (this.currentSimStep < simStep && this.nextSimStep()) { /* step forward */ }
         while (this.currentSimStep > simStep && this.prevSimStep()) { /* step back */ }
+        // Steps of simulations that have not registered yet are made up in registerSimulation
+        this.pendingState = this.currentSimStep < simStep ? { index, fragment, simStep } : null;
         this.stateChanged();
     }
 
     // Mirror with ?offset=1: the slide after the talk's, at its first build and paused
     applyMirrorState(state) {
-        const offset = Number(new URLSearchParams(window.location.search).get('offset')) || 0;
-        if (offset === 0) {
+        if (this.mirrorOffset === 0) {
             this.applyState(state);
-        } else if (state.index + offset < this.slides.length) {
-            this.goTo(state.index + offset);
+        } else if (state.index + this.mirrorOffset < this.slides.length) {
+            this.goTo(state.index + this.mirrorOffset);
             this.pauseAllSimulations(this.slides[this.current].id);
         }
     }
@@ -903,6 +989,7 @@ class SlideEngine {
             this.sendCommand({ action: 'next' });
             return;
         }
+        this.pendingState = null;
         // First try to show next fragment
         if (this.nextFragment()) {
             return;
@@ -922,6 +1009,7 @@ class SlideEngine {
             this.sendCommand({ action: 'prev' });
             return;
         }
+        this.pendingState = null;
         // First try to go back simulation step
         if (this.prevSimStep()) {
             return;
@@ -955,6 +1043,7 @@ class SlideEngine {
             this.sendCommand({ action: 'goTo', index, direction: options.direction });
             return;
         }
+        this.pendingState = null;
         const opts = { updateHash: true, direction: 'jump', ...options };
         // direction: 'forward' (from prev slide), 'backward' (from next slide), 'jump' (menu/hash)
         if (index < 0 || index >= this.slides.length) return;
@@ -980,6 +1069,10 @@ class SlideEngine {
         this.showFragmentsUpTo(prevSlide, 0);
 
         // Update visibility and accessibility
+        if (this.mode === 'main') {
+            this.staleThumbnails.add(prevIndex);
+            this.scheduleThumbnailRefresh();
+        }
         prevSlide.classList.remove('active');
         prevSlide.setAttribute('aria-hidden', 'true');
         nextSlide.classList.add('active');
@@ -1012,9 +1105,12 @@ class SlideEngine {
             // Start step-0 sims (auto-start)
             this.startSimulationsUpToStep(nextSlide.id, 0);
         } else if (direction === 'backward') {
-            // Coming from next slide - restore to saved state or max
-            const targetFragment = savedState.fragment || fragments.length;
-            const targetSimStep = savedState.simStep || maxSimStep;
+            // Coming from next slide - restore the build the slide was left in; the full
+            // build when it was left at its start or not visited. Simulation steps come
+            // after all fragments, so the saved pair is taken as a whole.
+            const resume = savedState.fragment > 0 || savedState.simStep > 0;
+            const targetFragment = resume ? savedState.fragment : fragments.length;
+            const targetSimStep = resume ? savedState.simStep : maxSimStep;
 
             this.showFragmentsUpTo(nextSlide, targetFragment);
             this.currentFragment = targetFragment;
@@ -1105,6 +1201,7 @@ class SlideEngine {
     toggleJumpMenu(forceState) {
         const shouldOpen = forceState !== undefined ? forceState : !this.jumpMenuOpen;
         this.jumpMenuOpen = shouldOpen;
+        if (shouldOpen) this.releaseNavFocus();
         this.jumpMenu.hidden = !shouldOpen;
         this.setJumpMenuTabbable(shouldOpen);
 
@@ -1120,7 +1217,9 @@ class SlideEngine {
             // Focus the input and clear it
             this.jumpInput.value = '';
             this.updateJumpSearch();
-            setTimeout(() => this.jumpInput.focus({ preventScroll: true }), 50);
+            setTimeout(() => {
+                if (this.jumpMenuOpen) this.jumpInput.focus({ preventScroll: true });
+            }, 50);
         } else if (this.jumpMenu.contains(document.activeElement)) {
             document.activeElement.blur();
         }
@@ -1152,6 +1251,8 @@ class SlideEngine {
         if (node.nodeType === Node.TEXT_NODE) return node.data;
         if (node.nodeType !== Node.ELEMENT_NODE) return '';
         if (node.matches('script, style, template, noscript, .sr-only')) return '';
+        // Speaker notes must not show in the search results of the talk window
+        if (this.mode === 'main' && node.matches('aside.notes')) return '';
         if (node.matches('img')) return ` ${node.alt} `;
         if (node.matches('.katex')) {
             const tex = node.querySelector('annotation[encoding="application/x-tex"]');
@@ -1362,18 +1463,29 @@ class SlideEngine {
         // Sort by step
         this.simulations.get(slideId).sort((a, b) => a.step - b.step);
 
-        // The print view shows every slide in its final build, unless it prints
-        // the build stages one by one (buildPrintStages)
         if (this.mode === 'print') {
-            if (typeof simulation.onSlideEnter === 'function') simulation.onSlideEnter();
-            for (let s = 1; s <= (simulation.steps || 0) && !this.printStages; s++) {
-                if (typeof simulation.onStep === 'function') simulation.onStep(s);
+            const index = this.slides.findIndex(slide => slide.id === slideId);
+            if (!this.printStages) {
+                // Every slide in its final build
+                if (typeof simulation.onSlideEnter === 'function') simulation.onSlideEnter();
+                for (let s = 1; s <= Math.max(simulation.steps || 0, step); s++) {
+                    this.stepPrintSimulations([{ sim: simulation, step }], s);
+                }
+            } else if (this.printStagesBuilt && index >= 0) {
+                // Registered after the build pass: build the stages of its slide again
+                this.buildSlideStages(index);
+                this.updatePrintCount();
+            } else if (typeof simulation.onSlideEnter === 'function') {
+                simulation.onSlideEnter();
             }
             return;
         }
 
-        // The presenter window runs no slides
-        if (this.mode === 'presenter') return;
+        // The presenter window runs no slides, but its panel counts their steps
+        if (this.mode === 'presenter') {
+            this.stateListeners.forEach(listener => listener());
+            return;
+        }
 
         // If this slide is already active, call onSlideEnter now
         // (handles case where simulation registers after initial goTo)
@@ -1381,6 +1493,14 @@ class SlideEngine {
         if (currentSlide && currentSlide.id === slideId) {
             if (typeof simulation.onSlideEnter === 'function') {
                 simulation.onSlideEnter();
+            }
+            // The preview of the next slide stays paused
+            if (this.mode === 'mirror' && this.mirrorOffset > 0 && typeof simulation.pause === 'function') {
+                simulation.pause();
+            }
+            // A state received before this simulation existed is completed now
+            if (this.pendingState && this.pendingState.index === this.current) {
+                this.applyState(this.pendingState);
             }
         }
     }
