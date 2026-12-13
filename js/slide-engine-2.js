@@ -200,19 +200,18 @@ class SlideEngine {
         (this.printStageCopies.get(index) || []).forEach(copy => copy.remove());
         const copies = [];
         const sims = this.getSimsForSlide(slide.id);
-        // Enter the slide as goTo does on a jump; a second pass first leaves it, for
-        // the simulations that the earlier pass had entered
+        // Enter the slide as goTo does on a jump. A second pass first leaves it and
+        // clears what the earlier pass drew, for the simulations that pass had entered;
+        // this comes before the entry, which may draw the first build.
         sims.forEach(({ sim }) => {
             if (!this.printEntered.has(sim)) return;
             if (typeof sim.onSlideLeave === 'function') sim.onSlideLeave();
             if (typeof sim.pause === 'function') sim.pause();
+            if (typeof sim.printReset === 'function') sim.printReset();
         });
         sims.forEach(({ sim }) => this.printEntered.add(sim));
         this.notifySlideEnter(slide.id);
         this.resetAllSimulations(slide.id);
-        sims.forEach(({ sim }) => {
-            if (typeof sim.printReset === 'function') sim.printReset();
-        });
         this.pauseAllSimulations(slide.id);
         // Counted after the entry, which may add fragments
         const fragments = this.getFragments(slide).length;
