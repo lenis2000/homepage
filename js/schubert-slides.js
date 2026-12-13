@@ -171,6 +171,42 @@ document.addEventListener('DOMContentLoaded', () => {
     ctx.stroke();
   }
 
+  // One color per pipe, by its column at the bottom, so that crossings can be followed.
+  const pipeColors = ['#1f77c9', '#c8102e', '#2a9134', '#7b3fa0', '#232d4b',
+    '#00929c', '#d6479a', '#8a5a2b', '#8f9a00'];
+  function coloredPipes(ctx, board) {
+    const up = board.map((_, j) => j);
+    const paths = board.map(() => new Path2D());
+    for (let y = board.length - 1; y >= 0; y--) {
+      let right;
+      board[y].forEach((v, x) => {
+        if ((v & 5) === 5) {
+          paths[up[x]].moveTo(x + .5, y);
+          paths[up[x]].lineTo(x + .5, y + 1);
+        }
+        if ((v & 10) === 10) {
+          paths[right].moveTo(x, y + .5);
+          paths[right].lineTo(x + 1, y + .5);
+        }
+        if (v === tile.r) {
+          right = up[x];
+          paths[right].moveTo(x + .5, y + 1);
+          paths[right].arcTo(x + .5, y + .5, x + 1, y + .5, .5);
+        }
+        if (v === tile.j) {
+          up[x] = right;
+          paths[right].moveTo(x, y + .5);
+          paths[right].arcTo(x + .5, y + .5, x + .5, y, .5);
+        }
+      });
+    }
+    ctx.lineWidth = .14;
+    paths.forEach((path, i) => {
+      ctx.strokeStyle = pipeColors[i];
+      ctx.stroke(path);
+    });
+  }
+
   register('local-flips', [8800, null], (slide, step, t) => {
     if (!step) return;
     const ctx = grid(slide.querySelector('canvas'), 9);
@@ -184,7 +220,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ctx.lineWidth = .06;
       ctx.strokeRect(c-1, r-1, 2, 2);
     }
-    pipes(ctx, boards[index]);
+    coloredPipes(ctx, boards[index]);
     slide.querySelector('.sb-counter span').textContent = t < 1
       ? 'Distinct configurations: ' + visited + ' / 16'
       : '16 / 16 visited';
