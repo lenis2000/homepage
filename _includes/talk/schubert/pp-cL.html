@@ -1,4 +1,46 @@
-<section class="slide slide-top" id="pp-cL" data-title="Layered growth constant">
-    <h2 class="slide-title">The layered growth constant <span style="text-transform: none;">\(c_L(\beta)\)</span></h2>
-<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,6fr) minmax(0,5fr); gap: 2vw; margin-top: 2.5vh; padding: 0 1vw; font-size: clamp(1.2rem, 2.2vw, 1.8rem); text-align: left;"><div style="display: flex; flex-direction: column; gap: 1.5vh; justify-content: flex-start; "><div style="background: #fff3e0; border-left: 4px solid #E57200; padding: 1.2vh 1.5vw; "><strong style="color: #E57200;">Theorem</strong> <span class="cite">[PP]</span>. The limit \(c_L(\beta)=\lim_M M^{-2}\log_2\max_{w\in L_M}\Upsilon_w(\beta)\) over layered \(w\) exists, and \[ c_L(\beta)=\frac{1}{\log2}\sup_{0\le\mathsf{k}\lt 1}\frac{h_{\mathsf{x}}(\mathsf{k})}{1-\mathsf{k}^2}. \]</div><div style="background: #f5f5f5; border-left: 4px solid var(--slide-accent); padding: 1.2vh 1.5vw; "><strong style="color: var(--slide-accent);">\(\beta\ge1\):</strong> \(c_L(\beta)=\frac12\log_2(1+\beta)\), also the growth constant of the max and of the sum over all of the symmetric group \(S_M\). Layered is asymptotically optimal.</div><div style="background: #e3f2fd; border-left: 4px solid var(--slide-navy); padding: 1.2vh 1.5vw; "><strong style="color: var(--slide-navy);">\(-1\lt \beta\lt 1\):</strong> block boundaries of maximizers \(\to\{\alpha^j\}_{j\ge0}\cup\{0\}\) (geometric), \(\alpha=\alpha(\beta)\) explicit. \(\beta=0\) recovers \(\alpha=0.4331\ldots\), \(c_L(0)=0.2932\ldots\)</div><div style="background: #f5f5f5; border-left: 4px solid var(--slide-accent); padding: 1.2vh 1.5vw; "><strong style="color: var(--slide-accent);">Corner at \(\beta=1\):</strong> the slope of \(c_L\) jumps from \(\approx0.24\) to \(\approx0.36\).<div style="margin-top: 0.8vh;"><strong style="color: var(--slide-accent);">For \(\beta\gt 1\):</strong> the number of blocks of a maximizer grows like \(\sqrt M\), and their sizes form an arithmetic progression (not a geometric one). The next term of \(\log\max\) is of order \(-M^{3/2}\).</div></div></div><div style="display: flex; flex-direction: column; gap: 1.5vh; justify-content: flex-start; "><figure style="margin: 0; text-align: center;"><img src="images/pp-cL.png" alt="Plot of the layered growth constant c_L(beta) for beta between -1 and 3" style="max-width: 100%; max-height: 66vh; object-fit: contain;"><figcaption style="font-size: clamp(1.2rem, 2vw, 1.6rem); color: var(--slide-muted);">Solid: \(c_L(\beta)\). Dashed: \(\frac12\log_2\max(1,1+\beta)\).</figcaption></figure><div style="background: #fff3e0; border-left: 4px solid #E57200; padding: 1.2vh 1.5vw; "><strong style="color: #E57200;">\(\beta\)-Merzon&ndash;Smirnov</strong> <span class="cite">[PP]</span>. In \(S_{17}\), \(u^*\) beats every layered permutation for \(-\tfrac{75}{65536}\le\beta\le\tfrac{523}{131072}\), about \(-0.0011\le\beta\le0.004\).</div></div></div>
+<section class="slide slide-top schubert-build" id="pp-cL" data-title="Layered growth constant">
+  <h2 class="slide-title">The layered growth constant <span style="text-transform: none;">\(c_L(\beta)\)</span></h2>
+  <div class="sb-columns">
+    <div class="sb-stack">
+      <div class="sb-note sb-gold">
+        <b>Theorem</b> <span class="cite">[PP]</span>. The limit over layered permutations exists.
+        \[ c_L(\beta)=\lim_{M\to\infty}\frac{\log_2\max_{w\in L_M}\Upsilon_w(\beta)}{M^2}
+        =\frac{1}{\log 2}\sup_{0\le\mathsf{k}\lt 1}\frac{h_{\mathsf{x}}(\mathsf{k})}{1-\mathsf{k}^2}. \]
+      </div>
+      <div class="sb-note sb-blue">
+        <b>\(-1\lt\beta\lt1\)</b> &ensp; Block boundaries of maximizers converge to the geometric sequence \(\{\alpha^j\}_{j\ge0}\cup\{0\}\), with \(\alpha=\alpha(\beta)\) explicit.
+        At \(\beta=0\), \(\alpha=0.4331\ldots\) and \(c_L(0)=0.2932\ldots\)
+      </div>
+      <div class="sb-note" data-from="1">
+        <b>Corner at \(\beta=1\).</b> The slope jumps from \(\approx0.24\) to \(\approx0.36\).
+        <div>For \(\beta\ge1\), \(c_L(\beta)=\tfrac12\log_2(1+\beta)\), also the growth constant of the maximum and the sum over \(S_M\). Layered is asymptotically optimal.</div>
+      </div>
+      <div class="sb-note" data-from="2">
+        <b>\(\beta\gt1\)</b> &ensp; The number of blocks grows like \(\sqrt M\), with sizes asymptotically in arithmetic progression. The next term of \(\log\max\) is of order \(-M^{3/2}\).
+      </div>
+      <div class="sb-small" data-from="3">
+        <strong>\(\beta\)-Merzon&ndash;Smirnov</strong> <span class="cite">[PP]</span>. In \(S_{17}\), \(u^*\) beats every layered permutation
+        <div>for \(-\tfrac{75}{65536}\le\beta\le\tfrac{523}{131072}\), about \(-0.0011\le\beta\le0.004\).</div>
+      </div>
+    </div>
+    <div class="sb-stack">
+      <figure>
+        <svg class="sb-plot" viewBox="0 0 1335 792" role="img" aria-label="The layered growth constant versus beta">
+          <image href="images/pp-cL.png" width="1335" height="792"/>
+          <line y2="726" stroke="#d46600" stroke-width="4" stroke-dasharray="10 9"/>
+          <circle r="17" fill="#e57200" stroke="white" stroke-width="4"/>
+        </svg>
+        <figcaption>Solid: \(c_L(\beta)\). Dashed: \(\frac12\log_2\max(1,1+\beta)\).</figcaption>
+      </figure>
+      <figure class="sb-optimum">
+        <canvas width="800" height="800" role="img" aria-label="Optimal layered permutation of size 80"></canvas>
+        <figcaption>
+          <strong class="sb-beta"></strong>
+          <div>Optimal blocks, \(M=80\)</div>
+          <div class="sb-sizes"></div>
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+  <script type="application/json" id="schubert-blocks">{% include talk/schubert/blocks.json %}</script>
 </section>

@@ -1,0 +1,250 @@
+/* Same stage on both RBPD slides so the board stays fixed between builds. */
+.schubert-build {
+  --unit: min(1vw, 1.78vh);
+  font-size: calc(1.55 * var(--unit));
+  line-height: 1.34;
+  padding-bottom: 3vh;
+}
+
+.schubert-build .sb-columns {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 4vw;
+  margin: 3vh 1vw 0;
+}
+
+.schubert-build .sb-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2.2vh;
+}
+
+.schubert-build .sb-note {
+  background: #f5f5f5;
+  border-left: 4px solid var(--slide-accent);
+  padding: 1.5vh 1.35vw;
+}
+
+.schubert-build .sb-note b {
+  color: #ad4e00;
+}
+
+.schubert-build .sb-blue {
+  background: #e3f2fd;
+  border-color: var(--slide-navy);
+}
+
+.schubert-build .sb-blue b,
+.schubert-build .sb-counter {
+  color: var(--slide-navy);
+}
+
+.schubert-build .sb-gold {
+  background: #fff3e0;
+}
+
+.schubert-build .sb-red {
+  background: #fde8e8;
+  border-color: #b00020;
+}
+
+.schubert-build .sb-red b {
+  color: #a30020;
+}
+
+.schubert-build .sb-small,
+.schubert-build figcaption {
+  color: var(--slide-muted);
+  font-size: .88em;
+  font-style: normal;
+  margin-top: 1vh;
+}
+
+.schubert-build .sb-stage {
+  display: grid;
+  align-items: center;
+}
+
+.schubert-build .sb-stage > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.schubert-build .sb-board {
+  width: min(38vw, 64vh);
+  display: block;
+  margin: 0 auto 2vh;
+}
+
+.schubert-build .sb-counter {
+  font-size: 1.12em;
+  font-variant-numeric: tabular-nums;
+}
+
+#local-flips .sb-replay {
+  margin-left: .6em;
+  padding: 0 .15em;
+  border: 0;
+  background: none;
+  color: #ad4e00;
+  font: inherit;
+  cursor: pointer;
+}
+
+#local-flips .sb-replay:hover,
+#local-flips .sb-replay:focus-visible {
+  text-decoration: underline;
+}
+
+#pipe-dreams .sb-columns {
+  align-items: start;
+  gap: 2.5vw;
+  margin-top: 5vh;
+}
+
+#pipe-dreams .sb-note > div {
+  margin-top: .7vh;
+}
+
+#pipe-dreams .sb-pipes {
+  width: 100%;
+  margin: 3vh 0 1vh;
+}
+
+#pipe-dreams img {
+  max-height: 44vh;
+}
+
+#pipe-dreams .sb-identity {
+  margin: 2vh 1vw;
+  text-align: center;
+  font-size: 1.1em;
+}
+
+#droops .sb-droop {
+  height: 16vh;
+}
+
+#droops .sb-mixing {
+  text-align: center;
+  font-size: .91em;
+}
+
+#droops .sb-images {
+  display: flex;
+  justify-content: center;
+  gap: 1.5vw;
+  margin-bottom: 2vh;
+}
+
+#droops .sb-images img {
+  width: min(19vw, 32vh);
+}
+
+#droops .sb-starts {
+  gap: 5vw;
+  margin-top: 3vh;
+}
+
+#counterexample .sb-columns {
+  grid-template-columns: 46fr 54fr;
+}
+
+#counterexample .sb-stack {
+  gap: 3vh;
+  font-size: 1.05em;
+}
+
+#counterexample .sb-note {
+  padding: 2vh 1.5vw;
+}
+
+#counterexample .sb-note > div:last-child {
+  margin-top: 1.1vh;
+}
+
+#counterexample .sb-gain {
+  float: right;
+  color: #ab4c00;
+  font-size: 1.4em;
+  font-weight: bold;
+  line-height: 1;
+}
+
+#counterexample .sb-permutation {
+  color: var(--slide-navy);
+  font-size: 1em;
+}
+
+#pp-cL .sb-columns {
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  gap: 3vw;
+  font-size: .95em;
+}
+
+#pp-cL .sb-stack {
+  gap: 1.7vh;
+}
+
+#pp-cL .katex-display {
+  margin: .6em 0 .2em;
+}
+
+#pp-cL .sb-plot {
+  width: 100%;
+  max-height: 39vh;
+}
+
+#pp-cL .sb-optimum {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2vw;
+  align-items: center;
+  margin-top: 2vh;
+}
+
+#pp-cL canvas {
+  width: min(17vw, 31vh);
+}
+
+#pp-cL .sb-optimum figcaption {
+  text-align: left;
+  font-size: 1em;
+  color: var(--slide-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+#pp-cL .sb-beta {
+  font-size: 1.5em;
+  color: #ad4e00;
+  display: block;
+  margin-bottom: 1.3vh;
+}
+
+#pp-cL .sb-sizes {
+  margin-top: .5vh;
+  font-size: 1.05em;
+  min-height: 2.7em;
+  text-wrap: balance;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .schubert-build .sb-columns,
+  #counterexample .sb-columns,
+  #pp-cL .sb-columns {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 1rem;
+  }
+
+  .schubert-build h2.slide-title {
+    position: static;
+    font-size: 5vw;
+  }
+
+  .schubert-build .sb-board { width: 66vw; }
+  #pp-cL canvas { width: 35vw; }
+  #counterexample .sb-stack, #counterexample .sb-permutation,
+  #pp-cL .katex-display, #pipe-dreams .sb-identity { font-size: 2.9vw; }
+}
