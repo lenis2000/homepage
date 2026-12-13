@@ -146,39 +146,16 @@ document.addEventListener('DOMContentLoaded', () => {
     boards.push(next);
   }
 
-  function pipes(ctx, board) {
-    ctx.beginPath();
-    board.forEach((row, y) => row.forEach((v, x) => {
-      if ((v & 5) === 5) {
-        ctx.moveTo(x + .5, y);
-        ctx.lineTo(x + .5, y + 1);
-      }
-      if ((v & 10) === 10) {
-        ctx.moveTo(x, y + .5);
-        ctx.lineTo(x + 1, y + .5);
-      }
-      if (v === tile.r) {
-        ctx.moveTo(x + .5, y + 1);
-        ctx.arcTo(x + .5, y + .5, x + 1, y + .5, .5);
-      }
-      if (v === tile.j) {
-        ctx.moveTo(x, y + .5);
-        ctx.arcTo(x + .5, y + .5, x + .5, y, .5);
-      }
-    }));
-    ctx.lineWidth = .12;
-    ctx.strokeStyle = navy;
-    ctx.stroke();
-  }
-
   // One color per pipe, by its column at the bottom, so that crossings can be followed.
-  const pipeColors = ['#1f77c9', '#c8102e', '#2a9134', '#7b3fa0', '#232d4b',
-    '#00929c', '#d6479a', '#8a5a2b', '#8f9a00'];
-  function coloredPipes(ctx, board) {
+  // Green is for pipe 9 only: the windows of legal flips, which it never enters, are green.
+  const pipeColors = ['#1f77c9', '#c8102e', '#00929c', '#7b3fa0', '#232d4b',
+    '#8f9a00', '#d6479a', '#8a5a2b', '#2a9134'];
+  // loose: the pipe of a horizontal segment that starts inside the board
+  function coloredPipes(ctx, board, loose) {
     const up = board.map((_, j) => j);
     const paths = board.map(() => new Path2D());
     for (let y = board.length - 1; y >= 0; y--) {
-      let right;
+      let right = loose;
       board[y].forEach((v, x) => {
         if ((v & 5) === 5) {
           paths[up[x]].moveTo(x + .5, y);
@@ -256,9 +233,9 @@ document.addEventListener('DOMContentLoaded', () => {
       ctx.fill();
       ctx.stroke();
     }
-    pipes(ctx, background);
-    ctx.strokeStyle = '#d05b00';
-    ctx.lineWidth = .15;
+    coloredPipes(ctx, background, 3);
+    ctx.strokeStyle = pipeColors[3];
+    ctx.lineWidth = .2;
     ctx.beginPath();
     ctx.moveTo(3.5, 5);
     const y = 4.5 - 3 * move;
