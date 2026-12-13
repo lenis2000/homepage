@@ -38,5 +38,7 @@ def optimal_blocks(x, size):
 
 if __name__ == "__main__":
     assert optimal_blocks(Fraction(1), 17) == [1, 2, 4, 10]
-    frames = [optimal_blocks(1 + Fraction(i, 40), M) for i in range(121)]
+    # At beta = -1 all permutations tie; the first frame is the limit from the right.
+    frames = [optimal_blocks(Fraction(1, 10**9), M)]
+    frames += [optimal_blocks(1 + Fraction(i, 40), M) for i in range(-39, 121)]
     Path("_includes/talk/schubert/blocks.json").write_text(json.dumps(frames, indent=None).replace("], [", "],\n [") + "\n")

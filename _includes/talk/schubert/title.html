@@ -1,9 +1,6 @@
 <section class="slide slide-center" id="title" data-title="Title">
     <style>
-        /* One length unit for the whole slide: 1vw at 16:9, height-bound in wider windows,
-           so the layout keeps its proportions at any window shape. 19.2px at 1920x1080. */
         #title {
-            --u: min(1vw, calc((100vh - var(--footer-height)) * 16 / 9 / 100));
             grid-template-columns: calc(15 * var(--u)) minmax(0, 1fr) calc(15 * var(--u));
             gap: calc(1.5 * var(--u));
             grid-template-rows: minmax(0, 1fr);

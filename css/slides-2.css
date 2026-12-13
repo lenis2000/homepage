@@ -134,84 +134,13 @@
 /* ==================== Fixed 16:9 Stage (front matter `stage: true`) ==================== */
 
 /* The slide is a 16:9 box centered in the window below the top bar. For talks whose
-   slides are sized in --u; the defaults below equal the vw/rem defaults at 1920x1080. */
+   slides are sized in --u (defaults: "Slide Defaults on the Stage" below). */
 .slide-stage {
     --slide-w: calc(100 * var(--u));
     --slide-h: calc(56.25 * var(--u));
     --slide-x: calc((100vw - var(--slide-w)) / 2);
     --slide-y: calc(var(--footer-height) + (100vh - var(--footer-height) - var(--slide-h)) / 2);
     background: #111111;
-}
-
-.slide-stage .slide {
-    padding: calc(3.33 * var(--u)) calc(5 * var(--u));
-    overflow: hidden;
-}
-
-.slide-stage .slide.active {
-    padding-top: calc(4.5 * var(--u));
-}
-
-.slide-stage .slide-top {
-    padding-top: calc(5 * var(--u));
-}
-
-.slide-stage .slide h1 {
-    font-size: calc(2.92 * var(--u));
-    margin-bottom: calc(0.83 * var(--u));
-}
-
-.slide-stage .slide h2 {
-    font-size: calc(2.08 * var(--u));
-    margin-bottom: calc(1.25 * var(--u));
-}
-
-.slide-stage .slide h2.slide-title {
-    top: calc(1.125 * var(--u));
-    left: calc(2 * var(--u));
-    font-size: calc(2.92 * var(--u));
-    margin: 0;
-}
-
-.slide-stage .slide figcaption {
-    font-size: calc(1.08 * var(--u));
-    margin-top: calc(0.28 * var(--u));
-}
-
-.slide-stage .slide h3 {
-    font-size: calc(1.83 * var(--u));
-    margin-bottom: calc(0.83 * var(--u));
-}
-
-.slide-stage .slide p,
-.slide-stage .slide li {
-    font-size: calc(1.5 * var(--u));
-    margin-bottom: calc(0.625 * var(--u));
-}
-
-.slide-stage .slide ul,
-.slide-stage .slide ol {
-    margin-left: calc(1.67 * var(--u));
-    margin-bottom: calc(0.83 * var(--u));
-}
-
-.slide-stage .slide li {
-    margin-bottom: calc(0.42 * var(--u));
-}
-
-.slide-stage .slide .subtitle {
-    font-size: calc(1.5 * var(--u));
-    margin-top: calc(-0.42 * var(--u));
-    margin-bottom: calc(1.67 * var(--u));
-}
-
-.slide-stage .slide .author {
-    font-size: calc(1.08 * var(--u));
-    margin-top: calc(1.67 * var(--u));
-}
-
-.slide-stage .slide-columns {
-    gap: calc(2.5 * var(--u));
 }
 
 /* ==================== Typography ==================== */
@@ -1238,6 +1167,91 @@
         padding: 0.5rem;
         gap: 0.5rem;
     }
+}
+
+/* ==================== Slide Defaults on the Stage ==================== */
+
+/* Equal to the vw/rem defaults at 1920x1080. They come after those and, through
+   :where(), have the same specificity, so that the stylesheet of a talk overrides
+   them in the same way. */
+:where(.slide-stage) .slide {
+    padding: calc(3.33 * var(--u)) calc(5 * var(--u));
+    font-size: calc(0.833 * var(--u));
+    overflow: hidden;
+}
+
+:where(.slide-stage) .slide.active {
+    padding-top: calc(4.5 * var(--u));
+}
+
+:where(.slide-stage) .slide-top {
+    padding-top: calc(5 * var(--u));
+}
+
+:where(.slide-stage) .slide h1 {
+    font-size: calc(2.917 * var(--u));
+    margin-bottom: calc(0.83 * var(--u));
+}
+
+:where(.slide-stage) .slide h2 {
+    font-size: calc(2.08 * var(--u));
+    margin-bottom: calc(1.25 * var(--u));
+}
+
+:where(.slide-stage) .slide h2.slide-title {
+    top: calc(1.125 * var(--u));
+    left: calc(2 * var(--u));
+    font-size: calc(2.917 * var(--u));
+    margin: 0;
+}
+
+:where(.slide-stage) .slide img {
+    max-height: calc(33.75 * var(--u));
+}
+
+:where(.slide-stage) .slide :where(td, th) {
+    padding: calc(0.052 * var(--u));
+}
+
+:where(.slide-stage) .slide figcaption {
+    font-size: calc(1.08 * var(--u));
+    margin-top: calc(0.28 * var(--u));
+}
+
+:where(.slide-stage) .slide h3 {
+    font-size: calc(1.83 * var(--u));
+    margin-bottom: calc(0.83 * var(--u));
+}
+
+:where(.slide-stage) .slide p,
+:where(.slide-stage) .slide li {
+    font-size: calc(1.5 * var(--u));
+    margin-bottom: calc(0.625 * var(--u));
+}
+
+:where(.slide-stage) .slide ul,
+:where(.slide-stage) .slide ol {
+    margin-left: calc(1.67 * var(--u));
+    margin-bottom: calc(0.83 * var(--u));
+}
+
+:where(.slide-stage) .slide li {
+    margin-bottom: calc(0.42 * var(--u));
+}
+
+:where(.slide-stage) .slide .subtitle {
+    font-size: calc(1.5 * var(--u));
+    margin-top: calc(-0.42 * var(--u));
+    margin-bottom: calc(1.67 * var(--u));
+}
+
+:where(.slide-stage) .slide .author {
+    font-size: calc(1.08 * var(--u));
+    margin-top: calc(1.67 * var(--u));
+}
+
+:where(.slide-stage) .slide-columns {
+    gap: calc(2.5 * var(--u));
 }
 
 /* ==================== Fragments (PowerPoint-style builds) ==================== */
