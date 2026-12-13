@@ -199,9 +199,7 @@ class SlideEngine {
         const slide = this.slides[index];
         (this.printStageCopies.get(index) || []).forEach(copy => copy.remove());
         const copies = [];
-        const fragments = this.getFragments(slide).length;
         const sims = this.getSimsForSlide(slide.id);
-        const stages = fragments + this.getMaxSimStep(slide.id);
         // Enter the slide as goTo does on a jump; a second pass first leaves it, for
         // the simulations that the earlier pass had entered
         sims.forEach(({ sim }) => {
@@ -212,7 +210,13 @@ class SlideEngine {
         sims.forEach(({ sim }) => this.printEntered.add(sim));
         this.notifySlideEnter(slide.id);
         this.resetAllSimulations(slide.id);
+        sims.forEach(({ sim }) => {
+            if (typeof sim.printReset === 'function') sim.printReset();
+        });
         this.pauseAllSimulations(slide.id);
+        // Counted after the entry, which may add fragments
+        const fragments = this.getFragments(slide).length;
+        const stages = fragments + this.getMaxSimStep(slide.id);
         for (let stage = 0; stage <= stages; stage++) {
             if (stage <= fragments) {
                 this.showFragmentsUpTo(slide, stage);
@@ -533,8 +537,13 @@ class SlideEngine {
     // take no focus and no key
     updateCovered() {
         const covered = this.helpOpen || this.buildOverlayOpen || this.jumpMenuOpen;
-        if (this.nav) this.nav.inert = covered;
-        this.slides[0].parentElement.inert = covered;
+        const areas = [this.nav, this.slides[0].parentElement, this.presenter && this.presenter.view];
+        areas.filter(Boolean).forEach(area => {
+            area.inert = covered;
+            // inert moves the focus away only at the next frame: a key pressed before
+            // that must not reach a covered button
+            if (covered && area.contains(document.activeElement)) document.activeElement.blur();
+        });
     }
 
     buildBuildOverlay() {
@@ -831,17 +840,29 @@ class SlideEngine {
     }
 
     // Id shared by a talk window, the presenter window it opened and the mirror frames
-    // of that. The presenter and the mirrors have it in their URL. The talk window keeps
-    // it in window.name, which stays with the tab through reloads and navigation, and
+    // of that. The presenter and the mirrors have it in their URL. The talk window ties
+    // it to window.name, which stays with the tab through reloads and navigation, and
     // which a tab opened from this one does not inherit: that tab is not in the group.
+    // An unnamed tab is named after its id. A window opened under a name of its own
+    // keeps that name, so that window.open with that target still finds it, and has
+    // its id in session storage under that name.
     pairId() {
         if (this.mode !== 'main') {
             return new URLSearchParams(window.location.search).get(this.mode);
         }
         if (!this.pair) {
+            const fresh = () => Math.random().toString(36).slice(2, 10);
             const kept = /^slide-talk-([a-z0-9]+)$/.exec(window.name);
-            this.pair = kept ? kept[1] : Math.random().toString(36).slice(2, 10);
-            window.name = `slide-talk-${this.pair}`;
+            if (kept) {
+                this.pair = kept[1];
+            } else if (!window.name) {
+                this.pair = fresh();
+                window.name = `slide-talk-${this.pair}`;
+            } else {
+                const key = `slide-engine-pair:${window.name}`;
+                this.pair = sessionStorage.getItem(key) || fresh();
+                sessionStorage.setItem(key, this.pair);
+            }
         }
         return this.pair;
     }
@@ -1934,10 +1955,14 @@ class SlideSimulation {
         function register() {
             if (window.slideEngine && config.slideId !== undefined) {
                 // Build simulation interface
+                // No `reset` here: the engine would then reset the simulation on every
+                // entry of its slide. The print view needs a clean first build when it
+                // builds the stages of a slide again, and asks for it by this name.
                 const simInterface = {
                     get isRunning() { return sim.isRunning; },
                     start: () => sim.start(),
-                    pause: () => sim.pause()
+                    pause: () => sim.pause(),
+                    printReset: () => sim.reset()
                 };
 
                 // Add multi-step support if configured
