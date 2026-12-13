@@ -197,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
   background[2][5] = background[1][5] = 0;
   const before = [[3,7], [8,6]];
   const after = [[1,4], [2,5], [3,3], [3,6], [3,7], [5,6], [8,6]];
+  const flipGreen = '#138044';
   register('droops', [1900, 0], (slide, step, t) => {
     if (step === 2) return;
     const ctx = grid(slide.querySelector('canvas'), 9);
@@ -206,6 +207,18 @@ document.addEventListener('DOMContentLoaded', () => {
     ctx.strokeStyle = orange;
     ctx.lineWidth = .045;
     ctx.strokeRect(3, 1, 3, 4);
+
+    // Each legal flip covers the four tiles surrounding its center (c, r).
+    // Inset the borders slightly so adjacent windows stay distinct.
+    const legal = move === 0 ? before : move === 1 ? after : [];
+    ctx.fillStyle = 'rgba(38, 190, 88, .21)';
+    ctx.strokeStyle = flipGreen;
+    for (const [r, c] of legal) {
+      ctx.beginPath();
+      ctx.roundRect(c - .96, r - .96, 1.92, 1.92, .09);
+      ctx.fill();
+      ctx.stroke();
+    }
     pipes(ctx, background);
     ctx.strokeStyle = '#d05b00';
     ctx.lineWidth = .15;
@@ -218,10 +231,9 @@ document.addEventListener('DOMContentLoaded', () => {
     ctx.arcTo(5.5, 1.5, 6, 1.5, radius);
     ctx.lineTo(6, 1.5);
     ctx.stroke();
-    const legal = move === 0 ? before : move === 1 ? after : [];
     for (const [r, c] of legal) {
       dot(ctx, c, r, .154, 'white');
-      dot(ctx, c, r, .11, '#00776e');
+      dot(ctx, c, r, .11, flipGreen);
     }
     const caption = move === 0 ? '2 legal flips' : move < 1 ? 'One undroop' : 'New component · 7 legal flips';
     slide.querySelector('.sb-counter').textContent = 'w = 543821967  ·  ' + caption;
