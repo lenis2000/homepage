@@ -1,0 +1,78 @@
+<section class="slide slide-center" id="thankyou" data-title="Thank you">
+    <style>
+        #thankyou {
+            --u: min(1vw, calc((100vh - var(--footer-height)) * 16 / 9 / 100));
+            padding: calc(3 * var(--u)) calc(4 * var(--u));
+            overflow: hidden;
+        }
+
+        #thankyou.active {
+            justify-content: space-evenly;
+        }
+
+        #thankyou h1 {
+            font-size: calc(7 * var(--u));
+            line-height: 1;
+            margin: 0;
+        }
+
+        #thankyou .accent-rule {
+            width: calc(14 * var(--u));
+            height: calc(0.4 * var(--u));
+            margin: calc(1.5 * var(--u)) auto 0;
+            background: var(--slide-accent);
+        }
+
+        #thankyou .image-row {
+            display: flex;
+            justify-content: center;
+            gap: calc(1.8 * var(--u));
+        }
+
+        #thankyou .image-row img {
+            width: calc(20.5 * var(--u));
+            height: calc(20.5 * var(--u));
+            object-fit: contain;
+            display: block;
+            box-sizing: border-box;
+            background: #ffffff;
+            border: 1px solid rgba(35, 45, 75, 0.25);
+        }
+
+        #thankyou .paper-list {
+            display: inline-grid;
+            grid-template-columns: auto auto;
+            column-gap: calc(1 * var(--u));
+            font-size: calc(1.9 * var(--u));
+            line-height: 1.5;
+            text-align: left;
+        }
+
+        #thankyou .paper-list a {
+            color: #0066cc;
+            text-decoration: underline;
+            white-space: nowrap;
+        }
+    </style>
+
+    <div>
+        <h1>Thank you!</h1>
+        <div class="accent-rule"></div>
+    </div>
+
+    <div class="image-row">
+        <img src="images/app-bpd-sample-n100.png" alt="A random reduced bumpless pipe dream of size 100">
+        <img src="images/permuton-schubert-n100.png" alt="Schubert permuton at n=100">
+        <img src="images/app-height-fluct-n100.png" alt="Height function fluctuations at n=100">
+        <img src="images/mppy-permuton-2000-flip.png" alt="Average of Grothendieck random permutations of size 2000">
+    </div>
+
+    <div class="paper-list">
+        <span class="cite">[MPPY]</span>
+        <span>Morales, Panova, Petrov, Yeliussizov, Adv. Math. 480 (2025), <a href="https://arxiv.org/abs/2407.21653" target="_blank" rel="noopener">arXiv:2407.21653<span class="sr-only"> (opens in new tab)</span></a></span>
+        <span class="cite">[APP]</span>
+        <span>Anderson, Panova, Petrov, Proc. Natl. Acad. Sci. USA 123 (2026), <a href="https://arxiv.org/abs/2603.20104" target="_blank" rel="noopener">arXiv:2603.20104<span class="sr-only"> (opens in new tab)</span></a></span>
+        <span class="cite">[PP]</span>
+        <span>Panova, Petrov, <a href="https://hexagonmath.org/abs/2612.00311" target="_blank" rel="noopener">hexagon:2612.00311<span class="sr-only"> (opens in new tab)</span></a></span>
+    </div>
+</section>
