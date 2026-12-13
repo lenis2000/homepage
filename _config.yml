@@ -45,6 +45,7 @@ exclude:
   - "_simulations/**/README.md"
   - "_simulations/domino_tilings/myenv/"
   - ".claude"
+  - "docs/backlog"
   - "_simulations/domino_tilings/.claude"
   - "_simulations/lozenge_tilings/.claude"
   - "_simulations/lozenge_tilings/metal/"
