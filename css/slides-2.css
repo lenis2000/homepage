@@ -199,6 +199,21 @@
     margin-bottom: calc(0.42 * var(--u));
 }
 
+.slide-stage .slide .subtitle {
+    font-size: calc(1.5 * var(--u));
+    margin-top: calc(-0.42 * var(--u));
+    margin-bottom: calc(1.67 * var(--u));
+}
+
+.slide-stage .slide .author {
+    font-size: calc(1.08 * var(--u));
+    margin-top: calc(1.67 * var(--u));
+}
+
+.slide-stage .slide-columns {
+    gap: calc(2.5 * var(--u));
+}
+
 /* ==================== Typography ==================== */
 
 .slide h1 {
@@ -1177,7 +1192,7 @@
         gap: 1rem;
     }
 
-    .slide-nav {
+    body:not(.slide-stage) .slide-nav {
         top: 0.5rem;
         padding: 0.3rem 0.75rem;
         font-size: 0.9rem;
