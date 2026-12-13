@@ -230,7 +230,7 @@
   text-wrap: balance;
 }
 
-@media (max-aspect-ratio: 1/1) {
+@media screen and (max-aspect-ratio: 1/1) {
   .schubert-build .sb-columns,
   #counterexample .sb-columns,
   #pp-cL .sb-columns {

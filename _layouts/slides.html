@@ -24,15 +24,16 @@
     <!-- Site CSS -->
     <link href="{{ site.url }}/css/main.css" rel="stylesheet">
 
-    <!-- Slides CSS -->
-    <link href="{{ site.url }}/css/slides.css" rel="stylesheet">
-
+    <!-- Slides CSS (engine 2: talks with `engine: 2` in the front matter) -->
+    {% if page.engine == 2 %}<link href="{{ site.url }}/css/slides-2.css" rel="stylesheet">
+    {% else %}<link href="{{ site.url }}/css/slides.css" rel="stylesheet">
+    {% endif %}
     {% if page.extra_css %}
     <style>{{ page.extra_css }}</style>
     {% endif %}
 </head>
 
-<body class="slide-presentation">
+<body class="slide-presentation{% if page.engine == 2 and page.stage %} slide-stage{% endif %}">
 
     <!-- Slides container -->
     <main class="slides-container">
@@ -43,8 +44,10 @@
     <script src="{{ site.url }}/js/colorschemes.js"></script>
 
     <!-- Slide engine -->
-    <script src="{{ site.url }}/js/slide-engine.js"></script>
-
+    {% if page.engine == 2 %}<script src="{{ site.url }}/js/slide-engine-2.js"></script>
+    <script src="{{ site.url }}/js/slide-presenter.js"></script>
+    {% else %}<script src="{{ site.url }}/js/slide-engine.js"></script>
+    {% endif %}
     <!-- Math rendering (KaTeX only, no MathJax) -->
     {% include katex.html %}
 
@@ -53,7 +56,8 @@
         document.addEventListener('DOMContentLoaded', function() {
             const engine = new SlideEngine({
                 showProgress: {{ page.show_progress | default: true }},
-                showNav: {{ page.show_nav | default: true }}
+                showNav: {{ page.show_nav | default: true }}{% if page.engine == 2 and page.duration %},
+                duration: {{ page.duration }}{% endif %}
             });
             engine.init();
 

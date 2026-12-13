@@ -12,7 +12,7 @@ Slides live in `/talk/<name>/index.html` (URL: `/talk/<name>/`).
 
 **Creating a new talk:**
 1. Create folder: `/talk/my-talk/index.html`
-2. Use front matter: `layout: slides`, `title: "Talk Title"`
+2. Use front matter: `layout: slides`, `engine: 2`, `title: "Talk Title"` (see "Engine 2" below)
 3. Each slide is a `<section class="slide" id="unique-id" data-title="Menu Title">`
 
 **Slide classes:**
@@ -68,11 +68,37 @@ For multiple panes side-by-side:
 
 - Arrow keys, Space, PageDown/Up for next/prev
 - Cmd+Left/Right (Mac) or Home/End for first/last slide
-- G to open jump menu (type number + Enter)
+- G to open jump menu (type number + Enter); with engine 2 it has thumbnails and search
 - P to show build order overlay (fragments/simulations per slide)
 - F for fullscreen
 - Escape to close any overlay
 - Direct arrows (◀ ▶) in footer skip fragments/sims
+
+## Engine 2 (Schubert talk and every later talk)
+
+LP, 2026-12-13: new engine features go to engine 2 only. They are used by `talk/schubert/` and by all future talks, and are **not backported**: the talks before Schubert stay on the old files, which are frozen.
+
+- Front matter `engine: 2` makes `_layouts/slides.html` load `js/slide-engine-2.js`, `js/slide-presenter.js` and `css/slides-2.css` in place of `js/slide-engine.js` and `css/slides.css`. The engine-2 files are forks; change them, never the old pair, and do not add `engine: 2` to an older talk.
+- The simulation API (`registerSimulation`, `SlideSimulation.create`, steps, lifecycle hooks) is the same in both engines.
+
+**Jump menu (G or Cmd+G):** a thumbnail of every slide and one search field. Type a slide number, part of a title, or any text on a slide (formulas match by their TeX source: `n=17`, `beta=1`, `w_0`). Title matches rank first. Up/Down select, Enter goes, Escape closes.
+
+**Presenter view (S, or the ▣ button in the top bar):** opens a second window of the talk (`?presenter=<pair id>`). Put the talk window on the projector and keep the presenter window on the laptop. The presenter window steers the talk window (arrows, picker search) and shows the current slide, the next slide, the notes, a timer and the next time mark. The two slide views are mirrors: iframes of the talk (`?mirror=<pair id>&offset=0|1`) with the exact pixel size of the talk window, scaled down, so a slide is laid out as on the projector whatever the size of the presenter window. Only the talk window moves through the talk; it reports slide, fragment, simulation step and window size over a `BroadcastChannel`, and the presenter sends it commands. A reloaded talk window is put back at its slide and step by the presenter. The pair id lives in the talk tab's `sessionStorage`, so other windows of the same talk are not affected. The talk therefore runs three times (talk window, two mirrors): mirrors run the simulations too, with their own random samples; the next-slide mirror is paused.
+- Notes: `<aside class="notes">...</aside>` inside the slide's `<section>`; hidden in the talk window.
+- Timer: starts when the talk leaves the first slide; Start/Pause and Reset buttons. Front matter `duration: 50` (minutes) shows the planned length and turns the timer red past it.
+- Time marks: `data-time="25"` on a `<section>` is the planned minute at which that slide starts; the presenter view shows the next mark and how far ahead or late the talk is.
+
+**Print view (⎙ in the top bar, or the links in the P overlay):** the ⎙ button opens `?print=steps`. On screen the view has a toolbar (not printed) with the page count, a switch between all build stages and final builds only, and a "Print or save as PDF" button. `?print`: every slide in its final build (all fragments, simulations stepped to their last step), one per page of 1920x1080 CSS px. Print it from the browser to get a PDF. `?print=steps` ("Print view, all builds" in the P overlay) prints one page per build stage: the engine steps each slide through its fragments and then its simulation steps, and puts a frozen copy of each earlier stage before the slide. A stage is captured right after `onStep` returns, so a step must draw its state synchronously when it is not animated (as `js/schubert-slides.js` does). Cmd+P in the normal view prints the current slide. Lazy WebGL slides print blank.
+
+**Overflow check:** the P overlay marks each slide whose content does not fit the slide box ("overflows by N px"), measured on a hidden full-size copy in the current window size (talk window only).
+
+**Help (?, or the ? button in the top bar):** an overlay listing every key and a few hints. The list is the `sections` array in `buildHelpOverlay` (`js/slide-engine-2.js`); when a key or a view is added or changed, update it there.
+
+**Keys:** Cmd/Ctrl+F, +P and +S go to the browser (in the old engine F and P swallow them). P also closes the build overlay.
+
+**Slide unit `--u` and the fixed stage:** `--u` is 1/100 of the width of the largest 16:9 box that fits in the window (19.2px at 1920x1080), available in every engine-2 talk: `font-size: calc(1.5 * var(--u))`. Front matter `stage: true` makes the slide a 16:9 box centered in the window, with the default paddings and font sizes in `--u`, so the layout is the same in a window of any shape. Use `stage: true` only in a talk whose slides are sized in `--u`, not in `vw`/`vh` (the Schubert talk is sized in `vw`/`vh` and does not set it). Sizes in `--u` at 1920x1080: body text 1.5, callouts 1.83, formulas 1.67, captions 0.83, slide title 2.92, title-slide h1 3.3, part headers 4.6; `1vw` = 1, `1vh` = 0.5625, `1rem` = 0.83.
+
+Thumbnails are copies of the slides inside shadow roots (`createThumbnail` in `js/slide-engine-2.js`), so slide scripts and document queries never see them. A copy of a canvas shows the pixels the canvas had when the copy was made.
 
 ## Fragments (PowerPoint-style reveals)
 

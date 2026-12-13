@@ -1,0 +1,1343 @@
+/**
+ * Slide Presentation Styles for Slide Engine 2
+ *
+ * Loaded by _layouts/slides.html for talks with `engine: 2` in the front matter.
+ * Older talks stay on css/slides.css, which this file was forked from.
+ *
+ * UVA-branded styles for interactive presentations.
+ * Uses CSS variables from main.css for theme support.
+ */
+
+/* ==================== Slide Variables ==================== */
+
+:root {
+    --slide-accent: #e57200;
+    --slide-navy: #232D4B;
+    --slide-muted: #555555;
+}
+
+/* Citation styling — use class="cite" on [Author Year] spans */
+.slide .cite {
+    color: var(--slide-muted);
+    font-weight: 600;
+}
+
+/* ==================== Accessibility ==================== */
+
+/* Screen reader only - visually hidden but accessible */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Focus indicators */
+.slide-nav button:focus-visible,
+.slide-jump-item:focus-visible,
+.slide-jump-input:focus-visible,
+.simulation-controls button:focus-visible {
+    outline: 3px solid var(--slide-accent);
+    outline-offset: 2px;
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+    .fragment {
+        transition: none;
+    }
+
+    .slide-progress-bar {
+        transition: none;
+    }
+
+    .slide-jump-item {
+        transition: none;
+    }
+}
+
+/* ==================== Base Presentation ==================== */
+
+.slide-presentation {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.slides-container {
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+}
+
+/* ==================== Individual Slides ==================== */
+
+/* Footer bar height, and the box of a slide.
+   --u is the slide length unit: 1/100 of the width of the largest 16:9 box that
+   fits in the window, so 19.2px on a 1920x1080 projector. Sizes written in --u
+   keep their proportions in a window of any shape. */
+:root {
+    --footer-height: 24px;
+    --u: min(1vw, calc((100vh - var(--footer-height)) * 16 / 900));
+    --slide-w: 100vw;
+    --slide-h: calc(100vh - var(--footer-height));
+    --slide-x: 0px;
+    --slide-y: 0px;
+}
+
+.slide {
+    display: none;
+    position: absolute;
+    top: var(--slide-y);
+    left: var(--slide-x);
+    width: var(--slide-w);
+    height: var(--slide-h);
+    padding: clamp(1rem, 4vw, 4rem) clamp(1.5rem, 5vw, 6rem);
+    box-sizing: border-box;
+    background: #ffffff;
+    color: #212529;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.slide.active {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding-top: clamp(2rem, 8vh, 6rem);
+}
+
+/* Center content by default */
+.slide-center {
+    align-items: center;
+    text-align: center;
+}
+
+/* Top-aligned content */
+.slide-top {
+    justify-content: flex-start;
+    padding-top: 6rem;
+}
+
+/* Speaker notes show only in the presenter view */
+.slide aside.notes {
+    display: none;
+}
+
+/* ==================== Fixed 16:9 Stage (front matter `stage: true`) ==================== */
+
+/* The slide is a 16:9 box centered in the window. For talks whose slides are sized
+   in --u; the defaults below equal the vw/rem defaults at 1920x1080. */
+.slide-stage {
+    --slide-w: calc(100 * var(--u));
+    --slide-h: calc(56.25 * var(--u));
+    --slide-x: calc((100vw - var(--slide-w)) / 2);
+    --slide-y: calc((100vh - var(--footer-height) - var(--slide-h)) / 2);
+    background: #111111;
+}
+
+.slide-stage .slide {
+    padding: calc(3.33 * var(--u)) calc(5 * var(--u));
+    overflow: hidden;
+}
+
+.slide-stage .slide.active {
+    padding-top: calc(4.5 * var(--u));
+}
+
+.slide-stage .slide-top {
+    padding-top: calc(5 * var(--u));
+}
+
+.slide-stage .slide h1 {
+    font-size: calc(2.92 * var(--u));
+    margin-bottom: calc(0.83 * var(--u));
+}
+
+.slide-stage .slide h2 {
+    font-size: calc(2.08 * var(--u));
+    margin-bottom: calc(1.25 * var(--u));
+}
+
+.slide-stage .slide h2.slide-title {
+    top: calc(1.125 * var(--u));
+    left: calc(2 * var(--u));
+    font-size: calc(2.92 * var(--u));
+    margin: 0;
+}
+
+.slide-stage .slide figcaption {
+    font-size: calc(1.08 * var(--u));
+    margin-top: calc(0.28 * var(--u));
+}
+
+.slide-stage .slide h3 {
+    font-size: calc(1.83 * var(--u));
+    margin-bottom: calc(0.83 * var(--u));
+}
+
+.slide-stage .slide p,
+.slide-stage .slide li {
+    font-size: calc(1.5 * var(--u));
+    margin-bottom: calc(0.625 * var(--u));
+}
+
+.slide-stage .slide ul,
+.slide-stage .slide ol {
+    margin-left: calc(1.67 * var(--u));
+    margin-bottom: calc(0.83 * var(--u));
+}
+
+.slide-stage .slide li {
+    margin-bottom: calc(0.42 * var(--u));
+}
+
+/* ==================== Typography ==================== */
+
+.slide h1 {
+    font-family: "franklingothic-demi", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: clamp(1.8rem, 5vw, 3.5rem);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--slide-navy);
+    margin-bottom: 1rem;
+    line-height: 1.2;
+}
+
+.slide h2 {
+    font-family: "franklingothic-demi", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: clamp(1.4rem, 3.5vw, 2.5rem);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--slide-navy);
+    margin-bottom: 1.5rem;
+    line-height: 1.3;
+}
+
+/* Slide title in upper left corner */
+.slide h2.slide-title {
+    position: absolute;
+    top: 2vh;
+    left: 2vw;
+    font-size: clamp(2rem, 3.1vw, 3.5rem);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--slide-navy);
+    font-weight: 600;
+    margin: 0;
+    text-align: left;
+}
+
+/* Responsive slide utilities */
+.slide figcaption {
+    font-size: clamp(0.9rem, 1.4vw, 1.3rem);
+    color: var(--slide-muted);
+    margin-top: 0.5vh;
+}
+
+.slide h3 {
+    font-family: "franklingothic-demi", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: clamp(1.4rem, 3vw, 2.2rem);
+    color: #212529;
+    margin-bottom: 1rem;
+}
+
+.slide p, .slide li {
+    font-family: "franklingothic-book", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: clamp(1.1rem, 2.5vw, 1.8rem);
+    line-height: 1.6;
+    margin-bottom: 0.75rem;
+}
+
+.slide ul, .slide ol {
+    margin-left: 2rem;
+    margin-bottom: 1rem;
+}
+
+.slide li {
+    margin-bottom: 0.5rem;
+}
+
+.slide a {
+    color: var(--slide-accent);
+    text-decoration: none;
+}
+
+.slide a:hover {
+    text-decoration: underline;
+}
+
+.slide strong {
+    font-family: "franklingothic-demi", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Subtitle styling */
+.slide .subtitle {
+    font-family: 'Unna', serif;
+    font-style: italic;
+    font-size: 1.8rem;
+    color: var(--slide-muted);
+    margin-top: -0.5rem;
+    margin-bottom: 2rem;
+}
+
+/* Author styling */
+.slide .author {
+    font-size: 1.3rem;
+    color: var(--slide-muted);
+    margin-top: 2rem;
+}
+
+/* ==================== Top Navigation Bar ==================== */
+
+.slide-nav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--footer-height);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 0 12px;
+    background: #f0f0f0;
+    border-bottom: 1px solid #ddd;
+    z-index: 1000;
+}
+
+/* ==================== Progress Bar ==================== */
+
+.slide-progress {
+    position: fixed;
+    top: var(--footer-height);
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: var(--progress-bg);
+    z-index: 1000;
+}
+
+.slide-progress-bar {
+    height: 100%;
+    background: var(--slide-accent);
+    transition: width 0.3s ease;
+    width: 0;
+}
+
+/* Hide dots */
+.slide-dots {
+    display: none;
+}
+
+/* Navigation arrows */
+.slide-prev-direct,
+.slide-next-direct,
+.slide-prev-step,
+.slide-next-step {
+    background: transparent;
+    border: none;
+    color: #666;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+.slide-prev-direct:hover,
+.slide-next-direct:hover,
+.slide-prev-step:hover,
+.slide-next-step:hover {
+    color: var(--slide-accent);
+}
+
+/* Double arrows slightly larger */
+.slide-prev-direct,
+.slide-next-direct {
+    font-size: 14px;
+}
+
+/* Slide counter */
+.slide-counter {
+    color: #555;
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 11px;
+    margin: 0 4px;
+}
+
+/* Menu button */
+.slide-nav .slide-menu,
+.slide-nav .slide-help-open,
+.slide-nav .slide-print-open,
+.slide-nav .slide-presenter-open {
+    background: transparent;
+    border: none;
+    color: #888;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 2px 6px;
+    margin-left: 4px;
+}
+
+.slide-nav .slide-menu:hover,
+.slide-nav .slide-help-open:hover,
+.slide-nav .slide-print-open:hover,
+.slide-nav .slide-presenter-open:hover {
+    color: var(--slide-accent);
+}
+
+/* Speaker clock (minutes only) */
+.slide-clock {
+    color: #999;
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 11px;
+    margin-left: 8px;
+}
+
+/* ==================== Jump Menu ==================== */
+
+.slide-jump-menu {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    padding: 2rem 3rem;
+    overflow-y: auto;
+    /* Keeps scrolled-to items clear of the sticky search bar */
+    scroll-padding: 6rem 0 1rem;
+    /* Stays painted while closed (opacity 0), so that it opens at once */
+    will-change: opacity;
+}
+
+/* A closed menu stays laid out, so that opening it does not lay out every thumbnail
+   (!important: Bootstrap hides [hidden] with display: none !important). It is hidden
+   by opacity: under visibility: hidden, parts of a thumbnail that set
+   visibility: visible themselves (shown fragments) would still show. */
+.slide-jump-menu[hidden] {
+    display: flex !important;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Search input at top, stays in view while the results scroll */
+.slide-jump-input-wrapper {
+    position: sticky;
+    top: -2rem; /* sticky offsets count from the content edge of the padded menu */
+    z-index: 1;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    margin: -2rem -3rem 1.5rem;
+    padding: 1.25rem 3rem 1rem;
+    background: #141414;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.slide-jump-input-wrapper label {
+    color: white;
+    font-size: 1.2rem;
+    margin: 0;
+}
+
+.slide-jump-status {
+    min-width: 7rem;
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 1rem;
+}
+
+.slide-jump-input {
+    flex: 0 1 32rem;
+    min-width: 0;
+    padding: 0.5rem 1rem;
+    font-size: 1.2rem;
+    border: 2px solid var(--slide-accent);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.95);
+    color: #212529;
+}
+
+.slide-jump-input:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(229, 114, 0, 0.4);
+}
+
+/* Grid of slides */
+.slide-jump-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 1rem;
+    align-content: start;
+}
+
+/* Scaled copy of a slide (jump menu); the engine sets its aspect ratio and scale */
+.slide-thumb {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    contain: layout paint style;
+    background: #ffffff;
+    border: 1px solid #cccccc;
+    border-radius: 4px;
+}
+
+.slide-jump-thumb {
+    margin-bottom: 0.5rem;
+}
+
+/* Always a flex box, a column in the grid and a row as a search result: a change
+   of display type would lay out the thumbnail anew */
+.slide-jump-item {
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border-radius: 8px;
+    padding: 1rem;
+    cursor: pointer;
+    text-align: center;
+    transition: transform 0.2s, outline-color 0.2s;
+    outline: 2px solid transparent;
+}
+
+.slide-jump-item:hover {
+    transform: scale(1.03);
+    outline-color: var(--slide-accent);
+}
+
+.slide-jump-item.current {
+    outline: 3px solid var(--slide-accent);
+}
+
+.slide-jump-item.part-divider {
+    background: #fde7d2;
+}
+
+.slide-jump-number {
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: var(--slide-accent);
+    margin-bottom: 0.25rem;
+}
+
+.slide-jump-title {
+    font-size: 0.9rem;
+    color: #212529;
+    line-height: 1.3;
+}
+
+/* Search results: matching slides as full-width rows on top, the rest faded below */
+.slide-jump-snippet {
+    flex: 1;
+    min-width: 0;
+    font-size: 1rem;
+    color: var(--slide-muted);
+    line-height: 1.35;
+}
+
+.slide-jump-snippet[hidden] {
+    display: none;
+}
+
+.slide-jump-grid.searching .slide-jump-item:not(.match) {
+    opacity: 0.25;
+}
+
+.slide-jump-grid.searching .slide-jump-item.current:not(.selected):not(:hover) {
+    outline-color: transparent;
+}
+
+.slide-jump-item.match {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 1.25rem;
+    padding: 0.6rem 1.25rem;
+    text-align: left;
+}
+
+.slide-jump-item.match:hover {
+    transform: none;
+}
+
+.slide-jump-item.match.selected {
+    background: #fff1e0;
+    outline: 4px solid var(--slide-accent);
+}
+
+.slide-jump-item.match .slide-jump-thumb {
+    flex: 0 0 9rem;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.slide-jump-item.match .slide-jump-number {
+    flex: 0 0 2.5rem;
+    margin-bottom: 0;
+    text-align: right;
+}
+
+.slide-jump-item.match .slide-jump-title {
+    flex: 0 0 30%;
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+
+.slide-jump-item mark {
+    padding: 0;
+    border-radius: 2px;
+    background: #ffc98a;
+    color: inherit;
+}
+
+/* ==================== Build Order Overlay ==================== */
+
+.slide-build-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.95);
+    z-index: 2000;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 2rem;
+    overflow-y: auto;
+}
+
+.slide-build-overlay[hidden] {
+    display: none;
+}
+
+.slide-build-content {
+    max-width: 900px;
+    width: 100%;
+}
+
+.slide-build-content h2 {
+    color: white;
+    font-size: 1.5rem;
+    margin-bottom: 1.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.slide-build-item {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-left: 3px solid transparent;
+}
+
+.slide-build-item.current {
+    background: rgba(229, 114, 0, 0.15);
+    border-left-color: var(--slide-accent);
+}
+
+.slide-build-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    padding: 0.25rem 0;
+}
+
+.slide-build-header:hover {
+    opacity: 0.8;
+}
+
+.slide-build-num {
+    background: var(--slide-accent);
+    color: white;
+    font-weight: bold;
+    font-size: 0.85rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    min-width: 2rem;
+    text-align: center;
+}
+
+.slide-build-title {
+    color: white;
+    font-weight: 500;
+    flex: 1;
+}
+
+.slide-build-id {
+    color: rgba(255, 255, 255, 0.4);
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 0.8rem;
+}
+
+.slide-build-overflow {
+    color: #ff8a80;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.slide-build-overflow:empty {
+    display: none;
+}
+
+.slide-build-print {
+    float: right;
+    margin-left: 1.5rem;
+    color: var(--slide-accent);
+    font-size: 1rem;
+    font-weight: normal;
+}
+
+/* Hidden full-size copies of the slides, laid out to measure overflow */
+.slide-overflow-probe {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: var(--slide-w);
+    height: var(--slide-h);
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.slide-overflow-probe .slide-thumb {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    border: none;
+}
+
+/* ==================== Keys and Hints Overlay (?) ==================== */
+
+.slide-help-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.95);
+    z-index: 2100;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 2rem;
+    overflow-y: auto;
+    color: #eeeeee;
+    font-family: "franklingothic-book", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.slide-help-overlay[hidden] {
+    display: none;
+}
+
+.slide-help-content {
+    width: 100%;
+    max-width: 1200px;
+}
+
+.slide-help-content h2 {
+    margin: 0 0 1.25rem;
+    color: #ffffff;
+    font-size: 1.5rem;
+}
+
+.slide-help-content h2 span {
+    font-size: 0.7em;
+    font-weight: normal;
+}
+
+.slide-help-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr));
+    gap: 1.5rem 3rem;
+}
+
+.slide-help-content h3 {
+    margin: 0 0 0.5rem;
+    color: var(--slide-accent);
+    font-size: 1.1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.slide-help-content dl {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: 0.45rem 1rem;
+    margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.35;
+}
+
+.slide-help-content dt {
+    color: #ffffff;
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 0.95rem;
+    font-weight: normal;
+}
+
+.slide-help-content dd {
+    margin: 0;
+    color: #cccccc;
+}
+
+/* ==================== Presenter View (?presenter) ==================== */
+
+/* Left: mirror of the talk window, timer, position. Right: next slide, notes.
+   The window's own slides are not shown. */
+.slide-presenter-mode {
+    background: #1c1c1c;
+}
+
+.slide-presenter-mode .slides-container,
+.slide-presenter-mode .slide-jump-thumb {
+    display: none;
+}
+
+.slide-presenter {
+    position: fixed;
+    top: calc(var(--footer-height) + 4px);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+    gap: 1rem;
+    padding: 1rem;
+    color: #eeeeee;
+    font-family: "franklingothic-book", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.slide-presenter-main,
+.slide-presenter-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* Box of a mirror; the presenter script sets its aspect ratio and scales the frame */
+.slide-presenter-frame {
+    position: relative;
+    flex-shrink: 0;
+    width: 100%;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+/* Leave room below the current slide for the timer */
+.slide-presenter-main .slide-presenter-frame {
+    max-width: calc((100vh - 15rem) * var(--talk-ratio, 1.8));
+}
+
+.slide-presenter-frame iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+.slide-presenter-frame.end {
+    visibility: hidden;
+}
+
+.slide-presenter-label {
+    color: #bbbbbb;
+    font-size: 1.1rem;
+}
+
+.slide-presenter-notes {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    font-size: 1.4rem;
+    line-height: 1.4;
+}
+
+.slide-presenter-time {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+}
+
+.slide-presenter-timer {
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 4rem;
+    line-height: 1;
+}
+
+.slide-presenter-timer.over,
+.slide-presenter-mark.late {
+    color: #ff8a80;
+}
+
+.slide-presenter-total,
+.slide-presenter-clock {
+    color: #bbbbbb;
+    font-family: 'SF Mono', Monaco, monospace;
+    font-size: 1.6rem;
+}
+
+.slide-presenter-clock {
+    margin-left: auto;
+}
+
+.slide-presenter-time button {
+    padding: 0.15rem 0.7rem;
+    border: 1px solid #777777;
+    border-radius: 4px;
+    background: transparent;
+    color: #dddddd;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.slide-presenter-time button:hover {
+    border-color: var(--slide-accent);
+    color: var(--slide-accent);
+}
+
+.slide-presenter-mark,
+.slide-presenter-position {
+    font-size: 1.25rem;
+}
+
+.slide-presenter-position {
+    color: #bbbbbb;
+}
+
+/* ==================== Print View (?print) ==================== */
+
+/* On screen: every slide in its final build, stacked. Printed: one slide per page. */
+.slide-print {
+    overflow: auto;
+    background: #777777;
+}
+
+.slide-print .slides-container {
+    height: auto;
+}
+
+.slide-print .slide {
+    position: relative;
+    top: auto;
+    left: auto;
+    margin: 0 auto 12px;
+}
+
+/* Toolbar of the print view; not printed */
+.slide-print-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1.5rem;
+    padding: 0.6rem 1rem;
+    background: #1c1c1c;
+    color: #dddddd;
+    font-family: "franklingothic-book", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 1rem;
+}
+
+.slide-print-bar strong {
+    color: #ffffff;
+}
+
+.slide-print-bar a {
+    color: var(--slide-accent);
+    text-decoration: underline;
+}
+
+.slide-print-bar button {
+    padding: 0.3rem 1rem;
+    border: none;
+    border-radius: 4px;
+    background: var(--slide-accent);
+    color: #ffffff;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+/* Frozen copy of an earlier build stage of the slide that follows it (?print=steps) */
+.slide-print-stage {
+    position: relative;
+    width: var(--slide-w);
+    height: var(--slide-h);
+    margin: 0 auto 12px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.slide-build-steps {
+    list-style: none;
+    margin: 0.5rem 0 0 2.5rem;
+    padding: 0;
+    font-size: 0.85rem;
+}
+
+.slide-build-steps li {
+    color: rgba(255, 255, 255, 0.7);
+    padding: 0.2rem 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.slide-build-steps .step-icon {
+    font-size: 0.7rem;
+    opacity: 0.6;
+}
+
+.slide-build-steps .fragment-step {
+    color: #8be9fd;
+}
+
+.slide-build-steps .sim-step {
+    color: #50fa7b;
+}
+
+.slide-build-empty {
+    color: rgba(255, 255, 255, 0.3);
+    font-size: 0.85rem;
+    margin-left: 2.5rem;
+    font-style: italic;
+}
+
+/* ==================== Simulation Slides ==================== */
+
+.slide.slide-simulation {
+    padding: 2rem 3rem;
+}
+
+.slide.slide-simulation h2 {
+    font-size: 2rem;
+    margin-bottom: 1rem;
+}
+
+.simulation-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+}
+
+.simulation-container canvas {
+    max-width: 100%;
+    max-height: 100%;
+    border: 2px solid var(--slide-navy);
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.simulation-controls {
+    background: #F1F1EF;
+    border-radius: 8px;
+    padding: 1rem 1.5rem;
+    margin-top: 1rem;
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.simulation-controls button {
+    background: var(--slide-accent);
+    border: none;
+    color: white;
+    padding: 0.5rem 1.25rem;
+    border-radius: 6px;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.simulation-controls button:hover {
+    background: #c45f00;
+}
+
+.simulation-controls button.btn-secondary {
+    background: var(--slide-muted);
+}
+
+.simulation-controls button.btn-secondary:hover {
+    background: #5a6268;
+}
+
+.simulation-controls label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1rem;
+    color: #212529;
+}
+
+.simulation-controls input[type="range"] {
+    width: 150px;
+}
+
+/* ==================== Two-Column Layout ==================== */
+
+.slide-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3rem;
+    align-items: start;
+    width: 100%;
+}
+
+.slide-columns > * {
+    min-width: 0;
+}
+
+/* ==================== Images ==================== */
+
+.slide img {
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: 8px;
+}
+
+.slide figure {
+    margin: 0;
+    text-align: center;
+}
+
+.slide figcaption {
+    font-size: clamp(0.9rem, 1.4vw, 1.3rem);
+    color: var(--slide-muted);
+    margin-top: 0.5vh;
+    font-style: italic;
+}
+
+/* ==================== Code Blocks ==================== */
+
+.slide pre {
+    background: var(--code-bg, #f5f5f5);
+    padding: 1.5rem;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 1.1rem;
+    line-height: 1.4;
+}
+
+.slide code {
+    font-family: 'SF Mono', Monaco, 'Consolas', monospace;
+}
+
+/* ==================== Responsive ==================== */
+
+@media (max-width: 1024px) {
+    .slide {
+        padding: 3rem 4rem;
+    }
+
+    .slide h1 {
+        font-size: 2.8rem;
+    }
+
+    .slide h2 {
+        font-size: 2rem;
+    }
+
+    .slide p, .slide li {
+        font-size: 1.3rem;
+    }
+
+    .slide-columns {
+        gap: 2rem;
+    }
+}
+
+@media screen and (max-width: 768px) {
+    .slide-columns {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+
+    .slide-nav {
+        top: 0.5rem;
+        padding: 0.3rem 0.75rem;
+        font-size: 0.9rem;
+    }
+
+    .slide-jump-menu {
+        padding: 1rem;
+    }
+
+    .slide-jump-input-wrapper {
+        top: -1rem;
+        margin: -1rem -1rem 1rem;
+        padding: 0.75rem 1rem;
+    }
+
+    .slide-jump-status {
+        min-width: 0;
+    }
+
+    .slide-jump-item.match {
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+    }
+
+    .slide-jump-item.match .slide-jump-title {
+        flex: 1;
+    }
+
+    .slide-jump-item.match .slide-jump-snippet {
+        flex-basis: 100%;
+    }
+
+    .slide-jump-grid {
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+        gap: 0.5rem;
+    }
+
+    .slide-jump-item {
+        padding: 0.5rem;
+    }
+
+    .simulation-controls {
+        padding: 0.5rem;
+        gap: 0.5rem;
+    }
+}
+
+/* ==================== Fragments (PowerPoint-style builds) ==================== */
+
+.fragment {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.fragment.visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Fragment animation variants */
+.fragment.fade-up {
+    transform: translateY(20px);
+}
+
+.fragment.fade-up.visible {
+    transform: translateY(0);
+}
+
+.fragment.fade-down {
+    transform: translateY(-20px);
+}
+
+.fragment.fade-down.visible {
+    transform: translateY(0);
+}
+
+.fragment.fade-left {
+    transform: translateX(20px);
+}
+
+.fragment.fade-left.visible {
+    transform: translateX(0);
+}
+
+.fragment.fade-right {
+    transform: translateX(-20px);
+}
+
+.fragment.fade-right.visible {
+    transform: translateX(0);
+}
+
+.fragment.zoom-in {
+    transform: scale(0.9);
+}
+
+.fragment.zoom-in.visible {
+    transform: scale(1);
+}
+
+/* Highlight fragment - dims then brightens */
+.fragment.highlight {
+    opacity: 0.4;
+    visibility: visible;
+}
+
+.fragment.highlight.visible {
+    opacity: 1;
+}
+
+/* ==================== Print Styles ==================== */
+
+/* A page of 1920x1080 CSS px, so that a slide is laid out as on a 1080p projector.
+   The normal view prints the current slide; the print view (?print) prints the talk. */
+@page {
+    size: 1920px 1080px;
+    margin: 0;
+}
+
+@media print {
+    :root {
+        --footer-height: 0px;
+    }
+
+    /* Everything but the slides, including the live region, which would
+       otherwise start an empty last page */
+    .slide-progress,
+    .slide-nav,
+    .slide-jump-menu,
+    .slide-jump-menu[hidden],
+    .slide-build-overlay,
+    .slide-help-overlay,
+    .slide-print-bar,
+    .slide-presenter,
+    .slide-presentation > .sr-only {
+        display: none !important;
+    }
+
+    .slide-presentation {
+        overflow: visible;
+        background: #ffffff;
+    }
+
+    .slides-container {
+        height: auto;
+    }
+
+    /* Backgrounds of panes and figures print even when the dialog's
+       "Background graphics" box is off */
+    .slide {
+        position: relative;
+        top: auto;
+        left: auto;
+        margin: 0 auto;
+        overflow: hidden;
+        break-inside: avoid;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .slide-print .slide {
+        margin: 0 auto;
+    }
+
+    .slide-print .slide:not(:last-of-type),
+    .slide-print-stage {
+        break-after: page;
+    }
+
+    .slide-print-stage {
+        margin: 0 auto;
+        break-inside: avoid;
+    }
+}
