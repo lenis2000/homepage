@@ -228,8 +228,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   const layered = [1,3,2,7,6,5,4,17,16,15,14,13,12,11,10,9,8];
-  const swaps = [[7,8], [4,17]];
-  register('counterexample', [950, 1250], (slide, step, t) => {
+  const swapDelta = index => index === 7 ? 1 : index === 8 ? -1 : 0;
+  register('counterexample', [950, 950], (slide, step, t) => {
     const ctx = grid(slide.querySelector('canvas'), 17);
     let offset = 0;
     for (const size of [1,2,4,10]) {
@@ -237,18 +237,20 @@ document.addEventListener('DOMContentLoaded', () => {
       ctx.fillRect(offset, offset, size, size);
       offset += size;
     }
-    layered.forEach((value, i) => {
+    // Right multiplication by s_7 swaps rows, left multiplication swaps columns.
+    const rowProgress = step === 1 ? ease(t) : Number(step > 1);
+    const colProgress = step === 2 ? ease(t) : 0;
+    layered.forEach((col, i) => {
       const row = i + 1;
-      const swap = swaps.slice(0, step).findIndex(pair => pair.includes(row));
-      const x = value - .5, y = row - .5;
-      if (swap < 0) {
+      const x = col - .5, y = row - .5;
+      const dx = step >= 2 ? swapDelta(col) : 0;
+      const dy = step >= 1 ? swapDelta(row) : 0;
+      if (!dx && !dy) {
         dot(ctx, x, y, .32, navy);
         return;
       }
-      const [a,b] = swaps[swap];
-      const fraction = swap === step - 1 ? ease(t) : 1;
       dot(ctx, x, y, .32, '#a1aabb', true);
-      dot(ctx, x, y + (row === a ? b - a : a - b) * fraction, .38, orange);
+      dot(ctx, x + dx * colProgress, y + dy * rowProgress, .38, orange);
     });
   }, true); // Reveal the new value only when the dots have landed.
 
