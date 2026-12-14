@@ -306,6 +306,33 @@
   text-wrap: balance;
 }
 
+.sb-recurrences {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: calc(1 * var(--u)) calc(1.5 * var(--u));
+  margin-top: calc(1.406 * var(--u));
+  text-align: left;
+}
+
+.sb-recurrences > div {
+  background: #f5f5f5;
+  border-left: calc(0.22 * var(--u)) solid var(--slide-accent);
+  padding: calc(0.675 * var(--u)) calc(1.2 * var(--u));
+}
+
+.sb-recurrences .katex {
+  white-space: nowrap;
+}
+
+.sb-recurrences > div:nth-child(2),
+.sb-recurrences > div:nth-child(3) {
+  background: #e3f2fd;
+  border-color: var(--slide-navy);
+}
+
 /* QR to the part's own slide. It ends 12.3u from the top, above the part titles (Part I's
    starts near 13.6u) and the Part II picture (21.8u). */
 .slide .part-qr {

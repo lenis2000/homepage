@@ -93,6 +93,8 @@ LP, 2026-12-13: new engine features go to engine 2 only. They are used by `talk/
 
 **Overflow check:** the P overlay marks each slide whose content does not fit the slide box ("overflows by N px"), measured on a hidden full-size copy in the current window size (talk window only).
 
+**Appendix slides:** `data-appendix` on a `<section>` after the last slide of the talk (they must all come at the end). The counter, the progress bar and End / Cmd+Right leave these slides out (the counter shows `appendix` on them); the right arrow still reaches them, and the G picker lists and searches them.
+
 **Help (?, or the ? button in the top bar):** an overlay listing every key and a few hints. The list is the `sections` array in `buildHelpOverlay` (`js/slide-engine-2.js`); when a key or a view is added or changed, update it there.
 
 **Keys:** Cmd/Ctrl+F, +P and +S go to the browser (in the old engine F and P swallow them). P also closes the build overlay.

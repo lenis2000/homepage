@@ -1,0 +1,29 @@
+<section class="slide slide-top" id="four-recurrences" data-title="Four recurrences" data-appendix>
+  <h2 class="slide-title">Four recurrences for <span style="text-transform: none;">\(\Upsilon_w\)</span></h2>
+  <div class="sb-recurrences">
+    <div>
+      <strong class="sb-label">Descent</strong> <span class="cite">[Macdonald 1991]</span><br>
+      With \(\mathrm{Des}(w)=\{i: w(i)\gt w(i+1)\}\):
+      \[ \Upsilon_w=\sum_{i\in\mathrm{Des}(w)}\frac{i}{\ell(w)}\,\Upsilon_{w\cdot s_i},\quad w\ne e;\qquad \Upsilon_e=1. \]
+    </div>
+    <div>
+      <strong class="sb-label">Cotransition</strong> <span class="cite">[Knutson 2019]</span><br>
+      With \(i=\min\{j: j+w(j)\le n\}\) and \(\gtrdot\) the Bruhat cover:
+      \[ \Upsilon_w=\sum_{v\gtrdot w,\ v(i)\ne w(i)}\Upsilon_v,\quad w\ne w_0;\qquad \Upsilon_{w_0}=1. \]
+    </div>
+    <div>
+      <strong class="sb-label">Transition</strong> <span class="cite">[Lascoux&ndash;Sch&uuml;tzenberger 1985]</span><br>
+      Let \(r\) be the largest index with \(w(i)\lt w(s)\lt w(r)\) for some \(i\lt r\lt s\).
+      If there is no such \(r\), then \(\Upsilon_w=1\).
+      Otherwise, take the largest such \(s\) for this \(r\), and \(v=w\cdot t_{r,s}\):
+      \[ \Upsilon_w=\Upsilon_v+\sum_{i\lt r:\ \ell(v\cdot t_{i,r})=\ell(w)}\Upsilon_{v\cdot t_{i,r}}. \]
+    </div>
+    <div>
+      <strong class="sb-label">Billey&ndash;Jockusch&ndash;Stanley</strong> <span class="cite">[BJS 1993]</span><br>
+      Sum over \(n-1\ge a_1\gt\cdots\gt a_k\ge1\), \(k\ge0\), such that \(v=s_{a_1}\cdots s_{a_k}\) has
+      \(\ell(v^{-1}w)=\ell(w)-k\) and \(v(1)=w(1)\):
+      \[ \Upsilon_w=\sum_{a_1\gt\cdots\gt a_k}\Upsilon_{\mathrm{down}(v^{-1}w)},\quad n\ge2. \]
+      Here \(v^{-1}w\) starts with \(1\), and \(\mathrm{down}\) deletes this \(1\) and lowers the other entries by \(1\). For \(n=1\), \(\Upsilon_w=1\).
+    </div>
+  </div>
+</section>

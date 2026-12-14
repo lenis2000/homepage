@@ -61,6 +61,9 @@ class SlideEngine {
             console.warn('SlideEngine: No slides found');
             return;
         }
+        // Slides with data-appendix stand after the end of the talk: the counter, the
+        // progress bar and the End key leave them out, the slide picker lists them
+        this.talkLength = this.slides.filter(slide => !('appendix' in slide.dataset)).length;
 
         // Add accessibility attributes to slides
         this.slides.forEach((slide, index) => {
@@ -307,7 +310,7 @@ class SlideEngine {
         // Add counter
         const counter = document.createElement('span');
         counter.className = 'slide-counter';
-        counter.textContent = `1/${this.slides.length}`;
+        counter.textContent = `1/${this.talkLength}`;
         nav.appendChild(counter);
 
         // Add single-next button (step, then slide - like arrow keys)
@@ -477,7 +480,7 @@ class SlideEngine {
                 ['← ↑ PageUp', 'Previous build step, then previous slide'],
                 ['⌥→ ⌥←', 'Next or previous slide, at its first build'],
                 ['Home ⌘←', 'First slide'],
-                ['End ⌘→', 'Last slide'],
+                ['End ⌘→', 'Last slide (before any appendix)'],
                 ['Swipe', 'Left for next, right for previous']
             ]],
             ['Slide picker', [
@@ -1109,7 +1112,7 @@ class SlideEngine {
         this.current = index;
 
         // Announce slide change to screen readers
-        this.announce(`Slide ${index + 1} of ${this.slides.length}: ${nextSlide.dataset.title || ''}`);
+        this.announce(`${index < this.talkLength ? `Slide ${index + 1} of ${this.talkLength}` : 'Appendix slide'}: ${nextSlide.dataset.title || ''}`);
 
         // Determine navigation direction if not explicitly set
         let direction = opts.direction;
@@ -1198,7 +1201,7 @@ class SlideEngine {
 
     updateProgress() {
         if (!this.progressBar) return;
-        const progress = ((this.current + 1) / this.slides.length) * 100;
+        const progress = Math.min(1, (this.current + 1) / this.talkLength) * 100;
         this.progressBar.style.width = `${progress}%`;
     }
 
@@ -1212,7 +1215,7 @@ class SlideEngine {
         }
         // Update counter text
         if (this.counter) {
-            this.counter.textContent = `${this.current + 1}/${this.slides.length}`;
+            this.counter.textContent = this.current < this.talkLength ? `${this.current + 1}/${this.talkLength}` : 'appendix';
         }
     }
 
@@ -1716,10 +1719,10 @@ class SlideEngine {
 
             switch (e.key) {
                 case 'ArrowRight':
-                    // Cmd+Right on Mac = End (go to last slide)
+                    // Cmd+Right on Mac = End (go to last slide before the appendix)
                     if (e.metaKey) {
                         e.preventDefault();
-                        this.goTo(this.slides.length - 1);
+                        this.goTo(this.talkLength - 1);
                         return;
                     }
                     // Option/Alt+Right = jump to next slide (always start at first build)
@@ -1764,7 +1767,7 @@ class SlideEngine {
                     break;
                 case 'End':
                     e.preventDefault();
-                    this.goTo(this.slides.length - 1);
+                    this.goTo(this.talkLength - 1);
                     break;
                 case 'g':
                 case 'G':

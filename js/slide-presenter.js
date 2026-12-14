@@ -182,7 +182,7 @@ class SlidePresenter {
         const steps = engine.getFragments(slide).length + engine.getMaxSimStep(slide.id);
         const step = engine.currentFragment + engine.currentSimStep;
         const title = slide.dataset.title || `Slide ${index + 1}`;
-        this.position.textContent = `${index + 1} / ${engine.slides.length} · ${title}` +
+        this.position.textContent = `${index < engine.talkLength ? `${index + 1} / ${engine.talkLength}` : 'appendix'} · ${title}` +
             (steps > 0 ? ` · step ${step} of ${steps}` : '');
 
         const last = index + 1 >= engine.slides.length;
