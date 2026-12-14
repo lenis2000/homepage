@@ -184,7 +184,39 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  register('local-flips', [8800, null], (slide, step, t) => {
+  // One-line notation: w(i) is the bottom column of the pipe that exits in row i.
+  function permutation(board) {
+    const up = board.map((_, j) => j);
+    const w = [];
+    for (let y = board.length - 1; y >= 0; y--) {
+      board[y].forEach((v, x) => {
+        if (v === tile.r) w[y] = up[x];
+        if (v === tile.j) up[x] = w[y];
+      });
+    }
+    return w;
+  }
+  const permutations = boards.map(permutation);
+
+  // The two entries that the framed flip exchanges are highlighted, and trade places
+  // at the end of its time slot; the digits have the colors of their pipes.
+  function showPermutation(el, index, elapsed) {
+    const w = permutations[index];
+    const next = permutations[index + 1] || w;
+    const shift = 100 * ease(clamp((elapsed - .55) / .45));
+    el.replaceChildren(...w.map((pipe, i) => {
+      const digit = document.createElement('span');
+      digit.textContent = pipe + 1;
+      digit.style.color = pipeColors[pipe];
+      if (next[i] !== pipe) {
+        digit.className = 'sb-swap';
+        digit.style.transform = 'translateX(' + (next.indexOf(pipe) - i) * shift + '%)';
+      }
+      return digit;
+    }));
+  }
+
+  register('local-flips', [17600, null], (slide, step, t) => {
     if (!step) return;
     const ctx = grid(slide.querySelector('canvas'), 9);
     const index = Math.floor(t * tour.length);
@@ -198,8 +230,10 @@ document.addEventListener('DOMContentLoaded', () => {
       ctx.strokeRect(c-1, r-1, 2, 2);
     }
     coloredPipes(ctx, boards[index]);
-    slide.querySelector('.sb-counter span').textContent = t < 1
-      ? 'Distinct configurations: ' + visited + ' / 16'
+    showPermutation(slide.querySelector('.sb-w'), index, t * tour.length - index);
+    // Padded to two digits, so that the line does not move when the count reaches 10.
+    slide.querySelector('.sb-visited').textContent = t < 1
+      ? 'Distinct configurations: ' + String(visited).padStart(2, '\u2007') + ' / 16'
       : '16 / 16 visited';
     slide.querySelector('.sb-replay').hidden = t < 1;
   });

@@ -131,6 +131,15 @@
   text-align: center;
 }
 
+#local-flips .sb-w span {
+  display: inline-block;
+  padding: 0 .06em;
+}
+
+#local-flips .sb-w .sb-swap {
+  background: #ffdfb7;
+}
+
 #local-flips .sb-replay {
   margin-left: .6em;
   padding: 0 .15em;
