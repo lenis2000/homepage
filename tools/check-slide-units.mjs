@@ -170,12 +170,16 @@ async function openTab(port) {
   return { send, evaluate, until };
 }
 
+// A talk without formulas never gets a .katex element; unrendered TeX delimiters mean KaTeX has not run
+const LOADED = String.raw`document.readyState === 'complete' && !!document.body && !!window.slideEngine &&
+  (!!document.querySelector('.katex') || ![...document.querySelectorAll('.slide')].some(s => /\\[(\[]|\$/.test(s.textContent)))`;
+
 async function load(tab, url, [width, height], media, density = 1) {
   await tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: density, mobile: false });
   await tab.send("Emulation.setEmulatedMedia", { media });
   await tab.send("Page.navigate", { url: "about:blank" });
   await tab.send("Page.navigate", { url });
-  await tab.until("document.readyState === 'complete' && !!document.body && !!window.slideEngine && document.querySelectorAll('.katex').length > 0", url);
+  await tab.until(LOADED, url);
 }
 
 // Runs in the page: the boxes of all elements of a slide, relative to the slide, and their
