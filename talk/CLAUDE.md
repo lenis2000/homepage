@@ -80,6 +80,7 @@ LP, 2026-12-13: new engine features go to engine 2 only. They are used by `talk/
 
 - Front matter `engine: 2` makes `_layouts/slides.html` load `js/slide-engine-2.js`, `js/slide-presenter.js` and `css/slides-2.css` in place of `js/slide-engine.js` and `css/slides.css`. The engine-2 files are forks; change them, never the old pair, and do not add `engine: 2` to an older talk.
 - The simulation API (`registerSimulation`, `SlideSimulation.create`, steps, lifecycle hooks) is the same in both engines.
+- Colours: a talk sets `--slide-accent` and `--slide-navy` in its own stylesheet's `:root`, and with another accent also the five tints of the picker and build overlay (`--slide-accent-glow`, `--slide-accent-wash`, `--slide-part-tint`, `--slide-selected-tint`, `--slide-mark-tint`), which can show on the projector. `css/lake-slides.css` (IPAM colours) is the example.
 
 **Jump menu (G or Cmd+G):** a thumbnail of every slide and one search field. Type a slide number, part of a title, or any text on a slide (formulas match by their TeX source: `n=17`, `beta=1`, `w_0`). Title matches rank first. Up/Down select, Enter goes, Escape closes.
 

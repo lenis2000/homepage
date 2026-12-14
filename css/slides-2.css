@@ -12,6 +12,13 @@
 
 :root {
     --slide-accent: #e57200;
+    /* Tints of the accent in the picker (G) and the build overlay (P), which can show on the
+       projector too; a talk with another accent sets these with it. */
+    --slide-accent-glow: rgba(229, 114, 0, 0.4);
+    --slide-accent-wash: rgba(229, 114, 0, 0.15);
+    --slide-part-tint: #fde7d2;
+    --slide-selected-tint: #fff1e0;
+    --slide-mark-tint: #ffc98a;
     --slide-navy: #232D4B;
     --slide-muted: #555555;
 }
@@ -411,7 +418,7 @@
 
 .slide-jump-input:focus {
     outline: none;
-    box-shadow: 0 0 0 3px rgba(229, 114, 0, 0.4);
+    box-shadow: 0 0 0 3px var(--slide-accent-glow);
 }
 
 /* Grid of slides */
@@ -461,7 +468,7 @@
 }
 
 .slide-jump-item.part-divider {
-    background: #fde7d2;
+    background: var(--slide-part-tint);
 }
 
 .slide-jump-number {
@@ -513,7 +520,7 @@
 }
 
 .slide-jump-item.match.selected {
-    background: #fff1e0;
+    background: var(--slide-selected-tint);
     outline: 4px solid var(--slide-accent);
 }
 
@@ -538,7 +545,7 @@
 .slide-jump-item mark {
     padding: 0;
     border-radius: 2px;
-    background: #ffc98a;
+    background: var(--slide-mark-tint);
     color: inherit;
 }
 
@@ -582,7 +589,7 @@
 }
 
 .slide-build-item.current {
-    background: rgba(229, 114, 0, 0.15);
+    background: var(--slide-accent-wash);
     border-left-color: var(--slide-accent);
 }
 
