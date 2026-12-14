@@ -123,11 +123,6 @@
             border: 1px solid rgba(35, 45, 75, 0.25);
         }
 
-        #title .permuton-row figcaption {
-            margin-top: calc(0.4 * var(--u));
-            color: var(--slide-muted);
-        }
-
         #title .funding {
             position: absolute;
             bottom: calc(1 * var(--u));
@@ -135,6 +130,30 @@
             display: flex;
             align-items: center;
             gap: calc(1.5 * var(--u));
+        }
+
+        #title .talk-qr {
+            position: absolute;
+            bottom: calc(0.8 * var(--u));
+            right: calc(1.5 * var(--u));
+            width: calc(15 * var(--u));
+            margin: 0;
+            text-align: center;
+        }
+
+        #title .talk-qr img {
+            width: calc(9.5 * var(--u));
+            height: calc(9.5 * var(--u));
+            display: block;
+            margin: 0 auto;
+        }
+
+        #title .talk-qr figcaption {
+            margin-top: calc(0.3 * var(--u));
+            color: var(--slide-navy);
+            font-family: "franklingothic-demi", Arial, sans-serif;
+            font-size: calc(1.4 * var(--u));
+            line-height: 1.1;
         }
     </style>
 
@@ -155,7 +174,7 @@
         <div>
         <p class="author">Leonid Petrov</p>
         <p class="affil">University of Virginia</p>
-        <p class="venue">IPAM GSI Reunion Conference &bull; Lake Arrowhead &bull; December 2026</p>
+        <p class="venue">IPAM GSI Reunion Conference &bull; Lake Arrowhead &bull; December 14, 2026</p>
         </div>
 
         <div>
@@ -169,11 +188,9 @@
         <div class="permuton-row">
             <figure>
                 <img src="images/permuton-schubert-n100.png" alt="Density of a random permutation of size 100 weighted by the Schubert specialization">
-                <figcaption>Schubert, n = 100</figcaption>
             </figure>
             <figure>
                 <img src="images/permuton-grothendieck-n100.png" alt="Density of a random permutation of size 100 weighted by the Grothendieck specialization">
-                <figcaption>Grothendieck, n = 100</figcaption>
             </figure>
         </div>
 
@@ -203,4 +220,9 @@
         <img src="images/nsf-logo.png" alt="NSF" style="height: calc(8 * var(--u));">
         <img src="images/simons-logo.svg" alt="Simons Foundation" style="height: calc(3 * var(--u));">
     </div>
+
+    <figure class="talk-qr">
+        <img src="images/qr-talk.svg" alt="QR code linking to lpetrov.cc/talk/schubert/">
+        <figcaption>slides</figcaption>
+    </figure>
 </section>
