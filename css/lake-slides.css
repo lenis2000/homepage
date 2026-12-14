@@ -1,4 +1,18 @@
 /* Typography for the "Algebraic structures in large random systems" talk. */
+
+/* IPAM's colours (www.ipam.ucla.edu: its stylesheet and logo), in place of UVA's orange and navy */
+:root {
+  --slide-accent: #3777bb;  /* IPAM blue */
+  --slide-navy: #282d33;    /* IPAM charcoal */
+  --slide-green: #3f7f2b;   /* IPAM green; the logo's lighter green is #73c456 */
+  /* the blue at the strengths of the engine's orange tints */
+  --slide-accent-glow: rgba(55, 119, 187, 0.4);
+  --slide-accent-wash: rgba(55, 119, 187, 0.15);
+  --slide-part-tint: #dde8f3;
+  --slide-selected-tint: #e9f0f7;
+  --slide-mark-tint: #abc6e2;
+}
+
 .slide.part-slide,
 #title {
   justify-content: center;
