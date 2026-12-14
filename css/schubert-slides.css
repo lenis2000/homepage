@@ -296,3 +296,29 @@
   min-height: 2.7em;
   text-wrap: balance;
 }
+
+/* QR to the part's own slide. It ends 12.3u from the top, above the part titles (Part I's
+   starts near 13.6u) and the Part II picture (21.8u). */
+.slide .part-qr {
+  position: absolute;
+  top: calc(1 * var(--u));
+  right: calc(1 * var(--u));
+  width: calc(9.5 * var(--u));
+  margin: 0;
+  text-align: center;
+}
+
+.slide .part-qr img {
+  width: calc(9.5 * var(--u));
+  height: calc(9.5 * var(--u));
+  display: block;
+  border-radius: 0;
+}
+
+.slide .part-qr figcaption {
+  margin-top: calc(0.3 * var(--u));
+  color: var(--slide-navy);
+  font-family: "franklingothic-demi", Arial, sans-serif;
+  font-size: calc(1.4 * var(--u));
+  line-height: 1.1;
+}
