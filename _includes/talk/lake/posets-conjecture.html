@@ -1,0 +1,25 @@
+<section class="slide lk lk-px" id="posets-conjecture" data-title="The 1/3–2/3 conjecture" data-time="41.25">
+    <h2 class="slide-title">The 1/3&ndash;2/3 conjecture for finite posets</h2>
+    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Hasse diagram of a three-element poset: an arrow from c down to a, and an isolated element b">
+        <line x1="13.28" y1="36.64" x2="13.28" y2="43.53" stroke-width="0.27"/><polygon points="13.28,44.45 12.84,43.3 13.72,43.3"/> <!-- Cover c to a -->
+        <circle cx="13.28" cy="46.8" r="2.34" stroke-width="0.21"/><text x="13.28" y="46.8" font-size="2.4">a</text>
+        <circle cx="27.34" cy="40.55" r="2.34" stroke-width="0.21"/><text x="27.34" y="40.55" font-size="2.4">b</text>
+        <circle cx="13.28" cy="34.3" r="2.34" stroke-width="0.21"/><text x="13.28" y="34.3" font-size="2.4">c</text>
+    </svg>
+    <div class="lk-box" style="--x:4.45;--y:7.97;--w:91.09;--h:4.14;--fs:2.14">Choose a uniformly random linear extension \(f\) of a finite poset \(P\) that is not a chain.</div>
+    <div class="lk-box lk-math" style="--x:10.16;--y:12.79;--w:79.69;--h:4.57;--fs:2.28">\(f\colon P \xrightarrow{\ \text{bijection}\ } [|P|]=\{1,\ldots,|P|\},\qquad x&lt;_P y \implies f(x)&lt;f(y)\)</div>
+    <div class="lk-box lk-key" style="--x:4.53;--y:18.98;--w:91.02;--h:3.91;--fs:2.24">Must some incomparable pair of elements \(x,y\) satisfy this bound?</div>
+    <div class="lk-box lk-math" style="--x:31.9;--y:24.06;--w:36.2;--h:6.41;--fs:2.42">\[\frac13\ \le\ \mathbb{P}\{f(x)&lt;f(y)\}\ \le\ \frac23\]</div>
+    <div class="lk-box lk-key" style="--x:34.77;--y:31.64;--w:59.53;--h:3.91;--fs:2.19">Three linear extensions</div>
+    <div class="lk-box lk-math" style="--x:38.63;--y:36.44;--w:51.8;--h:3.37;--fs:2.3">\(P=\{a,b,c\},\qquad a&lt;_P c,\qquad b\parallel a,\ \ b\parallel c\)</div>
+    <div class="lk-box lk-strong" style="--x:34.45;--y:39.92;--w:60.16;--h:5.55;--fs:2.6">a b c&emsp;&emsp;&emsp;a c b&emsp;&emsp;&emsp;b a c</div>
+    <div class="lk-box lk-key" style="--x:34.38;--y:46.02;--w:60.16;--h:4.45;--fs:2.08">Only one of the three puts \(b\) before \(a\).</div>
+    <div class="lk-src">Aires, Chan, Pak and Panova, Breaking the Infinite Barrier in the 1/3&ndash;2/3 Conjecture, Conjecture 1.1.</div>
+    <aside class="notes">
+        <p>Greta Panova, 41:15&ndash;42:50 (01:35)</p>
+        <p>Think back to the five tableaux. In a standard tableau the cell to the left comes earlier and the cell above comes earlier. The labels give what we call a linear extension of that partial order.</p>
+        <p>Start with a finite poset P that is not a chain. The map f assigns every element a distinct rank from one to the size of P and respects all comparisons. Pick such a map uniformly. We want a question whose two possible answers each leave at least a third of the orders.</p>
+        <p>In these Hasse diagrams every arrow points to the smaller element. The only arrow goes from c to a. Thus a must precede c. The isolated element b is incomparable with both. Look at the three orders. Only the last has b before a. Comparing b with c gives another one-to-two split. No larger universal lower bound is possible.</p>
+        <p>Call the smaller of the two probabilities the balance of the pair. We want some pair with balance at least one third.</p>
+    </aside>
+</section>

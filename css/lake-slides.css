@@ -262,3 +262,168 @@
   max-height: none;
   border-radius: calc(0.3 * var(--u));
 }
+
+/* Slides taken over from the pptx draft ("lk-px"): every box sits at the draft's coordinates,
+   which are slide units already (a 16:9 slide is 100 x 56.25 of --u; 1pt of the draft is 1/9.6). */
+.slide.lk.lk-px {
+  padding: 0;
+  font-size: calc(2.14 * var(--u));
+  line-height: 1.2;
+}
+
+.slide.lk.lk-px h2.slide-title {
+  top: calc(2.89 * var(--u));
+  left: calc(4.69 * var(--u));
+  right: calc(4.53 * var(--u));
+  font-size: calc(3.2 * var(--u));
+  line-height: calc(4.92 * var(--u));
+  white-space: nowrap;
+}
+
+.slide.lk.lk-px .lk-src {
+  left: calc(4.77 * var(--u));
+  right: calc(4.53 * var(--u));
+  bottom: calc(1.48 * var(--u));
+  font-size: calc(1.09 * var(--u));
+}
+
+/* align-content centres the lines of a block box vertically; a flex box would break text
+   with inline formulas into separate items */
+.lk-px .lk-box,
+.lk-px .lk-pic {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+}
+
+.lk-px .lk-box {
+  display: flow-root;
+  align-content: center;
+  text-align: center;
+  font-size: calc(var(--fs, 2.14) * var(--u));
+}
+
+.slide.lk.lk-px .lk-pic {
+  max-width: none;
+  object-fit: contain;
+}
+
+.lk-px .lk-l {
+  text-align: left;
+}
+
+.lk-px .lk-r {
+  text-align: right;
+}
+
+.lk-px .lk-strong,
+.lk-px .lk-h,
+.lk-px .lk-d {
+  font-family: "franklingothic-demi", Arial, sans-serif;
+}
+
+.lk-px .lk-strong {
+  color: var(--slide-navy);
+}
+
+.lk-px .lk-h {
+  color: var(--slide-green);
+}
+
+.lk-px .lk-d {
+  color: #bf2634;
+}
+
+.lk-px .katex-display {
+  margin: 0;
+}
+
+/* The triple picked out of a KaTeX list: its bold letters and the commas after them */
+.lk-px .lk-order .mathbf,
+.lk-px .lk-order .mathbf + .mpunct {
+  color: var(--slide-accent);
+}
+
+/* What one click adds; its boxes keep slide coordinates */
+.lk-px .lk-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.slide.lk.lk-px.lk-dark {
+  background: var(--slide-accent);
+}
+
+/* Diagrams: an svg over the whole slide, viewBox 0 0 100 56.25. Arrowheads are polygons, not
+   markers: a thumbnail is a copy of the slide in a shadow root, where a marker id may not resolve. */
+.lk-px svg.lk-fig {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lk-fig line {
+  stroke: var(--slide-accent);
+}
+
+.lk-fig polygon {
+  fill: var(--slide-accent);
+}
+
+.lk-fig circle {
+  fill: #ffffff;
+  stroke: var(--slide-accent);
+}
+
+.lk-fig circle.lk-on,
+.lk-fig rect.lk-on {
+  fill: var(--slide-accent);
+}
+
+.lk-fig rect {
+  fill: var(--slide-green);
+}
+
+.lk-fig line.lk-grid {
+  stroke: #d4d4d4;
+}
+
+.lk .lk-fig text {
+  font-family: "franklingothic-demi", Arial, sans-serif;
+  fill: var(--slide-accent);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.lk .lk-fig text.lk-on {
+  fill: #ffffff;
+}
+
+.lk .lk-fig text.lk-h {
+  fill: var(--slide-green);
+}
+
+.lk .lk-fig text.lk-d {
+  fill: #bf2634;
+}
+
+.lk .lk-fig text.lk-ink {
+  fill: var(--slide-navy);
+}
+
+.lk .lk-fig text.lk-axis {
+  font-family: "franklingothic-book", Arial, sans-serif;
+  fill: var(--slide-muted);
+}
+
+.lk .lk-fig text.lk-l {
+  text-anchor: start;
+}
+
+.lk .lk-fig text.lk-r {
+  text-anchor: end;
+}
