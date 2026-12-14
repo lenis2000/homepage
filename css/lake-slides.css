@@ -61,6 +61,37 @@
   margin-top: calc(1 * var(--u));
 }
 
+#title {
+  padding-inline: calc(2 * var(--u));
+}
+
+#title .title-photo {
+  width: 100%;
+  margin: calc(1 * var(--u)) 0 0;
+}
+
+#title .title-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  border-radius: calc(0.3 * var(--u));
+}
+
+#title .title-photo-stack {
+  position: relative;
+}
+
+#title .title-photo-stack img.fragment {
+  position: absolute;
+  inset: 0;
+}
+
+#title .title-photo figcaption {
+  font-size: calc(1.3 * var(--u));
+  margin-top: calc(0.5 * var(--u));
+}
+
 /* Content slides ("lk"): sentence-case titles, as in the pptx draft of the talk */
 .slide.lk {
   padding: calc(6 * var(--u)) calc(3.5 * var(--u)) calc(3.4 * var(--u));
