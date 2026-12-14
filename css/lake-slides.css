@@ -60,3 +60,174 @@
   color: var(--slide-muted);
   margin-top: calc(1 * var(--u));
 }
+
+/* Content slides ("lk"): sentence-case titles, as in the pptx draft of the talk */
+.slide.lk {
+  padding: calc(6 * var(--u)) calc(3.5 * var(--u)) calc(3.4 * var(--u));
+  font-family: "franklingothic-book", Arial, sans-serif;
+  font-size: calc(1.5 * var(--u));
+  line-height: 1.35;
+}
+
+.slide.lk h2.slide-title {
+  top: calc(1.6 * var(--u));
+  left: calc(3.5 * var(--u));
+  font-size: calc(2.6 * var(--u));
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.slide.lk p {
+  font-size: inherit;
+  line-height: inherit;
+  margin: 0;
+}
+
+.slide.lk img {
+  display: block;
+  max-height: none;
+  max-width: 100%;
+}
+
+.slide.lk.lk-tint {
+  background: #edf3f9;
+}
+
+.lk .lk-cols {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: calc(3 * var(--u));
+  align-items: center;
+}
+
+.lk .lk-stack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: calc(1.4 * var(--u));
+  text-align: center;
+}
+
+.lk .lk-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1.2 * var(--u));
+  text-align: left;
+}
+
+.lk .lk-center {
+  justify-self: center;
+  align-self: center;
+}
+
+.lk .lk-head,
+.lk .lk-key {
+  font-family: "franklingothic-demi", Arial, sans-serif;
+  color: var(--slide-green);
+}
+
+.lk .lk-head {
+  font-size: calc(1.6 * var(--u));
+}
+
+.lk .lk-key {
+  text-align: center;
+}
+
+.lk .lk-math {
+  font-size: calc(1.75 * var(--u));
+  text-align: center;
+}
+
+.lk .lk-math .katex-display {
+  margin: 0;
+}
+
+.lk .lk-label {
+  text-align: center;
+}
+
+.lk .lk-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: calc(2 * var(--u));
+  text-align: center;
+}
+
+.slide.lk .lk-src {
+  position: absolute;
+  left: calc(3.5 * var(--u));
+  right: calc(3.5 * var(--u));
+  bottom: calc(1.1 * var(--u));
+  font-size: calc(0.8 * var(--u));
+  font-style: italic;
+  line-height: 1.3;
+  color: var(--slide-muted);
+  text-align: left;
+}
+
+.lk svg text {
+  font-family: "KaTeX_Main", "Times New Roman", serif;
+}
+
+/* Title slide with the group photo of the 2024 program */
+#title.lk-title {
+  justify-content: center;
+  padding: calc(3 * var(--u)) calc(3.5 * var(--u));
+}
+
+#title .lk-title-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 43fr) minmax(0, 50fr);
+  gap: calc(3 * var(--u));
+  align-items: center;
+  text-align: left;
+}
+
+#title .lk-title-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(1.1 * var(--u));
+}
+
+#title.lk-title h1 {
+  font-size: calc(3.4 * var(--u));
+  text-transform: none;
+  letter-spacing: 0;
+  margin: 0 0 calc(0.6 * var(--u));
+}
+
+#title.lk-title .author {
+  font-size: calc(2.2 * var(--u));
+  color: var(--slide-green);
+  margin: 0;
+}
+
+#title.lk-title .lk-dedication {
+  font-size: calc(1.45 * var(--u));
+  margin: 0;
+}
+
+#title.lk-title .venue {
+  font-size: calc(1.35 * var(--u));
+  font-style: italic;
+  margin-top: 0;
+}
+
+#title .lk-cover {
+  width: calc(17 * var(--u));
+  height: calc(17 * var(--u));
+  margin-top: calc(0.8 * var(--u));
+}
+
+#title .lk-photo {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  border-radius: calc(0.3 * var(--u));
+}
