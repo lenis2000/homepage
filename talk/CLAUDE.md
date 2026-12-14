@@ -67,12 +67,12 @@ For multiple panes side-by-side:
 ## Navigation & Keyboard Shortcuts
 
 - Arrow keys, Space, PageDown/Up for next/prev
-- Cmd+Left/Right (Mac) or Home/End for first/last slide
+- Cmd+Left/Right (Mac) or Home/End for first/last slide; with engine 2 the last slide is the one before the appendix
 - G to open jump menu (type number + Enter); with engine 2 it has thumbnails and search
 - P to show build order overlay (fragments/simulations per slide)
 - F for fullscreen
 - Escape to close any overlay
-- Direct arrows (◀ ▶) in footer skip fragments/sims
+- Direct arrows (⇤ ⇥) in the top bar skip fragments/sims; ◀ ▶ step through them
 
 ## Engine 2 (Schubert talk and every later talk)
 
