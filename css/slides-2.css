@@ -80,6 +80,7 @@
 .slides-container {
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     position: relative;
 }
 
@@ -97,6 +98,15 @@
     --slide-h: calc(100vh - var(--footer-height));
     --slide-x: 0px;
     --slide-y: 0px;
+}
+
+/* iOS Safari's 100vh is the height with its toolbars hidden, taller than what shows while
+   they are up; 100dvh is the height actually visible. */
+@supports (height: 100dvh) {
+    :root {
+        --u: min(1vw, calc((100dvh - var(--footer-height)) * 16 / 900));
+        --slide-h: calc(100dvh - var(--footer-height));
+    }
 }
 
 .slide {
@@ -148,6 +158,12 @@
     --slide-x: calc((100vw - var(--slide-w)) / 2);
     --slide-y: calc(var(--footer-height) + (100vh - var(--footer-height) - var(--slide-h)) / 2);
     background: #111111;
+}
+
+@supports (height: 100dvh) {
+    .slide-stage {
+        --slide-y: calc(var(--footer-height) + (100dvh - var(--footer-height) - var(--slide-h)) / 2);
+    }
 }
 
 /* ==================== Typography ==================== */
