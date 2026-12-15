@@ -7,8 +7,8 @@
                 <ul>
                     <li>Approximate the surface by piecewise-planar patches</li>
                     <li>Each patch is a <strong>flat random surface</strong> with a given slope \((s_1, s_2)\): the proportions of two lozenge types; the third is \(1-s_1-s_2\)</li>
-                    <li>For a large \(n\times n\) patch with this slope, \(\log(\#\,\text{surfaces}) = n^2\,\sigma(s_1,s_2) + o(n^2)\)</li>
-                    <li>Tile positions are <strong>dependent</strong>: the probability of seeing given tiles together is a <strong>determinant</strong></li>
+                    <li>A large \(n\times n\) patch with boundary heights near a plane of this slope: \(\log(\#\,\text{fillings}) = n^2\,\sigma(s_1,s_2) + o(n^2)\)</li>
+                    <li>Neighbouring patches fill <strong>independently</strong>: counts multiply, logarithms add, giving the integral below</li>
                 </ul>
             </div>
             <div class="lk-card">
@@ -17,7 +17,7 @@
                 \[\displaystyle\iint \sigma(\nabla h)\, dx\,dy\]
                 subject to the boundary conditions on \(h(x,y)\)
             </div>
-            <div class="lk-mute" style="font-size: calc(1.35 * var(--u));">
+            <div class="lk-mute" style="font-size: calc(1.5 * var(--u));">
                 \(\sigma(s_1,s_2) = \tfrac{1}{\pi}\bigl[\Lambda(\pi s_1) + \Lambda(\pi s_2) + \Lambda(\pi (1\!-\!s_1\!-\!s_2))\bigr]\)
                 <div style="height: 0.9em;"></div>
                 \(\Lambda(\theta)=-\!\int_0^\theta \ln|2\sin t|\,dt\) &ensp; <strong>(Lobachevsky function)</strong>
@@ -38,7 +38,7 @@
     <aside class="notes">
         <p>Leonid Petrov, 07:30&ndash;09:30 (02:00)</p>
         <p>To understand the shape, fix a macroscopic height profile and count how many surfaces look like it. On a small patch the surface is close to a plane. The slope of the plane is the pair of proportions of two lozenge types; the third proportion is what is left. Clicks 1 to 4: patches of different slopes. A slope with all three lozenges admits many more microscopic choices than a frozen slope with one.</p>
-        <p>For a large n by n patch with a given slope, the logarithm of the number of surfaces is n squared times sigma. Sigma is explicit, through the Lobachevsky function. The tiles are not independent: the probability of seeing given tiles together is a determinant.</p>
-        <p>The boundary constrains which slopes can occur together. The height profile with the most surfaces wins: the limit shape maximizes the integral of sigma. Click 5: the patches seen on the large surface. Click 6: zoom out.</p>
+        <p>For a large n by n patch whose boundary heights are close to a plane, the logarithm of the number of fillings is n squared times sigma, the local entropy. Sigma is explicit, through the Lobachevsky function. Neighbouring patches fill independently, so the counts multiply and their logarithms add: that is why we integrate sigma. The most numerous height profiles dominate the uniform sample. The tiles themselves are not independent: the probability of seeing given tiles together is a determinant, which Part III uses.</p>
+        <p>The boundary constrains which slopes can occur together. The height profile with the most surfaces wins: the limit shape maximizes the integral of sigma. Click 5: here is a close-up of our large sample. Click 6: now zoom out.</p>
     </aside>
 </section>
