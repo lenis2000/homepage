@@ -1,0 +1,59 @@
+<section class="slide lk lk-px" id="schubert-tasep" data-title="The retained pipes form an exclusion process" data-time="27">
+    <h2 class="slide-title">The retained pipes form an exclusion process</h2>
+    <div class="lk-box lk-l" style="--x:4.7;--y:8.45;--w:90.6;--h:3.9;--fs:2.1">Keep labels at least \(4\). After column \(2\), how many of these pipes are still inside?</div>
+    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="The three retained pipes exit in columns 2, 4 and 5. Two cross the vertical cut after column two.">
+        <g transform="translate(8.65 17.2)" data-stair="11 12 14 23 24 31 32 42 51" data-size="6" data-cell="3.75" data-labels="1.78" data-reduce data-threshold="4"></g>
+        <path d="M16.15 13.1v26" stroke="#bf2634" stroke-width=".19" stroke-dasharray=".6 .32"/>
+    </svg>
+    <div class="lk-box lk-l" style="--x:34.5;--y:15.5;--w:26.9;--h:8.7;--fs:2.04"><span class="lk-h">One column per tick</span><br>Subtract one step up.</div>
+    <div class="lk-box lk-l" style="--x:34.5;--y:25.75;--w:26.9;--h:12.25;--fs:2.04">Each particle tries a geometric jump. It must stop short of its neighbor&rsquo;s old site.</div>
+    <div class="fragment lk-layer">
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Time runs upward. There are three particles at time zero, two at time two and none at time five. The red exit boundary moves one site left each tick.">
+            <text x="65.35" y="14.6" font-size="1.65" class="lk-axis">time</text>
+            <text x="80.2" y="14.6" font-size="1.88" class="lk-h">TASEP</text>
+            <path d="M63.8 27.95h20v3.28h-20Z" fill="#e6f1e3"/>
+            <path d="M94.35 39.17h-2.15v-3.84h-4.3v-3.84h-4.3v-3.84h-4.3v-3.84H75v-3.84h-4.3v-3.84h-4.3" fill="none" stroke="#bf2634" stroke-width=".23"/>
+            <text x="65.35" y="37.25" class="lk-axis" font-size="1.72">0</text>
+            <circle class="lk-on" cx="68.55" cy="37.25" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="72.85" cy="37.25" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="77.15" cy="37.25" r=".77" stroke-width=".13"/>
+            <circle cx="81.45" cy="37.25" r=".77" stroke-width=".13"/>
+            <circle cx="85.75" cy="37.25" r=".77" stroke-width=".13"/>
+            <circle cx="90.05" cy="37.25" r=".77" stroke-width=".13"/>
+            <text x="65.35" y="33.41" class="lk-axis" font-size="1.72">1</text>
+            <circle class="lk-on" cx="68.55" cy="33.41" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="72.85" cy="33.41" r=".77" stroke-width=".13"/>
+            <circle cx="77.15" cy="33.41" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="81.45" cy="33.41" r=".77" stroke-width=".13"/>
+            <circle cx="85.75" cy="33.41" r=".77" stroke-width=".13"/>
+            <text x="65.35" y="29.57" class="lk-h" font-size="1.72">2</text>
+            <circle class="lk-on" cx="68.55" cy="29.57" r=".77" stroke-width=".13"/>
+            <circle cx="72.85" cy="29.57" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="77.15" cy="29.57" r=".77" stroke-width=".13"/>
+            <circle cx="81.45" cy="29.57" r=".77" stroke-width=".13"/>
+            <text x="65.35" y="25.73" class="lk-axis" font-size="1.72">3</text>
+            <circle class="lk-on" cx="68.55" cy="25.73" r=".77" stroke-width=".13"/>
+            <circle cx="72.85" cy="25.73" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="77.15" cy="25.73" r=".77" stroke-width=".13"/>
+            <text x="65.35" y="21.89" class="lk-axis" font-size="1.72">4</text>
+            <circle cx="68.55" cy="21.89" r=".77" stroke-width=".13"/>
+            <circle class="lk-on" cx="72.85" cy="21.89" r=".77" stroke-width=".13"/>
+            <text x="65.35" y="18.05" class="lk-axis" font-size="1.72">5</text>
+            <circle cx="68.55" cy="18.05" r=".77" stroke-width=".13"/>
+        </svg>
+        <div class="lk-box lk-math" style="--x:62.9;--y:39.55;--w:30.4;--h:3.3;--fs:1.99">\(H(4,3)=2\)</div>
+    </div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-pane" style="--x:4.7;--y:43.8;--w:90.6;--h:7.35"></div>
+        <div class="lk-box" style="--x:5;--y:43.8;--w:90;--h:7.35;--fs:2.11"><span class="lk-h">Height limit</span> &ensp; \(\displaystyle \frac{H(\lfloor nx\rfloor,\lfloor ny\rfloor)}{n}\ \xrightarrow{\ \mathbb P\ }\ h(x,y)\)</div>
+    </div>
+    <div class="lk-src">Morales, Panova, Petrov and Yeliussizov, Prop. 2.4, Thm. 3.2, Fig. 9 and Eq. (4.6).</div>
+    <aside class="notes">
+        <p>Leonid Petrov, 27:00&ndash;28:30 (01:30)</p>
+        <p>Keep labels four, five and six. At the dashed line we have read two columns. Four has left. Two of our pipes are still inside. That is our rectangle count.</p>
+        <p>Click. Read time upwards on the right. The particles start at three packed sites. After one tick a gap opens. By time two only two particles remain. The red exit moves one site left every tick because we subtracted the forced upward step.</p>
+        <p>This is the totally asymmetric simple exclusion process, TASEP. With fair coins each attempted jump counts heads before the first tail. Update in parallel. Stop short of the old position of the particle ahead.</p>
+        <p>For threshold \(a\), start with \(n-a+1\) particles. The number remaining at time \(b-1\) has the law of \(H(a,b)\).</p>
+        <p>Click. We can analyze this process, again using Schur functions. Its law of large numbers gives a deterministic height in probability.</p>
+    </aside>
+</section>

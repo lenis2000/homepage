@@ -744,11 +744,11 @@ function init2to3dHexagonSim() {
         function setBuild(step, forward) {
             const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.opacity = on ? '1' : '0'; };
             stopAutoRotate();
-            renderMode = 'lego';
+            renderMode = 'standard';
             const a = step >= 2 ? 9 : 4;
             if (currentA !== a || currentDimers.length === 0) setLayerCount(a);
             else if (forward && step === 3) regenerate();
-            else { buildLegoGeometry(); if (renderer) renderer.render(scene, camera); }
+            else { buildGeometry(); if (renderer) renderer.render(scene, camera); }
             descEl.innerHTML = `surface in <span id="bridge-box-size">${a} × 12 × 9</span> box`;
 
             show('macmahon-text', step >= 1);
@@ -792,7 +792,7 @@ function init2to3dHexagonSim() {
                         }
                         const snowflakeDescEl = document.getElementById('snowflake-description');
                         if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                        renderMode = 'lego';
+                        renderMode = 'standard';
                         currentA = 4;
                         needsCenterCamera = true;
                         stopAutoRotate();
@@ -813,7 +813,7 @@ function init2to3dHexagonSim() {
                         pause();
                         disposeThreeJS();
                     },
-                    // Builds, all in LEGO with a fixed camera: 0 = 4x12x9 box, 1 = MacMahon and its count,
+                    // Builds, all with a fixed camera: 0 = 4x12x9 box, 1 = MacMahon and its count,
                     // 2 = widen to 9x12x9 and its count, 3 = another uniform draw and Z,
                     // 4 = snowflake region, 5 = snowflake sample
                     onStep(step) { setBuild(step, true); },

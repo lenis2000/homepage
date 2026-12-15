@@ -1,0 +1,25 @@
+<section class="slide lk lk-px" id="schubert-bumpless" data-title="Two models give the same Schubert polynomial" data-time="21.58334">
+    <h2 class="slide-title">Two models give the same Schubert polynomial</h2>
+    <div class="lk-box lk-key" style="--x:4.7;--y:8.2;--w:43.6;--h:3.3;--fs:2.25">Staircase</div>
+    <div class="lk-box" style="--x:4.7;--y:11.75;--w:43.6;--h:3.5;--fs:2.03">Weight \(x_i\) at each crossing in row \(i\).</div>
+    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A reduced staircase for 2143. The two shaded crossings are in rows one and two.">
+        <g transform="translate(15.5 20.85)" data-stair="11 22" data-cell="5.55" data-labels="2.03" data-weight></g>
+    </svg>
+    <div class="lk-box lk-math" style="--x:4.7;--y:44.55;--w:43.6;--h:5.3;--fs:2.22">\(\mathfrak S_{2143}=x_1^2+x_1x_2+x_1x_3\)</div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-key" style="--x:51.7;--y:8.2;--w:43.6;--h:3.3;--fs:2.25">Bumpless pipe dreams</div>
+        <div class="lk-box" style="--x:51.7;--y:11.75;--w:43.6;--h:3.5;--fs:2.03">Weight \(x_i\) at each empty cell in row \(i\).</div>
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Six square tiles and a reduced bumpless pipe dream. Pipes enter from below and exit on the right in order 2143. Empty cells are in rows one and two.">
+            <g transform="translate(47.8 16.95)" data-tiles="3.3"></g>
+            <g transform="translate(61.25 17.35)" data-square=".r--/.|r-/r+jr/||r+" data-cell="5.75" data-labels="2.03" data-weight></g>
+        </svg>
+        <div class="lk-box" style="--x:51.7;--y:44.55;--w:43.6;--h:5.3;--fs:2.17">\(\Upsilon_{2143}=3\) &ensp; in either model</div>
+    </div>
+    <div class="lk-src">Anderson, Panova and Petrov, Fig. 2 and Eq. (1.1). Morales, Panova, Petrov and Yeliussizov, Thm. 6.5.</div>
+    <aside class="notes">
+        <p>Leonid Petrov, 21:35&ndash;23:00 (01:25)</p>
+        <p>Now take two disjoint swaps. Read two, one, four, three. The top left crossing is forced. Where can we put the second one? In any of the three squares along the long diagonal. Here it sits in row two and gives the middle term.</p>
+        <p>Click. We can get that same polynomial from a square. Start at the bottom. Read the labels down the right side. The six tiles are two turns, two straight segments, a crossing and a blank. The turns can no longer share a square. Hence the name bumpless. Each pair still crosses at most once.</p>
+        <p>Now give the weights to the blank squares. Again we see rows one and two, giving the middle term. Both models give the same count for each permutation. Drop the restriction on repeated crossings in the square and we get the six-vertex model with domain wall boundary conditions.</p>
+    </aside>
+</section>

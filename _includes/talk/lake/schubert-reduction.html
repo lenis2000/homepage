@@ -1,0 +1,34 @@
+<section class="slide lk lk-px" id="schubert-reduction" data-title="Grothendieck weights allow repeated crossings" data-time="23">
+    <h2 class="slide-title">Grothendieck weights allow repeated crossings</h2>
+    <div class="lk-box lk-math" style="--x:4.7;--y:8.05;--w:90.6;--h:8.6;--fs:2.32">
+        \[\Upsilon_w(\beta)=\mathfrak G_w^\beta(1^n)=\sum_{D:\,w(D)=w}\beta^{\,\#\text{crossings in }D-\ell(w)}\]
+    </div>
+    <div class="lk-box" style="--x:4.7;--y:17;--w:90.6;--h:3.3;--fs:2.02">Keep the original crossing count. To read \(w(D)\), turn each repeat into two elbows.</div>
+    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A raw staircase of order six. Nine cells contain crosses.">
+        <g transform="translate(6.9 24.8)" data-stair="11 12 14 23 24 31 32 42 51" data-size="6" data-cell="3.45" data-raw></g>
+    </svg>
+    <div class="lk-box" style="--x:4.7;--y:46.5;--w:24.5;--h:4;--fs:2.05">\(9\) crossings</div>
+    <div class="fragment lk-layer">
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A bottom-up sweep, one column at a time, replaces the three circled crossings, giving the exit word 241653.">
+            <path d="M26 34.5h6.2" stroke="#3777bb" stroke-width=".24"/>
+            <polygon points="33.3,34.5 31.9,33.87 31.9,35.13"/>
+            <g transform="translate(37.1 24.8)" data-stair="11 12 14 23 24 31 32 42 51" data-size="6" data-cell="3.45" data-labels="1.85" data-reduce></g>
+        </svg>
+        <div class="lk-box" style="--x:33.5;--y:46.5;--w:25.6;--h:4;--fs:2.05">\(\ell(241653)=6\) inversions</div>
+        <div class="lk-box lk-pane" style="--x:62.5;--y:23.1;--w:32.8;--h:8.05"></div>
+        <div class="lk-box lk-math" style="--x:63;--y:23.1;--w:31.8;--h:8.05;--fs:2.44">\(\beta^{9-6}=\beta^3\)</div>
+    </div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-l" style="--x:62.5;--y:33.5;--w:33;--h:7.3;--fs:2.01"><span class="lk-h">\(\beta=0\) &ensp; Schubert</span><br>Only reduced diagrams count.</div>
+        <div class="lk-box lk-l" style="--x:62.5;--y:42.4;--w:33;--h:7.3;--fs:2.01"><span class="lk-h">\(\beta=1\) &ensp; Grothendieck</span><br>Every staircase has weight one.</div>
+    </div>
+    <div class="lk-src">Morales, Panova, Petrov and Yeliussizov, Fig. 1, Defs. 1.1–1.2, Thm. 1.4 and Eq. (1.9).</div>
+    <aside class="notes">
+        <p>Leonid Petrov, 23:00&ndash;24:40 (01:40)</p>
+        <p>Can we keep a diagram with a repeated crossing? Grothendieck polynomials come from the K-theory of the same flag variety. Their extra parameter gives a weight to these repetitions. Set every row variable to one and use the positive beta convention.</p>
+        <p>Here are six pipes and nine crosses. Keep that nine for the weight. How should we read the exits?</p>
+        <p>Click. Start at the bottom of the first column. Work up, then move right one column. Whenever two pipes have already crossed, make them turn instead. Continue tracing with that change in place. This implements the Demazure product.</p>
+        <p>We made three replacements. The labels now read two, four, one, six, five, three. Six inversions leave three extra crossings, giving beta cubed.</p>
+        <p>Click. At zero only reduced diagrams contribute. At one, choose every staircase tile independently. In the square model, each northwest elbow carries weight two at this specialization. How often do we get each word?</p>
+    </aside>
+</section>

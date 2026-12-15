@@ -18,50 +18,38 @@
         </div>
         <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(1.5 * var(--u)); margin-top: calc(0.8 * var(--u));">
             <div class="lk-col" style="align-items: center;">
-                <div class="lk-stage" style="width: 100%; height: calc(19.5 * var(--u));">
+                <div class="lk-stage" style="width: 100%; height: calc(24 * var(--u));">
                     <canvas id="ac-hex-canvas" width="800" height="700" style="background: #fff;"></canvas>
                 </div>
-                <div id="ac-hex-label" class="lk-strong" style="margin-top: calc(0.3 * var(--u)); color: var(--slide-accent);">Hexagon</div>
-            </div>
-            <div class="lk-col" style="align-items: center;">
-                <div class="lk-stage" style="width: 100%; height: calc(19.5 * var(--u));">
-                    <canvas id="ac-cardio-canvas" width="800" height="700" style="background: #fff;"></canvas>
-                </div>
-                <div id="ac-cardio-label" class="lk-strong" style="margin-top: calc(0.3 * var(--u)); color: var(--slide-green);">Sawtooth</div>
-            </div>
-            <div class="lk-col" style="align-items: center;">
-                <div class="lk-stage" style="width: 100%; height: calc(19.5 * var(--u));">
-                    <canvas id="ac-general-canvas" width="800" height="700" style="background: #fff;"></canvas>
-                </div>
-                <div id="ac-general-label" class="lk-strong" style="margin-top: calc(0.3 * var(--u)); color: var(--slide-accent);">General polygon</div>
-            </div>
-        </div>
-        <div id="ac-equations-row" style="display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(1.5 * var(--u)); margin-top: calc(0.8 * var(--u)); font-size: calc(1.67 * var(--u));">
-            <div id="ac-hex-eq" class="lk-card">
-                <div style="display: flex; align-items: center; gap: calc(1.5 * var(--u));">
-                    <div>
-                        <span class="lk-strong">Ellipse example</span><br>
-                        <div style="height: 0.5em;"></div>
-                        \(\displaystyle \frac{x^2}{a^2} + \frac{y^2}{b^2} = 1\)
-                    </div>
-                    <svg viewBox="-2.2 -1.6 4.4 3.2" style="height: calc(7.2 * var(--u)); flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
+                <div style="display: flex; align-items: center; gap: calc(1 * var(--u)); margin-top: calc(0.3 * var(--u));">
+                    <svg viewBox="-2.2 -1.6 4.4 3.2" style="height: calc(8 * var(--u)); flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
                         <line x1="-2" y1="0" x2="2" y2="0" stroke="#ccc" stroke-width="0.04"/>
                         <line x1="0" y1="-1.4" x2="0" y2="1.4" stroke="#ccc" stroke-width="0.04"/>
                         <ellipse cx="0" cy="0" rx="1.7" ry="1.1" fill="none" stroke="#282d33" stroke-width="0.16"/>
                     </svg>
+                    <div id="ac-hex-label" class="lk-strong" style="color: var(--slide-accent);">Ellipse</div>
                 </div>
             </div>
-            <div id="ac-cardio-eq" class="lk-card" style="background: #edf5ea; border-left-color: var(--slide-green);">
-                <div style="display: flex; align-items: center; gap: calc(1.5 * var(--u));">
-                    <div>
-                        <span class="lk-h">Cardioid example</span><br>
-                        \((x^2\!+\!y^2)^2\!+\!4x(x^2\!+\!y^2)\!-\!4 y^2\!=\!0\)
-                    </div>
-                    <svg viewBox="-4.3 -2.9 5.1 5.8" style="height: calc(7.2 * var(--u)); flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
-                        <line x1="-4.2" y1="0" x2="0.7" y2="0" stroke="#ccc" stroke-width="0.08"/>
-                        <line x1="0" y1="-2.8" x2="0" y2="2.8" stroke="#ccc" stroke-width="0.08"/>
-                        <path d="M 0.00 0.00 L 0.01 0.00 L 0.04 0.01 L 0.09 0.03 L 0.16 0.07 L 0.23 0.13 L 0.31 0.22 L 0.38 0.34 L 0.44 0.49 L 0.48 0.67 L 0.50 0.87 L 0.48 1.08 L 0.43 1.31 L 0.33 1.55 L 0.19 1.78 L 0.00 2.00 L -0.23 2.20 L -0.50 2.36 L -0.81 2.49 L -1.14 2.57 L -1.50 2.60 L -1.87 2.57 L -2.23 2.48 L -2.59 2.33 L -2.93 2.13 L -3.23 1.87 L -3.50 1.56 L -3.71 1.21 L -3.87 0.82 L -3.97 0.42 L -4.00 0.00 L -3.97 -0.42 L -3.87 -0.82 L -3.71 -1.21 L -3.50 -1.56 L -3.23 -1.87 L -2.93 -2.13 L -2.59 -2.33 L -2.23 -2.48 L -1.87 -2.57 L -1.50 -2.60 L -1.14 -2.57 L -0.81 -2.49 L -0.50 -2.36 L -0.23 -2.20 L -0.00 -2.00 L 0.19 -1.78 L 0.33 -1.55 L 0.43 -1.31 L 0.48 -1.08 L 0.50 -0.87 L 0.48 -0.67 L 0.44 -0.49 L 0.38 -0.34 L 0.31 -0.22 L 0.23 -0.13 L 0.16 -0.07 L 0.09 -0.03 L 0.04 -0.01 L 0.01 -0.00 L 0.00 -0.00 Z" fill="none" stroke="#3f7f2b" stroke-width="0.16"/>
+            <div class="lk-col" style="align-items: center;">
+                <div class="lk-stage" style="width: 100%; height: calc(24 * var(--u));">
+                    <canvas id="ac-cardio-canvas" width="800" height="700" style="background: #fff;"></canvas>
+                </div>
+                <div style="display: flex; align-items: center; gap: calc(1 * var(--u)); margin-top: calc(0.3 * var(--u));">
+                    <svg viewBox="-4.45 -2.58 5.60 5.51" style="height: calc(8 * var(--u)); flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
+                        <line x1="-4.45" y1="0" x2="1.15" y2="0" stroke="#ccc" stroke-width="0.08"/>
+                        <line x1="0" y1="-2.58" x2="0" y2="2.94" stroke="#ccc" stroke-width="0.08"/>
+                        <path d="M 0.00 -0.00 L 0.00 -0.00 L 0.01 -0.00 L 0.03 -0.01 L 0.05 -0.01 L 0.07 -0.02 L 0.10 -0.04 L 0.14 -0.06 L 0.18 -0.08 L 0.22 -0.11 L 0.27 -0.15 L 0.32 -0.19 L 0.37 -0.24 L 0.42 -0.30 L 0.48 -0.36 L 0.53 -0.43 L 0.58 -0.51 L 0.63 -0.59 L 0.67 -0.67 L 0.71 -0.76 L 0.74 -0.86 L 0.77 -0.95 L 0.79 -1.06 L 0.80 -1.16 L 0.80 -1.26 L 0.78 -1.36 L 0.76 -1.47 L 0.73 -1.56 L 0.69 -1.66 L 0.63 -1.75 L 0.56 -1.84 L 0.48 -1.92 L 0.38 -1.99 L 0.28 -2.06 L 0.16 -2.11 L 0.03 -2.16 L -0.11 -2.19 L -0.26 -2.22 L -0.42 -2.23 L -0.59 -2.23 L -0.77 -2.21 L -0.96 -2.18 L -1.15 -2.14 L -1.34 -2.08 L -1.54 -2.01 L -1.74 -1.93 L -1.94 -1.84 L -2.14 -1.73 L -2.33 -1.61 L -2.52 -1.47 L -2.71 -1.33 L -2.89 -1.18 L -3.06 -1.01 L -3.22 -0.84 L -3.37 -0.66 L -3.51 -0.48 L -3.64 -0.29 L -3.75 -0.10 L -3.85 0.09 L -3.93 0.29 L -4.00 0.48 L -4.05 0.67 L -4.08 0.86 L -4.10 1.04 L -4.10 1.22 L -4.08 1.39 L -4.05 1.55 L -4.00 1.71 L -3.93 1.85 L -3.85 1.98 L -3.75 2.10 L -3.64 2.21 L -3.52 2.31 L -3.39 2.39 L -3.24 2.46 L -3.09 2.51 L -2.93 2.55 L -2.76 2.58 L -2.59 2.59 L -2.41 2.59 L -2.23 2.57 L -2.05 2.54 L -1.86 2.50 L -1.68 2.45 L -1.51 2.39 L -1.33 2.32 L -1.16 2.23 L -1.00 2.15 L -0.85 2.05 L -0.70 1.95 L -0.56 1.84 L -0.43 1.73 L -0.31 1.62 L -0.20 1.50 L -0.10 1.39 L -0.02 1.27 L 0.06 1.16 L 0.12 1.05 L 0.18 0.94 L 0.22 0.84 L 0.26 0.74 L 0.28 0.64 L 0.30 0.56 L 0.31 0.47 L 0.31 0.40 L 0.30 0.33 L 0.29 0.27 L 0.27 0.22 L 0.25 0.17 L 0.22 0.13 L 0.19 0.10 L 0.17 0.07 L 0.14 0.05 L 0.11 0.03 L 0.08 0.02 L 0.06 0.01 L 0.04 0.00 L 0.02 0.00 L 0.01 -0.00 L 0.00 -0.00 L 0.00 -0.00 Z" fill="none" stroke="#3f7f2b" stroke-width="0.16"/>
                     </svg>
+                    <div id="ac-cardio-label" class="lk-strong" style="color: var(--slide-green);">Cardioid</div>
+                </div>
+            </div>
+            <div class="lk-col" style="align-items: center;">
+                <div class="lk-stage" style="width: 100%; height: calc(24 * var(--u));">
+                    <canvas id="ac-general-canvas" width="800" height="700" style="background: #fff;"></canvas>
+                </div>
+                <div style="display: flex; align-items: center; gap: calc(1 * var(--u)); margin-top: calc(0.3 * var(--u));">
+                    <img src="images/ghost-frozen-boundary.png" alt="A general frozen boundary: a long curve tangent to every side, with many small loops along the top and a wide arc at the bottom" style="height: calc(8 * var(--u)); width: auto; flex-shrink: 0;">
+                    <div id="ac-general-label" class="lk-strong" style="color: var(--slide-accent);">General curve</div>
                 </div>
             </div>
         </div>
@@ -69,7 +57,7 @@
     <aside class="notes">
         <p>Leonid Petrov, 09:30&ndash;11:00 (01:30)</p>
         <p>Three boundaries, three uniform samples. Inside a frozen facet one orientation has limiting density one. In the liquid region all three have positive density. The curve between them is sharp.</p>
-        <p>Click. For the hexagon the curve is the inscribed ellipse. The sawtooth shape has an inward corner and produces a cardioid with a cusp. Kenyon and Okounkov encode the liquid slope by a complex number. For uniform lozenges in the polygonal domains of their theorem, the complex Burgers equation gives an algebraic relation for that number. Inside the liquid two roots are complex conjugates. At the frozen boundary the two relevant roots meet, and eliminating the root gives an equation containing the boundary.</p>
+        <p>For the hexagon the curve is the inscribed ellipse. The second shape has an inward corner and produces a cardioid with a cusp. Kenyon and Okounkov encode the liquid slope by a complex number. For uniform lozenges in the polygonal domains of their theorem, the complex Burgers equation gives an algebraic relation for that number. Inside the liquid two roots are complex conjugates. At the frozen boundary the two relevant roots meet, and eliminating the root gives an equation containing the boundary.</p>
         <p>Greta, what would we see if we magnified the point where that boundary touches a side?</p>
     </aside>
 </section>

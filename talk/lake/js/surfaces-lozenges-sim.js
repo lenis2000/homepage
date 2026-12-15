@@ -192,15 +192,14 @@ function initLozIntroSim() {
         function disposeScene(s) {
             if (!s || !s.renderer) return;
             if (s.meshGroup) {
-                while (s.meshGroup.children.length > 0) {
-                    const c = s.meshGroup.children[0];
+                s.meshGroup.traverse(c => {
                     if (c.geometry) c.geometry.dispose();
                     if (c.material) {
                         if (Array.isArray(c.material)) c.material.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
                         else c.material.dispose();
                     }
-                    s.meshGroup.remove(c);
-                }
+                });
+                s.meshGroup.clear();
             }
             if (s.controls) s.controls.dispose();
             s.renderer.dispose();
@@ -241,6 +240,229 @@ function initLozIntroSim() {
                 ? new THREE.LineBasicMaterial({ color: 0x000000 })
                 : new THREE.LineBasicMaterial({ color: 0x000000, opacity: 0.5, transparent: true });
             meshGroup.add(new THREE.LineSegments(edges, edgeMat));
+        }
+
+        // The same tiling as plastic bricks (from the counting slide's LEGO mode): IPAM green tiles with
+        // gaps, neighbouring wall tiles merged into bricks at random, four studs on each top face
+        function buildLegoGroup(dimers, heights) {
+            const group = new THREE.Group();
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [], normals = [], vertexColors = [], indices = [];
+            const shrink = 0.97;
+
+            function addQuad(v1, v2, v3, v4, color) {
+                const baseIndex = vertices.length / 3;
+                vertices.push(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z, v4.x, v4.y, v4.z);
+                const edge1 = { x: v2.x - v1.x, y: v2.y - v1.y, z: v2.z - v1.z };
+                const edge2 = { x: v4.x - v1.x, y: v4.y - v1.y, z: v4.z - v1.z };
+                const nx = edge1.y * edge2.z - edge1.z * edge2.y;
+                const ny = edge1.z * edge2.x - edge1.x * edge2.z;
+                const nz = edge1.x * edge2.y - edge1.y * edge2.x;
+                const len = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1;
+                for (let i = 0; i < 4; i++) normals.push(nx/len, ny/len, nz/len);
+                const clr = new THREE.Color(color);
+                for (let i = 0; i < 4; i++) vertexColors.push(clr.r, clr.g, clr.b);
+                indices.push(baseIndex, baseIndex+1, baseIndex+2, baseIndex, baseIndex+2, baseIndex+3);
+            }
+
+            // Pre-compute tile positions
+            const tileData = [];
+            for (const dimer of dimers) {
+                const verts = getVertexKeys(dimer);
+                if (!heights.has(`${verts[0][0]},${verts[0][1]}`)) { tileData.push(null); continue; }
+                const v3d = verts.map(([n, j]) => to3D(n, j, heights.get(`${n},${j}`) || 0));
+                tileData.push({ dimer, verts, v3d });
+            }
+
+            // Build edge adjacency for brick merging
+            const edgeToTiles = new Map();
+            const tileEdgeKeys = [];
+            for (let di = 0; di < tileData.length; di++) {
+                if (!tileData[di]) { tileEdgeKeys.push(null); continue; }
+                const { verts } = tileData[di];
+                const keys = [];
+                for (let e = 0; e < 4; e++) {
+                    const [n1, j1] = verts[e];
+                    const [n2, j2] = verts[(e + 1) % 4];
+                    const key = (n1 < n2 || (n1 === n2 && j1 < j2))
+                        ? `${n1},${j1}-${n2},${j2}` : `${n2},${j2}-${n1},${j1}`;
+                    keys.push(key);
+                    if (!edgeToTiles.has(key)) edgeToTiles.set(key, []);
+                    edgeToTiles.get(key).push(di);
+                }
+                tileEdgeKeys.push(keys);
+            }
+
+            // Brick merging: 50% chance to merge adjacent wall tiles along vertical edges
+            const mergedEdges = new Set();
+            for (const [key, tiles] of edgeToTiles) {
+                if (tiles.length === 2) {
+                    const d0 = tileData[tiles[0]], d1 = tileData[tiles[1]];
+                    if (d0 && d1 && d0.dimer.t === d1.dimer.t && d0.dimer.t !== 2) {
+                        const edgeIdx = tileEdgeKeys[tiles[0]].indexOf(key);
+                        const pattern = getHeightPattern(d0.dimer.t);
+                        const nextIdx = (edgeIdx + 1) % 4;
+                        if (d0.verts[edgeIdx][1] - pattern[edgeIdx] !== d0.verts[nextIdx][1] - pattern[nextIdx]) {
+                            if (Math.random() < 0.5) mergedEdges.add(key);
+                        }
+                    }
+                }
+            }
+            // Propagate wall merges to Type 2 (top face) tiles above
+            for (const key of [...mergedEdges]) {
+                const tiles = edgeToTiles.get(key);
+                if (!tiles || tiles.length !== 2) continue;
+                const d0 = tileData[tiles[0]], d1 = tileData[tiles[1]];
+                if (!d0 || !d1 || d0.dimer.t === 2) continue;
+                const ek0 = tileEdgeKeys[tiles[0]], ek1 = tileEdgeKeys[tiles[1]];
+                if (!ek0 || !ek1) continue;
+                const tt0 = edgeToTiles.get(ek0[0]), tt1 = edgeToTiles.get(ek1[0]);
+                if (!tt0 || !tt1) continue;
+                let t2a = -1, t2b = -1;
+                for (const ti of tt0) if (tileData[ti] && tileData[ti].dimer.t === 2) { t2a = ti; break; }
+                for (const ti of tt1) if (tileData[ti] && tileData[ti].dimer.t === 2) { t2b = ti; break; }
+                if (t2a >= 0 && t2b >= 0 && t2a !== t2b) {
+                    const ka = tileEdgeKeys[t2a], kb = new Set(tileEdgeKeys[t2b]);
+                    if (ka) for (const k of ka) { if (kb.has(k)) { mergedEdges.add(k); break; } }
+                }
+            }
+
+            // Render with selective per-edge gaps (gaps only at non-merged edges)
+            const gap = 1 - shrink;
+            const linePositions = [];
+            for (let di = 0; di < tileData.length; di++) {
+                if (!tileData[di]) continue;
+                const { dimer, v3d } = tileData[di];
+                const edgeKeys = tileEdgeKeys[di];
+
+                const shrunk = v3d.map((v, i) => {
+                    const prev = (i + 3) % 4;
+                    const next = (i + 1) % 4;
+                    let dx = 0, dy = 0, dz = 0;
+                    if (!mergedEdges.has(edgeKeys[i])) {
+                        dx += gap * (v3d[prev].x - v.x) / 2;
+                        dy += gap * (v3d[prev].y - v.y) / 2;
+                        dz += gap * (v3d[prev].z - v.z) / 2;
+                    }
+                    if (!mergedEdges.has(edgeKeys[prev])) {
+                        dx += gap * (v3d[next].x - v.x) / 2;
+                        dy += gap * (v3d[next].y - v.y) / 2;
+                        dz += gap * (v3d[next].z - v.z) / 2;
+                    }
+                    return { x: v.x + dx, y: v.y + dy, z: v.z + dz };
+                });
+
+                addQuad(shrunk[0], shrunk[1], shrunk[2], shrunk[3], IPAM[0]);
+
+                for (let e = 0; e < 4; e++) {
+                    if (!mergedEdges.has(edgeKeys[e])) {
+                        linePositions.push(
+                            shrunk[e].x, shrunk[e].y, shrunk[e].z,
+                            shrunk[(e+1)%4].x, shrunk[(e+1)%4].y, shrunk[(e+1)%4].z
+                        );
+                    }
+                }
+            }
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(vertexColors, 3));
+            geometry.setIndex(indices);
+            geometry.computeBoundingSphere();
+
+            // Plastic material
+            const legoMaterial = new THREE.MeshStandardMaterial({
+                vertexColors: true, side: THREE.DoubleSide, flatShading: true,
+                roughness: 0.35, metalness: 0.0,
+                polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
+            });
+            group.add(new THREE.Mesh(geometry, legoMaterial));
+
+            // Brick edge lines (only at non-merged boundaries)
+            const lineGeom = new THREE.BufferGeometry();
+            lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+            const edgesMaterial = new THREE.LineBasicMaterial({ color: 0x333333, linewidth: 2 });
+            group.add(new THREE.LineSegments(lineGeom, edgesMaterial));
+
+            // Studs on type 2 (top) faces: 4 cylindrical bumps per tile
+            const type2Verts = [];
+            let type2Normal = null;
+            for (let di = 0; di < tileData.length; di++) {
+                if (!tileData[di]) continue;
+                const { dimer, v3d } = tileData[di];
+                if (dimer.t === 2) {
+                    type2Verts.push(v3d);
+                    if (!type2Normal) {
+                        const e1 = { x: v3d[1].x - v3d[0].x, y: v3d[1].y - v3d[0].y, z: v3d[1].z - v3d[0].z };
+                        const e2 = { x: v3d[3].x - v3d[0].x, y: v3d[3].y - v3d[0].y, z: v3d[3].z - v3d[0].z };
+                        const nx = e1.y * e2.z - e1.z * e2.y;
+                        const ny = e1.z * e2.x - e1.x * e2.z;
+                        const nz = e1.x * e2.y - e1.y * e2.x;
+                        const len = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1;
+                        type2Normal = new THREE.Vector3(nx/len, ny/len, nz/len);
+                    }
+                }
+            }
+
+            if (type2Verts.length > 0 && type2Normal) {
+                const segments = 16;
+                const studR = 0.13, studH = 0.10;
+                const studGeom = new THREE.CylinderGeometry(studR, studR, studH, segments);
+                const yAxis = new THREE.Vector3(0, 1, 0);
+                const studMat = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(IPAM[0]),
+                    roughness: 0.25, metalness: 0.0, flatShading: true, side: THREE.DoubleSide
+                });
+
+                const totalStuds = type2Verts.length * 4;
+                const instancedMesh = new THREE.InstancedMesh(studGeom, studMat, totalStuds);
+                const flipped = type2Normal.clone().negate();
+                const quaternion = new THREE.Quaternion().setFromUnitVectors(yAxis, flipped);
+                const dummy = new THREE.Matrix4();
+                const nOffset = flipped.clone().multiplyScalar(0.08);
+
+                // Precompute rotated circle for stud rim outlines
+                const circleTop = [], circleBot = [];
+                for (let i = 0; i <= segments; i++) {
+                    const angle = (i / segments) * Math.PI * 2;
+                    const cos = Math.cos(angle) * studR, sin = Math.sin(angle) * studR;
+                    circleTop.push(new THREE.Vector3(cos, studH/2, sin).applyQuaternion(quaternion));
+                    circleBot.push(new THREE.Vector3(cos, -studH/2, sin).applyQuaternion(quaternion));
+                }
+
+                const studLinePos = [];
+                let idx = 0;
+                for (const v3d of type2Verts) {
+                    const a = { x: v3d[1].x - v3d[0].x, y: v3d[1].y - v3d[0].y, z: v3d[1].z - v3d[0].z };
+                    const b = { x: v3d[3].x - v3d[0].x, y: v3d[3].y - v3d[0].y, z: v3d[3].z - v3d[0].z };
+                    for (const [s, t] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+                        const cx = v3d[0].x + s * a.x + t * b.x + nOffset.x;
+                        const cy = v3d[0].y + s * a.y + t * b.y + nOffset.y;
+                        const cz = v3d[0].z + s * a.z + t * b.z + nOffset.z;
+                        dummy.compose(new THREE.Vector3(cx, cy, cz), quaternion, new THREE.Vector3(1, 1, 1));
+                        instancedMesh.setMatrixAt(idx++, dummy);
+                        for (let i = 0; i < segments; i++) {
+                            studLinePos.push(
+                                cx + circleTop[i].x, cy + circleTop[i].y, cz + circleTop[i].z,
+                                cx + circleTop[i+1].x, cy + circleTop[i+1].y, cz + circleTop[i+1].z,
+                                cx + circleBot[i].x, cy + circleBot[i].y, cz + circleBot[i].z,
+                                cx + circleBot[i+1].x, cy + circleBot[i+1].y, cz + circleBot[i+1].z
+                            );
+                        }
+                    }
+                }
+
+                instancedMesh.instanceMatrix.needsUpdate = true;
+                group.add(instancedMesh);
+
+                if (studLinePos.length > 0) {
+                    const studLineGeom = new THREE.BufferGeometry();
+                    studLineGeom.setAttribute('position', new THREE.Float32BufferAttribute(studLinePos, 3));
+                    group.add(new THREE.LineSegments(studLineGeom, edgesMaterial));
+                }
+            }
+
+            return group;
         }
 
         // Stack heights written on the horizontal faces (those of constant z), counted from the floor
@@ -326,22 +548,27 @@ function initLozIntroSim() {
         }
 
         // ===== State =====
+        let flatGroup = null;
+        let legoGroup = null;
         let heightLabels = null;
         let dimerOverlay = null;
         let buildStep = 0;
 
-        // Build 1: the heights on the horizontal faces. Build 2: the dimers in their place.
-        // Build 3: one swing of the hexagon.
+        // Build 0: the tiled hexagon. Build 1: the same tiling as plastic bricks.
+        // Build 2: the heights on the horizontal faces. Build 3: the dimers in their place.
+        // Build 4: one swing of the hexagon.
         function setBuildStep(step) {
             buildStep = step;
-            if (heightLabels) heightLabels.visible = step === 1;
-            if (dimerOverlay) dimerOverlay.visible = step >= 2;
-            hexRockStart = step >= 3 ? performance.now() : null;
-            if (step < 3) resetHexView();
+            if (flatGroup) flatGroup.visible = step !== 1;
+            if (legoGroup) legoGroup.visible = step === 1;
+            if (heightLabels) heightLabels.visible = step === 2;
+            if (dimerOverlay) dimerOverlay.visible = step >= 3;
+            hexRockStart = step >= 4 ? performance.now() : null;
+            if (step < 4) resetHexView();
             const heightCard = document.getElementById('li-height-card');
-            if (heightCard) heightCard.style.opacity = step >= 1 ? '1' : '0';
+            if (heightCard) heightCard.style.opacity = step >= 2 ? '1' : '0';
             const dimerCard = document.getElementById('li-dimer-card');
-            if (dimerCard) dimerCard.style.opacity = step >= 2 ? '1' : '0';
+            if (dimerCard) dimerCard.style.opacity = step >= 3 ? '1' : '0';
         }
 
         let cubeScene = null, hexScene = null;
@@ -422,7 +649,11 @@ function initLozIntroSim() {
             if (!sampled) {
                 const hexDimers = sampleHexagon(9, 12, 9);
                 const hexHeights = computeHeights(hexDimers);
-                buildMesh(hexDimers, hexHeights, hexScene.meshGroup, true);
+                flatGroup = new THREE.Group();
+                buildMesh(hexDimers, hexHeights, flatGroup, true);
+                hexScene.meshGroup.add(flatGroup);
+                legoGroup = buildLegoGroup(hexDimers, hexHeights);
+                hexScene.meshGroup.add(legoGroup);
                 heightLabels = buildHeightLabels(hexDimers, hexHeights);
                 hexScene.scene.add(heightLabels);
                 dimerOverlay = buildDimerOverlay(hexDimers, hexHeights);
@@ -457,6 +688,8 @@ function initLozIntroSim() {
                 dimerOverlay.material.dispose();
                 dimerOverlay = null;
             }
+            flatGroup = null;
+            legoGroup = null;
             disposeScene(cubeScene); cubeScene = null;
             disposeScene(hexScene); hexScene = null;
             sampled = false;
@@ -468,7 +701,7 @@ function initLozIntroSim() {
                 window.slideEngine.registerSimulation('surfaces-lozenges', {
                     start() { startCubeRotate(); },
                     pause() { stopCubeRotate(); },
-                    steps: 3,
+                    steps: 4,
                     onStep(step) { setBuildStep(step); },
                     onStepBack(step) { setBuildStep(step); },
                     reset() { setBuildStep(0); },

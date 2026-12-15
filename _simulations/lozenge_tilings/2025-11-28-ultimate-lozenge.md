@@ -7,6 +7,8 @@ author: 'Leonid Petrov'
 code:
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/2025-11-28-ultimate-lozenge.md'
     txt: 'This simulation is interactive, written in JavaScript, see the source code of this page at the link'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/js/lozenge-cftp.js'
+    txt: 'Parallel sampler for uniform lozenge tilings'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/2025-11-28-ultimate-lozenge.cpp'
     txt: 'C++ code for the simulation (compiled to WebAssembly)'
 a11y-description: "Full-featured interactive lozenge tiling generator. Draw arbitrary regions on a triangular grid or use presets like hexagons and letter shapes. Supports multiple rendering modes including 2D lozenge view, path view, dimer view, and 3D height function. Sampling methods include Glauber dynamics and coupling from the past, with options for periodic weights and export to PNG, PDF, SVG, and animated GIF."
@@ -2938,6 +2940,9 @@ Graphics3D[{EdgeForm[Black],
 function initLozengeApp() {
     const slope = 1 / Math.sqrt(3);
     const deltaC = 2 / Math.sqrt(3);
+    const DEFAULT_PALETTE_NAME = 'IPAM';
+    const RANDOM_PALETTE_ON_LOAD = false;
+    const defaultPaletteIndex = palettes => Math.max(0, palettes.findIndex(p => p.name === DEFAULT_PALETTE_NAME));
 
     function getVertex(n, j) {
         return { x: n, y: slope * n + j * deltaC };
@@ -3200,7 +3205,10 @@ function initLozengeApp() {
             Module._free(dataPtr);
         }
         setPeriodicK(k) { this.setPeriodicKWasm(k); }
-        setUsePeriodicWeights(use) { this.setUsePeriodicWeightsWasm(use ? 1 : 0); }
+        setUsePeriodicWeights(use) {
+            uniformRun?.abort();
+            this.setUsePeriodicWeightsWasm(use ? 1 : 0);
+        }
         setUseRandomSweeps(use) { this.setUseRandomSweepsWasm(use ? 1 : 0); }
 
         initFromTriangles(trianglesMap) {
@@ -3359,6 +3367,7 @@ function initLozengeApp() {
         }
 
         adjustHoleWinding(holeIdx, delta) {
+            uniformRun?.abort();
             const ptr = this.adjustHoleWindingWasm(holeIdx, delta);
             const jsonStr = Module.UTF8ToString(ptr);
             this.freeStringWasm(ptr);
@@ -4279,12 +4288,12 @@ function initLozengeApp() {
                 [1, 100],
                 [0.003333, 3]
             ];
-            this.currentPaletteIndex = 0;
             this.colorPermutation = 0;
             this.useCustomColors = false;
             this.customColors = ['#E57200', '#232D4B', '#F9DCBF'];
             this.holeColor = '#FFFFFF';
             this.colorPalettes = window.ColorSchemes || [{ name: 'UVA', colors: ['#E57200', '#232D4B', '#F9DCBF', '#002D62'] }];
+            this.currentPaletteIndex = defaultPaletteIndex(this.colorPalettes);
             this.gridSize = 100;
             // Pan and zoom state
             this.zoom = 1;
@@ -4427,8 +4436,8 @@ function initLozengeApp() {
             // Calculate center and zoom
             const centerWorldX = (minX + maxX) / 2;
             const centerWorldY = (minY + maxY) / 2;
-            const rangeX = maxX - minX;
-            const rangeY = maxY - minY;
+            const rangeX = this.rotated ? maxY - minY : maxX - minX;
+            const rangeY = this.rotated ? maxX - minX : maxY - minY;
 
             // Fit to canvas
             const baseViewSize = 20;
@@ -4439,8 +4448,8 @@ function initLozengeApp() {
             this.zoom = Math.min(neededZoomX, neededZoomY);
 
             // Set pan to center the region
-            this.panX = centerWorldX;
-            this.panY = centerWorldY;
+            this.panX = this.rotated ? centerWorldY : centerWorldX;
+            this.panY = this.rotated ? -centerWorldX : centerWorldY;
         }
 
         getLozengeVertices(dimer) {
@@ -5108,7 +5117,7 @@ function initLozengeApp() {
         constructor(container) {
             this.container = container;
             this.colorPalettes = window.ColorSchemes || [{ name: 'UVA', colors: ['#E57200', '#232D4B', '#F9DCBF', '#002D62'] }];
-            this.currentPaletteIndex = 0;
+            this.currentPaletteIndex = defaultPaletteIndex(this.colorPalettes);
             this.colorPermutation = 0;
             this.useCustomColors = false;
             this.customColors = ['#E57200', '#232D4B', '#F9DCBF'];
@@ -6735,8 +6744,12 @@ function initLozengeApp() {
                 );
                 this.camera.lookAt(center);
             } else {
-                // Orthographic: set frustum to fit the model with padding
-                const frustum = maxDim * 1.3;
+                // Project the bounding box onto the screen axes of the
+                // isometric camera below (view from -x,+y,+z with z up).
+                const projectedW = (size.x + size.y) / Math.SQRT2;
+                const projectedH = (size.x + size.y + 2 * size.z) / Math.sqrt(6);
+                const frustum = 1.08 * Math.max(projectedH, projectedW / aspect, 1);
+                this.camera.zoom = 1;
                 this.camera.left = -frustum * aspect / 2;
                 this.camera.right = frustum * aspect / 2;
                 this.camera.top = frustum / 2;
@@ -6952,6 +6965,7 @@ function initLozengeApp() {
 
     // CFTP cancellation flag
     let cftpCancelled = false;
+    let uniformRun = null;
     // GPU busy lock - prevents reinitialize() from destroying buffers mid-frame
     let isGpuBusy = false;
     // Average sampling cancellation flag
@@ -7335,11 +7349,13 @@ function initLozengeApp() {
             el.paletteSelect.appendChild(opt);
         });
         // Random palette on load, excluding "No Colors" (index 2)
-        let randomIndex;
-        do {
-            randomIndex = Math.floor(Math.random() * renderer.colorPalettes.length);
-        } while (renderer.colorPalettes[randomIndex].name === 'No Colors');
-        renderer.setPalette(randomIndex);
+        if (RANDOM_PALETTE_ON_LOAD) {
+            let randomIndex;
+            do {
+                randomIndex = Math.floor(Math.random() * renderer.colorPalettes.length);
+            } while (renderer.colorPalettes[randomIndex].name === 'No Colors');
+            renderer.setPalette(randomIndex);
+        }
         el.paletteSelect.value = renderer.currentPaletteIndex;
         renderer.updateLegend();
     }
@@ -7565,6 +7581,7 @@ function initLozengeApp() {
     let wasRunningBeforeInvalid = false;
 
     function reinitialize() {
+        uniformRun?.abort();
         const wasRunning = running;
 
         // Clear sampling modes when polygon changes
@@ -8404,7 +8421,9 @@ function initLozengeApp() {
         const b = parseInt(el.hexBInput.value) || 3;
         const c = parseInt(el.hexCInput.value) || 5;
         activeTriangles = generateHexagon(a, b, c);
+        renderer.fitToRegion(activeTriangles);
         reinitialize();
+        if (is3DView && renderer3D) renderer3D.resetCamera();
     });
 
     // Initialize letter/number dropdown - populate with A-Z, 0-9, and special shapes
@@ -8879,6 +8898,7 @@ function initLozengeApp() {
     el.speedInput.addEventListener('input', (e) => updateSpeedFromInput(e.target.value));
 
     el.qInput.addEventListener('change', (e) => {
+        uniformRun?.abort();
         const q = parseFloat(e.target.value) || 1;
         e.target.value = Math.max(0, Math.min(10, q));
         sim.setQBias(parseFloat(e.target.value));
@@ -9025,6 +9045,7 @@ function initLozengeApp() {
     // Random sweeps checkbox (for Glauber/CFTP)
     const randomSweepsCheckbox = document.getElementById('useRandomSweepsCheckbox');
     randomSweepsCheckbox.addEventListener('change', (e) => {
+        uniformRun?.abort();
         useRandomSweeps = e.target.checked;
         sweepAccumulator = 0;  // Reset accumulator when switching modes
         sim.setUseRandomSweeps(e.target.checked);
@@ -9198,7 +9219,79 @@ function initLozengeApp() {
         }
     });
 
-    el.cftpBtn.addEventListener('click', () => {
+    // The packed sampler implements fair, systematic heat-bath sweeps only.
+    // Return false to use the existing GPU/WASM paths for other modes or if
+    // the browser cannot load module workers. A Stop never starts a fallback.
+    async function tryUniformSampling({ count = 1, status, onSample, onDone, onBounds }) {
+        if (Number(el.qInput.value) !== 1 || usePeriodicCheckbox.checked ||
+            useRandomSweeps || typeof Worker === 'undefined') return false;
+        if (uniformRun) return true;
+        const controller = new AbortController();
+        uniformRun = controller;
+        const buttons = [el.cftpBtn, el.cftpBtn2, el.startStopBtn, el.averageBtn,
+            el.fluctuationsBtn, el.doubleDimerBtn, el.resampleBtn];
+        const stop = status === el.avgProgress ? el.avgStopBtn : el.cftpStopBtn;
+        for (const button of buttons) button.disabled = true;
+        stop.style.display = 'inline-block';
+        status.textContent = 'Sampling…';
+        const start = performance.now();
+        let finished = 0;
+        try {
+            const { sampleInWorkers, gridToDimers } = await import('/js/lozenge-cftp.js');
+            controller.signal.throwIfAborted();
+            sim.initCFTP();
+            const bounds = sim.getGridBounds();
+            const input = {
+                minGrid: sim.getCFTPMinRawGridData(),
+                maxGrid: sim.getCFTPMaxRawGridData(),
+                strideJ: bounds.strideJ
+            };
+            if (!input.minGrid || !input.maxGrid) return false;
+            const black = sim.blackTriangles;
+            const dimers = grid => gridToDimers(grid, bounds, black);
+            await sampleInWorkers(input, {
+                count, signal: controller.signal,
+                onSample({ grid, steps }, index) {
+                    onSample(dimers(grid), grid, steps, index);
+                    if (count > 1) status.textContent = (++finished) + '/' + count + ' done';
+                },
+                onProgress: onBounds && (({ lower, upper, steps }) => {
+                    status.textContent = 'T=' + steps;
+                    if (steps >= 16384) onBounds(dimers(lower), dimers(upper));
+                })
+            });
+        } catch (err) {
+            if (controller.signal.aborted) {
+                status.textContent = 'stopped';
+                draw();
+                return true;
+            }
+            console.warn('Uniform worker unavailable, using the original sampler', err);
+            return false;
+        } finally {
+            stop.style.display = 'none';
+            for (const button of buttons) button.disabled = !isValid;
+            uniformRun = null;
+        }
+        onDone(((performance.now() - start) / 1000).toFixed(2));
+        return true;
+    }
+
+    function drawCoupledBounds(minDimers, maxDimers) {
+        if (is3DView && renderer3D) {
+            renderer3D.cftpBoundsTo3D(minDimers, maxDimers);
+        } else if (renderer.showDimerView) {
+            renderer.draw(sim, activeTriangles, isValid);
+            const { centerX, centerY, scale } = renderer.getTransform(activeTriangles);
+            renderer.drawDoubleDimerView(renderer.ctx, sim, minDimers, maxDimers, centerX, centerY, scale);
+        } else {
+            const savedDimers = sim.dimers;
+            sim.dimers = maxDimers;
+            try { draw(); } finally { sim.dimers = savedDimers; }
+        }
+    }
+
+    el.cftpBtn.addEventListener('click', async () => {
         if (!isValid) return;
         inFluctuationMode = false; // Exit fluctuation mode when starting CFTP
         inDoubleDimerMode = false; // Exit double dimer mode when starting CFTP
@@ -9212,6 +9305,19 @@ function initLozengeApp() {
                 animationId = null;
             }
         }
+
+        let horizon;
+        if (await tryUniformSampling({
+            status: el.cftpSteps,
+            onBounds: drawCoupledBounds,
+            onSample(dimers, grid, steps) {
+                horizon = steps;
+                sim.setDimers(dimers);
+                if (gpuEngine?.isInitialized()) gpuEngine.updateGrid(grid);
+                draw();
+            },
+            onDone(elapsed) { el.cftpSteps.textContent = horizon + ' (' + elapsed + 's, CPU)'; }
+        })) return;
 
         const originalText = el.cftpBtn.textContent;
         el.cftpBtn.disabled = true;
@@ -9377,18 +9483,7 @@ function initLozengeApp() {
                                 try {
                                     const bounds = await gpuEngine.getCFTPBounds(sim.blackTriangles);
                                     if (bounds.maxDimers.length > 0) {
-                                        if (is3DView && renderer3D) {
-                                            renderer3D.cftpBoundsTo3D(bounds.minDimers, bounds.maxDimers);
-                                        } else if (renderer.showDimerView) {
-                                            renderer.draw(sim, activeTriangles, isValid);
-                                            const { centerX, centerY, scale } = renderer.getTransform(activeTriangles);
-                                            renderer.drawDoubleDimerView(renderer.ctx, sim, bounds.minDimers, bounds.maxDimers, centerX, centerY, scale);
-                                        } else {
-                                            const savedDimers = sim.dimers;
-                                            sim.dimers = bounds.maxDimers;
-                                            draw();
-                                            sim.dimers = savedDimers;
-                                        }
+                                        drawCoupledBounds(bounds.minDimers, bounds.maxDimers);
                                     }
                                 } catch (boundsErr) {
                                     console.error('[CFTP] getCFTPBounds error:', boundsErr);
@@ -9510,6 +9605,7 @@ function initLozengeApp() {
     });
 
     el.cftpStopBtn.addEventListener('click', () => {
+        uniformRun?.abort();
         cftpCancelled = true;
     });
 
@@ -9520,7 +9616,7 @@ function initLozengeApp() {
 
     // Average Sampling for Limit Shape
     // Uses parallel CFTP API (runs in parallel in threaded build)
-    el.averageBtn.addEventListener('click', () => {
+    el.averageBtn.addEventListener('click', async () => {
         if (!isValid) return;
         inFluctuationMode = false; // Exit fluctuation mode when starting averaging
         inDoubleDimerMode = false; // Exit double dimer mode when starting averaging
@@ -9537,7 +9633,21 @@ function initLozengeApp() {
             }
         }
 
-        const numSamples = parseInt(el.avgSamplesInput.value) || 10;
+        const numSamples = Math.max(1, parseInt(el.avgSamplesInput.value) || 10);
+        const heightSums = new Map();
+        let completedSamples = 0;
+        function addSample(dimers) {
+            for (const [key, h] of computeHeightFunction(dimers)) {
+                heightSums.set(key, (heightSums.get(key) || 0) + h);
+            }
+            completedSamples++;
+        }
+        if (await tryUniformSampling({
+            count: numSamples, status: el.avgProgress, onSample: addSample, onDone: showAverage
+        })) return;
+        // If a worker failed part way through, start a fresh batch in WASM.
+        heightSums.clear();
+        completedSamples = 0;
         const originalText = el.averageBtn.textContent;
         el.averageBtn.disabled = true;
         el.cftpBtn.disabled = true;
@@ -9594,24 +9704,19 @@ function initLozengeApp() {
         }
 
         function finishAveraging() {
-            // Collect all samples and compute height sums
-            const heightSums = new Map();
-            let completedSamples = 0;
-
             for (let i = 0; i < numSamples; i++) {
                 const sample = sim.exportFluctuationSample(i);
-                if (!sample.dimers || sample.dimers.length === 0) continue;
-
-                const heights = computeHeightFunction(sample.dimers);
-                for (const [key, h] of heights) {
-                    if (!heightSums.has(key)) {
-                        heightSums.set(key, 0);
-                    }
-                    heightSums.set(key, heightSums.get(key) + h);
-                }
-                completedSamples++;
+                if (sample.dimers?.length) addSample(sample.dimers);
             }
+            showAverage(((performance.now() - startTime) / 1000).toFixed(2));
+            el.averageBtn.textContent = originalText;
+            el.averageBtn.disabled = false;
+            el.cftpBtn.disabled = false;
+            el.startStopBtn.disabled = false;
+            el.avgStopBtn.style.display = 'none';
+        }
 
+        function showAverage(elapsed) {
             // Compute averaged heights (rounded to nearest integer)
             const avgHeights = new Map();
             for (const [key, sum] of heightSums) {
@@ -9621,31 +9726,43 @@ function initLozengeApp() {
             // Reconstruct dimers from averaged heights
             const avgDimers = reconstructDimersFromHeights(avgHeights, sim.blackTriangles, sim.whiteTriangles);
 
-            // Display the result
-            sim.dimers = avgDimers;
+            // Let subsequent Glauber runs start at the displayed average when
+            // the rounded height function reconstructs a perfect matching.
+            const white = new Set(sim.whiteTriangles.map(w => w.n + ',' + w.j));
+            if (avgDimers.length === white.size &&
+                avgDimers.every(d => white.delete(d.wn + ',' + d.wj))) {
+                sim.setDimers(avgDimers);
+                if (gpuEngine?.isInitialized()) gpuEngine.updateGrid(sim.getRawGridData().data);
+            } else {
+                sim.dimers = avgDimers;
+            }
             draw();
 
             // Report timing
-            const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
             console.log(`Average sampling: completed ${completedSamples} samples in ${elapsed}s`);
             el.avgProgress.textContent = `Done (${completedSamples} samples, ${elapsed}s)`;
-            el.averageBtn.textContent = originalText;
-            el.averageBtn.disabled = false;
-            el.cftpBtn.disabled = false;
-            el.startStopBtn.disabled = false;
-            el.avgStopBtn.style.display = 'none';
         }
 
         setTimeout(stepParallel, 10);
     });
 
     el.avgStopBtn.addEventListener('click', () => {
+        uniformRun?.abort();
         avgCancelled = true;
     });
 
+    function tryUniformPair(status, finish) {
+        const pair = [];
+        return tryUniformSampling({
+            count: 2, status,
+            onSample(dimers, grid, steps, index) { pair[index] = dimers; },
+            onDone() { finish(pair[0], pair[1]); }
+        });
+    }
+
     // Fluctuations (GFF) - difference of two samples divided by sqrt(2)
     // Uses parallel CFTP API (runs in parallel in threaded build)
-    el.fluctuationsBtn.addEventListener('click', () => {
+    el.fluctuationsBtn.addEventListener('click', async () => {
         if (!isValid) return;
 
         // If samples already exist, just switch to fluctuation view
@@ -9673,15 +9790,14 @@ function initLozengeApp() {
         }
 
         const originalText = el.fluctuationsBtn.textContent;
+        const startTime = performance.now();
+        if (await tryUniformPair(el.fluctProgress, finishFluctuationsWithSamples)) return;
         el.fluctuationsBtn.disabled = true;
         el.cftpBtn.disabled = true;
         el.startStopBtn.disabled = true;
         el.averageBtn.disabled = true;
         el.doubleDimerBtn.disabled = true;
         fluctCancelled = false;
-
-        // Start timing
-        const startTime = performance.now();
 
         // Check if GPU is available
         const useGpuFluct = useWebGPU && gpuEngine && gpuEngine.isInitialized();
@@ -9983,6 +10099,7 @@ function initLozengeApp() {
 
     // Double Dimer perfect sampling
     el.doubleDimerBtn.addEventListener('click', async () => {
+        if (!isValid) return;
         // If samples already exist, just switch to double dimer view
         if (storedSamples) {
             inDoubleDimerMode = true;
@@ -9992,13 +10109,14 @@ function initLozengeApp() {
         }
 
         const originalText = el.doubleDimerBtn.textContent;
+        const ddStartTime = performance.now();
+        if (running) el.startStopBtn.click();
+        if (await tryUniformPair(el.doubleDimerProgress, finishDoubleDimerWithSamples)) return;
         el.doubleDimerBtn.disabled = true;
         el.cftpBtn.disabled = true;
         el.fluctuationsBtn.disabled = true;
         el.averageBtn.disabled = true;
         doubleDimerCancelled = false;
-
-        const ddStartTime = performance.now();
 
         // Check if GPU is available
         const useGpuDD = useWebGPU && gpuEngine && gpuEngine.isInitialized && gpuEngine.isInitialized();
@@ -11094,7 +11212,7 @@ function initLozengeApp() {
         }
 
         // Add settings (only if non-default)
-        if (renderer.currentPaletteIndex !== 0) params.set('p', renderer.currentPaletteIndex);
+        if (renderer.currentPaletteIndex !== defaultPaletteIndex(renderer.colorPalettes)) params.set('p', renderer.currentPaletteIndex);
         if (Math.abs(renderer.zoom - 1.0) > 0.01) params.set('z', Math.round(renderer.zoom * 100));
         if (!renderer.showGrid) params.set('g', '0');
 

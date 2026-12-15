@@ -1,0 +1,23 @@
+<section class="slide lk lk-px" id="schubert-growth" data-title="What can a few swaps change?" data-time="38.75">
+    <h2 class="slide-title">What can a few swaps change?</h2>
+    <div class="lk-box lk-key lk-l" style="--x:4.7;--y:8.8;--w:90.6;--h:3.8;--fs:2.2">One adjacent swap of positions or values</div>
+    <div class="lk-box" style="--x:4.7;--y:13.25;--w:90.6;--h:4.4;--fs:2.13">Let \(u=ws_i\) or \(u=s_iw\), with \(\ell(u)=\ell(w)+1\). Then</div>
+    <div class="lk-box lk-math" style="--x:4.7;--y:18.4;--w:90.6;--h:8.3;--fs:2.38">\[\frac{1}{n-i}\ \le\ \frac{\Upsilon_u}{\Upsilon_w}\ \le\ i.\]</div>
+    <div class="lk-box" style="--x:4.7;--y:27.6;--w:90.6;--h:5.7;--fs:2.08">Each swap changes \(\log_2\Upsilon\) by at most \(\log_2 n\).</div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-pane" style="--x:4.7;--y:34.7;--w:90.6;--h:16.45"></div>
+        <div class="lk-box lk-key" style="--x:5.2;--y:35.6;--w:89.6;--h:3.8;--fs:2.17">Open question for Schubert polynomials</div>
+        <div class="lk-box lk-math" style="--x:5.2;--y:39.7;--w:89.6;--h:10.6;--fs:2.05">
+            \[\lim_{n\to\infty}\frac{\log_2\max_{w\in S_n}\Upsilon_w}{n^2}
+            \ \overset{?}{=}\ \lim_{n\to\infty}\frac{\log_2\max_{w\ \mathrm{layered}}\Upsilon_w}{n^2}
+            =0.2932\ldots\]
+        </div>
+    </div>
+    <div class="lk-src">Anderson, Panova and Petrov, Conj. 6.6, Prop. 6.7 and Eq. (6.3). Morales, Pak and Panova, Thm. 1.3.</div>
+    <aside class="notes">
+        <p>Greta Panova, 38:45&ndash;39:55 (01:10)</p>
+        <p>Multiply by \(s_i\) on the right to swap positions, on the left to swap values. Name the permutations so that \(u\) has one more inversion. The ratio of Schubert counts satisfies these bounds. Divided differences give the lower bound and Monk&rsquo;s formula gives the upper one.</p>
+        <p>In either direction the log changes by at most log \(n\). Even a linear number of swaps changes it by at most order \(n\log n\). Divide by \(n^2\) and the gain disappears.</p>
+        <p>Click. With Alejandro Morales and Igor Pak, I found the growth constant on the right by optimizing over blocks. Does the unrestricted limit exist? Is it the same number? The finite counterexamples leave both questions open.</p>
+    </aside>
+</section>

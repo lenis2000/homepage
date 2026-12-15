@@ -5,7 +5,7 @@
             <div style="display: grid; grid-template-columns: minmax(0, 1fr) calc(16 * var(--u)); gap: calc(1 * var(--u)); align-items: center;">
                 <div class="lk-card" style="align-content: center;">
                     <span class="lk-h">Three lozenges.</span>
-                    Rhombi of three orientations: the faces of a cube, projected onto the plane \(x+y+z=0\).
+                    Rhombi of three orientations: the faces of a cube, projected onto the plane<br>\(x+y+z=0\).
                 </div>
                 <div class="lk-stage" style="height: calc(16 * var(--u));">
                     <canvas id="li-cube-canvas"></canvas>
@@ -24,9 +24,12 @@
             <canvas id="li-hex-canvas"></canvas>
         </div>
     </div>
+    <div class="lk-box lk-strong lk-r" style="--x:66;--y:48.4;--w:17.6;--h:4.3;--fs:1.75">Play with lozenges<br>yourself here</div>
+    <img class="lk-pic" style="--x:84.6;--y:42;--w:10.7;--h:10.7" src="images/qr-lozenge-draw.svg" alt="QR code linking to lpetrov.cc/lozenge-draw, the lozenge tiling drawing tool">
     <aside class="notes">
         <p>Leonid Petrov, 03:00&ndash;04:30 (01:30)</p>
         <p>These are the rhombi from the experiment. Each one is a face of a cube, seen along the main diagonal. On the right is a tiling of a hexagon. Let your eyes see the black lines as edges of cubes: the tiling becomes a pile of cubes in the corner of a room. A tiling and a stepped surface carry exactly the same information. Adding a single cube is the elementary flip of three lozenges.</p>
+        <p>Click. The same tiling built from plastic bricks: the stack of cubes is now hard to miss.</p>
         <p>Click. On each horizontal face, the number of cubes under it. The heights weakly decrease along each row and column: a plane partition. On the tiling itself, choose the height at one boundary vertex. The orientations tell you which step to take as you walk along tile edges, and going around a tile returns to the same height. This is the height function.</p>
         <p>Click. Cut each lozenge along its short diagonal into two triangles, put a dot at the centre of each triangle and join the two dots. A tiling pairs up all the triangles, so it is a perfect matching of the honeycomb graph. This is a dimer model.</p>
         <p>Click. The hexagon swings once: the dimers sit on the faces of the stepped surface. Each tiling gives one pile, and each pile one tiling.</p>

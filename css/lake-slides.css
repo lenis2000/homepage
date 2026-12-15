@@ -551,3 +551,26 @@
 .lk .lk-fig text.lk-r {
   text-anchor: end;
 }
+
+/* The column readout is above the tiling but leaves its sampling button clickable. */
+#schur-turning [data-schur-step] {
+  pointer-events: none;
+}
+
+.lk-px .schur-sample {
+  box-sizing: border-box;
+  border: calc(0.12 * var(--u)) solid var(--slide-accent);
+  border-radius: calc(0.22 * var(--u));
+  background: var(--slide-accent);
+  color: white;
+  padding: 0;
+  font-family: "franklingothic-demi", Arial, sans-serif;
+  cursor: pointer;
+}
+
+.schur-sample:hover,
+.schur-sample:focus-visible {
+  background: var(--slide-navy);
+  outline: calc(0.15 * var(--u)) solid var(--slide-accent);
+  outline-offset: calc(0.15 * var(--u));
+}

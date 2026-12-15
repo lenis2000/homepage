@@ -1,0 +1,35 @@
+<section class="slide lk lk-px" id="schubert-rate" data-title="The growth rate changes slope at β = 1" data-time="39.91667">
+    <h2 class="slide-title">The growth rate changes slope at \(\beta=1\)</h2>
+    <div class="lk-box lk-math" style="--x:4.7;--y:8.1;--w:90.6;--h:8.6;--fs:2.15">
+        \[c_L(\beta)=\lim_{n\to\infty}\frac{1}{n^2}\log_2\max_{w\ \mathrm{layered}}\Upsilon_w(\beta),\qquad \beta\gt-1\]
+    </div>
+    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="The layered growth rate has two different slopes at beta one. The dot tracks the parameter used to compute the optimal blocks at size eighty.">
+        <path stroke="#cdd9e5" stroke-width=".1" fill="none" d="M10.4 20.2h43M10.4 28.9h43M10.4 37.6h43"/>
+        <path stroke="#61758b" stroke-width=".15" fill="none" d="M10.4 17.8v25.6h45"/>
+        <text x="8.3" y="20.2" class="lk-axis" font-size="1.62">0.8</text>
+        <text x="8.3" y="28.9" class="lk-axis" font-size="1.62">0.5</text>
+        <text x="8.3" y="37.6" class="lk-axis" font-size="1.62">0.2</text>
+        <text x="10.4" y="45.2" class="lk-axis" font-size="1.69">0</text>
+        <text x="31.9" y="45.2" class="lk-axis" font-size="1.69">1</text>
+        <text x="53.4" y="45.2" class="lk-axis" font-size="1.69">2</text>
+        <path d="M31.9 43.4V28.9" stroke="#bf2634" stroke-dasharray=".46 .33" stroke-width=".15"/>
+        <path data-rate-curve stroke="#3777bb" stroke-width=".3" fill="none"/>
+        <g data-rate-marker></g>
+        <g data-rate-word transform="translate(67.25 21.65)"></g>
+    </svg>
+    <div class="lk-box lk-math" style="--x:11.55;--y:17.2;--w:8.9;--h:3.65;--fs:1.88">\(c_L(\beta)\)</div>
+    <div class="lk-box lk-math" style="--x:55.5;--y:41.2;--w:3.3;--h:4;--fs:1.94">\(\beta\)</div>
+    <div class="lk-box lk-key" style="--x:59.2;--y:16.95;--w:36.1;--h:3.65;--fs:2.08">Optimal blocks at \(n=80\)</div>
+    <div class="lk-box lk-math" style="--x:59.2;--y:42.4;--w:36.1;--h:4.15;--fs:1.99" data-rate-caption="0">\(\beta=0\) &ensp; 5 blocks</div>
+    <div class="lk-box lk-math" style="--x:59.2;--y:42.4;--w:36.1;--h:4.15;--fs:1.99" data-rate-caption="1">\(\beta=1\) &ensp; 7 blocks</div>
+    <div class="lk-box lk-math" style="--x:59.2;--y:42.4;--w:36.1;--h:4.15;--fs:1.99" data-rate-caption="2">\(\beta=2\) &ensp; 10 blocks</div>
+    <div class="lk-box" style="--x:4.7;--y:47.25;--w:90.6;--h:4.45;--fs:2.01">For \(\beta\ge1\), the maximum over <span class="lk-h">all permutations</span> has the same rate \(c_L(\beta)=\tfrac12\log_2(1+\beta)\).</div>
+    <div class="lk-src">Panova and Petrov, Asymptotics of Principal Evaluations, Fig. 4 and Thm. 5.1 (hexagon:2612.00311).</div>
+    <aside class="notes">
+        <p>Greta Panova, 39:55&ndash;41:15 (01:20)</p>
+        <p>Here is our new result with Leonid. Vary the weight of a repeated crossing. On the left is the limiting growth rate for layered words. On the right we optimize the blocks exactly at size eighty. At zero we are back at Schubert. The largest block uses more than half the entries.</p>
+        <p>Click. At the fair-coin value, one, the rate reaches one half. The slope changes from about point two four to point three six.</p>
+        <p>Click. At two we see more, shorter blocks. From one onwards we know the rate even for the unrestricted maximum. It agrees with the layered rate.</p>
+        <p>We have given different orders different weights. Now give every allowed order the same weight. If some objects must come before others, how predictable is the order of a pair?</p>
+    </aside>
+</section>

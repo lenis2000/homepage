@@ -1,12 +1,12 @@
 <section class="slide lk lk-px" id="surfaces-limit-shape" data-title="What survives as the region grows?" data-time="6">
-    <h2 class="slide-title">What survives as the region grows?</h2>
+    <h2 class="slide-title">What happens as the region grows?</h2>
     <div class="lk-live lk-col" style="--x:4.69;--y:9.2;--w:90.62;--h:45;--fs:1.8;">
-        <div class="lk-stage" style="height: calc(30 * var(--u));">
+        <div class="lk-stage" style="height: calc(32 * var(--u));">
             <canvas id="limit-shape-3d-canvas"></canvas>
             <div id="limit-shape-presampled-label" class="lk-badge" style="opacity: 0; transition: opacity 0.5s;">pre-sampled</div>
         </div>
         <div id="limit-shape-3d-status" style="height: calc(1.8 * var(--u)); font-size: calc(1.25 * var(--u)); text-align: center;"></div>
-        <div id="limit-shape-panels" class="lk-col" style="gap: calc(0.8 * var(--u)); opacity: 0; transition: opacity 0.5s;">
+        <div id="limit-shape-panels" style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(1.5 * var(--u)); opacity: 0; transition: opacity 0.5s;">
             <div class="lk-card">
                 <span class="lk-h">Concentration</span> <span class="cite">[Cohn–Kenyon–Propp 2000]</span><br>
                 As the mesh goes to zero, the random surface concentrates around a <strong>deterministic limit shape</strong>.

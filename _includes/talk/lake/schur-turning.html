@@ -1,0 +1,109 @@
+<section class="slide lk lk-px" id="schur-turning" data-title="A turning point, column by column" data-time="11">
+    <h2 class="slide-title">A turning point, column by column</h2>
+    <div class="lk-layer" data-schur-hex hidden>
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A uniform tiling of the 9 by 12 by 9 hexagon. The curve is the limiting ellipse.">
+            <g data-schur-tiles stroke="#526880" stroke-width="0.063" stroke-linejoin="round"></g>
+            <g data-schur-overlay></g>
+        </svg>
+        <div class="lk-box lk-l" style="--x:7;--y:47.35;--w:20;--h:4.1;--fs:1.81">\(9\times12\times9\) box</div>
+        <button class="lk-box schur-sample" style="--x:27.3;--y:47.35;--w:14.25;--h:4.1;--fs:1.7" type="button" aria-label="Draw another uniform tiling of the hexagon">Sample again</button>
+    </div>
+    <div class="lk-layer" data-schur-step="0" hidden>
+        <div class="lk-box lk-key lk-l" style="--x:48.5;--y:12;--w:46.9;--h:4;--fs:2.32">At a turning point</div>
+        <div class="lk-box lk-l" style="--x:48.5;--y:17;--w:46;--h:7.5;--fs:2.2">
+            The frozen boundary touches a side of the hexagon. Count columns from that side.
+        </div>
+        <div class="lk-box lk-pane" style="--x:48.5;--y:27;--w:46.95;--h:9.55"></div>
+        <svg class="lk-fig" viewBox="0 0 100 56.25" aria-hidden="true">
+            <path data-schur-type="2" d="M50.25 31.78l4.25 -2.455 4.25 2.455 -4.25 2.455Z" stroke="#526880" stroke-width="0.15"/>
+        </svg>
+        <div class="lk-box lk-l" style="--x:60.3;--y:27.2;--w:34.25;--h:9.1;--fs:2.12">Look for <span class="lk-h">horizontal lozenges</span><br>in the first four columns.</div>
+        <div class="lk-box lk-key lk-l" style="--x:48.5;--y:39.7;--w:46.9;--h:7.7;--fs:2.26">How many do you see in each column?</div>
+    </div>
+    <div class="lk-layer" data-schur-step="1" hidden>
+        <div class="lk-box lk-key" style="--x:47.6;--y:9.2;--w:47.9;--h:4;--fs:2.27">A Gelfand&ndash;Tsetlin pattern</div>
+        <div class="lk-box" style="--x:47.6;--y:13.85;--w:47.9;--h:6.3;--fs:2.04">
+            Column \(j\) has \(j\) horizontal lozenges.<br>Their heights in adjacent columns interlace.
+        </div>
+        <div class="lk-box lk-pane" style="--x:48.5;--y:21.5;--w:46.95;--h:8.1"></div>
+        <div class="lk-box" style="--x:48.9;--y:21.75;--w:46.1;--h:7.5;--fs:1.99">
+            Height: slot number from the bottom, starting at \(0\).<br>
+            Each number lies between the two above it.
+        </div>
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Interlacing rows from the first four columns of the tiling, with four entries at the top and one at the bottom.">
+            <g data-schur-rows></g>
+        </svg>
+    </div>
+    <div class="lk-layer" data-schur-step="2">
+        <!-- The six rows, including the empty row, are the example in the proof of Gorin–Panova, Prop. 5.3. -->
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A five-column lozenge tiling. The horizontal tiles protruding on the right have positions 8, 6, 5, 1 and 0.">
+            <g stroke="#526880" stroke-width="0.105" stroke-linejoin="round">
+                <path data-schur-type="0" d="M7.6 25.1L11.324 22.95L11.324 27.25L7.6 29.4Z
+                    M7.6 20.8L11.324 18.65L11.324 22.95L7.6 25.1Z
+                    M11.324 35.85L15.048 33.7L15.048 38L11.324 40.15Z
+                    M11.324 31.55L15.048 29.4L15.048 33.7L11.324 35.85Z
+                    M11.324 18.65L15.048 16.5L15.048 20.8L11.324 22.95Z
+                    M15.048 29.4L18.772 27.25L18.772 31.55L15.048 33.7Z
+                    M15.048 25.1L18.772 22.95L18.772 27.25L15.048 29.4Z
+                    M15.048 16.5L18.772 14.35L18.772 18.65L15.048 20.8Z
+                    M18.772 35.85L22.496 33.7L22.496 38L18.772 40.15Z
+                    M18.772 14.35L22.496 12.2L22.496 16.5L18.772 18.65Z"/>
+                <path data-schur-type="1" d="M7.6 33.7L11.324 35.85L11.324 40.15L7.6 38Z
+                    M7.6 29.4L11.324 31.55L11.324 35.85L7.6 33.7Z
+                    M11.324 22.95L15.048 25.1L15.048 29.4L11.324 27.25Z
+                    M15.048 33.7L18.772 35.85L18.772 40.15L15.048 38Z
+                    M18.772 27.25L22.496 29.4L22.496 33.7L18.772 31.55Z
+                    M18.772 22.95L22.496 25.1L22.496 29.4L18.772 27.25Z
+                    M22.496 33.7L26.22 35.85L26.22 40.15L22.496 38Z
+                    M22.496 29.4L26.22 31.55L26.22 35.85L22.496 33.7Z
+                    M22.496 25.1L26.22 27.25L26.22 31.55L22.496 29.4Z
+                    M22.496 12.2L26.22 14.35L26.22 18.65L22.496 16.5Z"/>
+                <path data-schur-type="2" d="M7.6 29.4L11.324 27.25L15.048 29.4L11.324 31.55Z
+                    M11.324 22.95L15.048 20.8L18.772 22.95L15.048 25.1Z
+                    M11.324 40.15L15.048 38L18.772 40.15L15.048 42.3Z
+                    M15.048 20.8L18.772 18.65L22.496 20.8L18.772 22.95Z
+                    M15.048 33.7L18.772 31.55L22.496 33.7L18.772 35.85Z
+                    M15.048 42.3L18.772 40.15L22.496 42.3L18.772 44.45Z
+                    M18.772 18.65L22.496 16.5L26.22 18.65L22.496 20.8Z
+                    M18.772 22.95L22.496 20.8L26.22 22.95L22.496 25.1Z
+                    M18.772 40.15L22.496 38L26.22 40.15L22.496 42.3Z
+                    M18.772 44.45L22.496 42.3L26.22 44.45L22.496 46.6Z
+                    M22.496 12.2L26.22 10.05L29.943 12.2L26.22 14.35Z
+                    M22.496 20.8L26.22 18.65L29.943 20.8L26.22 22.95Z
+                    M22.496 25.1L26.22 22.95L29.943 25.1L26.22 27.25Z
+                    M22.496 42.3L26.22 40.15L29.943 42.3L26.22 44.45Z
+                    M22.496 46.6L26.22 44.45L29.943 46.6L26.22 48.75Z"/>
+            </g>
+            <path d="M11.324 40.15L7.6 38M7.6 38L7.6 33.7M7.6 33.7L7.6 29.4M7.6 29.4L7.6 25.1M7.6 20.8L11.324 18.65M7.6 25.1L7.6 20.8M11.324 18.65L15.048 16.5M15.048 42.3L11.324 40.15M15.048 16.5L18.772 14.35M18.772 44.45L15.048 42.3M18.772 14.35L22.496 12.2M22.496 46.6L18.772 44.45M26.22 35.85L26.22 40.15M26.22 31.55L26.22 35.85M26.22 27.25L26.22 31.55M26.22 14.35L26.22 18.65M22.496 12.2L26.22 10.05M26.22 10.05L29.943 12.2M29.943 12.2L26.22 14.35M26.22 18.65L29.943 20.8M29.943 20.8L26.22 22.95M26.22 22.95L29.943 25.1M29.943 25.1L26.22 27.25M26.22 40.15L29.943 42.3M29.943 42.3L26.22 44.45M26.22 44.45L29.943 46.6M29.943 46.6L26.22 48.75M26.22 48.75L22.496 46.6" fill="none" stroke="#3777bb" stroke-width="0.24" stroke-linecap="round"/>
+        </svg>
+        <div class="lk-box lk-l" style="--x:31.2;--y:10.40;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_1+4=8\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:19.00;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_2+3=6\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:23.30;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_3+2=5\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:40.50;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_4+1=1\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:44.80;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_5=0\)</div>
+        <div class="lk-box lk-key lk-l" style="--x:48.55;--y:9.75;--w:46.9;--h:4.1;--fs:2.28">The far boundary fixes the top row</div>
+        <div class="lk-box lk-l" style="--x:48.55;--y:14.4;--w:46.8;--h:7.6;--fs:2.04">
+            The \(N\) teeth sit at heights \(\lambda_i+N-i\).<br>
+            This defines the partition \(\lambda\).
+        </div>
+        <div class="lk-box lk-math" style="--x:48.55;--y:22.6;--w:46.9;--h:4.7;--fs:2.11">
+            \(N=5,\qquad\lambda=(4,3,3,0,0)\)
+        </div>
+        <div class="lk-box lk-pane" style="--x:48.5;--y:29.2;--w:46.95;--h:10.7"></div>
+        <div class="lk-box" style="--x:49;--y:29.5;--w:45.95;--h:10.1;--fs:2.05">
+            <span class="lk-h">For the \(a\times b\times c\) box</span><br>
+            \(N=a+b,\qquad\lambda=(c^a,0^b)\)
+        </div>
+        <div class="lk-box lk-key lk-l" style="--x:48.55;--y:41.9;--w:46.8;--h:8.2;--fs:2.23">
+            As \(N\) grows, what is the joint law<br>of the first \(k\) columns?
+        </div>
+    </div>
+    <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials, &sect;1.4, Figs. 1&ndash;3 and Prop. 5.3.</div>
+    <aside class="notes">
+        <p>Greta Panova, 11:00&ndash;12:25 (01:25)</p>
+        <p>Here is another uniform tiling of the same box. The limiting ellipse touches the left side at the red dot. That is a turning point. Look for the horizontal lozenges near it.</p>
+        <p>Click. One, two, three, four. The counts are fixed. The positions move. Number the slots of each column from the bottom, starting at zero, and read the heights of the red lozenges. Column one gives the bottom row, column four the top row. Each number lies between the two directly above it. This interlacing array is a Gelfand&ndash;Tsetlin pattern. Sample again.</p>
+        <p>Click. In this smaller example the five teeth on the right fix the top row. Their heights are \(\lambda_i+N-i\): this defines the partition \(\lambda\). Tilings correspond to whole patterns with that top row.</p>
+        <p>The Part II hexagon is the case \(\lambda=(c^a,0^b)\), \(N=a+b\). The two packed groups of teeth leave a hexagon once we strip off the forced tiles. The MacMahon count is \(s_{(c^a)}(1^{a+b})\). As the box grows, where are the lozenges in the first few columns?</p>
+    </aside>
+</section>

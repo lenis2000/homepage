@@ -1,0 +1,19 @@
+<section class="slide lk lk-px" id="schubert-maximum" data-title="How large can one polynomial evaluation get?" data-time="34.5">
+    <h2 class="slide-title">How large can one polynomial evaluation get?</h2>
+    <div class="lk-box lk-key lk-l" style="--x:4.7;--y:8.8;--w:90.6;--h:3.6;--fs:2.24">Fair coins &ensp; \(\beta=1\)</div>
+    <div class="lk-box lk-l" style="--x:4.7;--y:13.1;--w:90.6;--h:3.7;--fs:2.1">Sort all the staircases into \(n!\) piles by exit word. Which pile is largest?</div>
+    <div class="lk-box lk-math" style="--x:4.7;--y:17.35;--w:90.6;--h:11.05;--fs:2.26">\[\frac{2^{\binom n2}}{n!}\ \le\ \max_{w\in S_n}\Upsilon_w(1)\ \le\ \sum_{w\in S_n}\Upsilon_w(1)=2^{\binom n2}\]</div>
+    <div class="lk-box" style="--x:4.7;--y:28.7;--w:90.6;--h:4.15;--fs:2.05">The largest pile lies between the average size and the total size.</div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-pane" style="--x:4.7;--y:34.05;--w:90.6;--h:9.6"></div>
+        <div class="lk-box lk-math" style="--x:5.2;--y:34.05;--w:89.6;--h:9.6;--fs:2.28">\[\lim_{n\to\infty}\frac{1}{n^2}\log_2\max_{w\in S_n}\Upsilon_w(1)=\frac12\]</div>
+        <div class="lk-box lk-key" style="--x:4.7;--y:45.25;--w:90.6;--h:5.95;--fs:2.15">Can a simple family of permutations attain this rate?</div>
+    </div>
+    <div class="lk-src">Morales, Panova, Petrov and Yeliussizov, Eqs. (1.9)–(1.11) and Thm. 1.14.</div>
+    <aside class="notes">
+        <p>Greta Panova, 34:30&ndash;35:45 (01:15)</p>
+        <p>Imagine sorting staircases into piles, one per word. For four pipes the biggest pile belonged to one, four, three, two. It held eleven of the sixty-four diagrams.</p>
+        <p>Stanley asked about the largest Schubert evaluation. Start on the fair-coin side to see the scale. We know the total number of diagrams. The largest pile has at least its fair share of the total, and at most the whole total.</p>
+        <p>Click. Take base two logs. The bounds differ by log of \(n!\), at most \(n\log_2 n\). Divide by \(n^2\) and the difference disappears. The limit is one half. But which permutation should we pick? Can a simple family reach this rate?</p>
+    </aside>
+</section>

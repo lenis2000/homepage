@@ -1,0 +1,26 @@
+<section class="slide lk lk-px" id="schubert-arc" data-title="A quarter circle carries 21.5% of the limiting mass" data-time="28.5">
+    <h2 class="slide-title">A quarter circle carries 21.5% of the limiting mass</h2>
+    <canvas class="lk-box" style="--x:6.55;--y:10.15;--w:34.75;--h:34.75" width="1390" height="1390" aria-label="A fair-coin sample of 2,000 dots in the unit square. The positions increase rightwards, values upwards."></canvas>
+    <div class="lk-box lk-l" style="--x:6.55;--y:46.1;--w:16.3;--h:4.35;--fs:2">\(n=2{,}000\)</div>
+    <div class="lk-box lk-key lk-l" style="--x:46;--y:9.25;--w:49.4;--h:3.6;--fs:2.22">Fair coins</div>
+    <div class="lk-box lk-l" style="--x:46;--y:13.35;--w:49.4;--h:6.3;--fs:2.02">In the curved region, between the lines \(y=x/2\) and \(y=2x\), below the arc,</div>
+    <div class="lk-box lk-math" style="--x:45.3;--y:20;--w:50.1;--h:5.3;--fs:2.05">\(h(x,y)=1+2\sqrt{2xy}-2(x+y).\)</div>
+    <div class="lk-layer" data-arc-step="1" hidden>
+        <div class="lk-box lk-pane" style="--x:45.65;--y:27.1;--w:49.65;--h:10.8"></div>
+        <div class="lk-box lk-d" style="--x:46;--y:27.85;--w:49;--h:3.7;--fs:2.15">Mass on the red arc</div>
+        <div class="lk-box lk-math" style="--x:46;--y:31.1;--w:49;--h:6.4;--fs:2.08">\(\displaystyle 1-\frac{\pi}{4}\approx 0.215\)</div>
+    </div>
+    <div class="lk-layer" data-arc-step="2" hidden>
+        <div class="lk-box lk-l" style="--x:46;--y:39.8;--w:49.4;--h:10.85;--fs:2.03"><span class="lk-h">At a fixed point strictly inside</span><br>The height fluctuates on scale \(n^{1/3}\), with a Tracy&ndash;Widom GUE limit.</div>
+    </div>
+    <button type="button" class="lk-box schur-sample" style="--x:23.4;--y:46.1;--w:17.9;--h:4.35;--fs:1.83">Sample again</button>
+    <div class="lk-src">Morales, Panova, Petrov and Yeliussizov, Thm. 1.5, Eqs. (4.4)–(4.6), Prop. 4.4 and §4.3.</div>
+    <aside class="notes">
+        <p>Leonid Petrov, 28:30&ndash;30:15 (01:45)</p>
+        <p>Look near the upper right corner. What shape do you see? Sample again. We just tossed almost two million fair coins. The dots move around, yet we see the same arc.</p>
+        <p>Here \(x\) is the scaled level and \(y\) the scaled position, in the order of the arguments of \(H\). The fair-coin formula is symmetric. The height is curved between the rays and below the arc. Elsewhere it is linear or zero.</p>
+        <p>Click. The red curve is a quarter of the inscribed circle. The height is continuous but its slope jumps. That jump puts mass on a curve of zero area. Integrating gives one minus pi over four. The rest has a two-dimensional density.</p>
+        <p>Click. Fix a point strictly inside the curved region. Center the height by \(nh(x,y)\) and scale by a positive position-dependent multiple of \(n^{1/3}\). The one-point law is Tracy&ndash;Widom GUE.</p>
+        <p>Greta, what survives if we allow only reduced diagrams?</p>
+    </aside>
+</section>
