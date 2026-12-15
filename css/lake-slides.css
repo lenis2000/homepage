@@ -361,6 +361,14 @@
   background: var(--slide-accent);
 }
 
+.slide.lk.lk-px.lk-dark h2.slide-title {
+  top: calc(2.2 * var(--u));
+  font-size: calc(4 * var(--u));
+  line-height: calc(5.2 * var(--u));
+  color: #ffffff;
+  text-align: center;
+}
+
 /* Diagrams: an svg over the whole slide, viewBox 0 0 100 56.25. Arrowheads are polygons, not
    markers: a thumbnail is a copy of the slide in a shadow root, where a marker id may not resolve. */
 .lk-px svg.lk-fig {
