@@ -3,6 +3,12 @@ on:
   push:
     branches: [master]
 
+# One deploy at a time, in push order: two runs side by side can finish out of order, and the
+# older commit's sync then overwrites the newer one's. A waiting run gives way to a newer one.
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
 jobs:
   jekyll:
     name: Build and deploy Jekyll site
