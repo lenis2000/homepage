@@ -304,6 +304,12 @@
   object-fit: contain;
 }
 
+/* A photo cropped to fill its box, for a row of photos of equal size */
+.slide.lk.lk-px .lk-pic.lk-fill {
+  object-fit: cover;
+  border-radius: calc(0.2 * var(--u));
+}
+
 /* A shaded pane behind a group of boxes and a diagram; it comes before them in the slide */
 .lk-px .lk-pane {
   box-sizing: border-box;
