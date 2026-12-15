@@ -3,10 +3,13 @@ on:
   push:
     branches: [master]
 
-# One deploy at a time, in push order: two runs side by side can finish out of order, and the
-# older commit's sync then overwrites the newer one's. A waiting run gives way to a newer one.
+# One deploy at a time: two runs side by side can finish out of order, and the older commit's
+# sync then overwrites the newer one's. Every waiting run keeps its place (queue: max; the default
+# keeps one, and the last arrival replaces it, even a rerun of an old commit). A running sync is
+# never cancelled: with --delete it could be left half applied.
 concurrency:
   group: deploy-site
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -78,6 +81,13 @@ jobs:
     #     # The arguments to pass to HTMLProofer
     #     arguments: --disable-external
 
+    # The queue's order is not guaranteed, and an old run can be started again by hand: only
+    # the build of the commit master points to is uploaded. If the tip cannot be read, upload.
     - name: Sync output to S3
       run: |
+        tip=$(git ls-remote origin refs/heads/master | cut -f1)
+        if [ -n "$tip" ] && [ "$tip" != "$GITHUB_SHA" ]; then
+          echo "::notice::master is at $tip; this run built $GITHUB_SHA and uploads nothing."
+          exit 0
+        fi
         aws s3 sync ./_site/ s3://lpetrov.cc --delete
