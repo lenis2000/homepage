@@ -243,25 +243,126 @@ function initLozIntroSim() {
             meshGroup.add(new THREE.LineSegments(edges, edgeMat));
         }
 
+        // Stack heights written on the horizontal faces (those of constant z), counted from the floor
+        function buildHeightLabels(dimers, heights) {
+            const group = new THREE.Group();
+            const tops = [];
+            let floor = Infinity;
+            for (const d of dimers) {
+                const v = getVertexKeys(d).map(([n, j]) => to3D(n, j, heights.get(`${n},${j}`) || 0));
+                for (const p of v) floor = Math.min(floor, p.z);
+                if (v.every(p => Math.abs(p.z - v[0].z) < 1e-9)) tops.push(v);
+            }
+            const materials = new Map();
+            for (const v of tops) {
+                const value = Math.round(v[0].z - floor);
+                if (!materials.has(value)) {
+                    const c = document.createElement('canvas');
+                    c.width = c.height = 128;
+                    const g = c.getContext('2d');
+                    g.font = `bold ${value > 9 ? 70 : 92}px "franklingothic-demi", Arial, sans-serif`;
+                    g.textAlign = 'center';
+                    g.textBaseline = 'middle';
+                    g.fillStyle = '#000000';
+                    g.fillText(String(value), 64, 70);
+                    materials.set(value, new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+                }
+                const sprite = new THREE.Sprite(materials.get(value));
+                sprite.position.set((v[0].x + v[1].x + v[2].x + v[3].x) / 4, (v[0].y + v[1].y + v[2].y + v[3].y) / 4, v[0].z + 0.05);
+                sprite.scale.set(1, 1, 1);
+                group.add(sprite);
+            }
+            group.userData.materials = [...materials.values()];
+            return group;
+        }
+
+        // The dimer of each lozenge: a bar joining the centres of its two triangles, with a dot at
+        // each centre. A lozenge splits into triangles along its short diagonal, which is the
+        // diagonal of the square face that points along the view direction of initHex.
+        function buildDimerOverlay(dimers, heights) {
+            const view = new THREE.Vector3(-1, 1, 1).normalize();
+            const halfWidth = 0.055, dotRadius = 0.12, dotSides = 14;
+            const positions = [], indices = [];
+            const push = p => { positions.push(p.x, p.y, p.z); return positions.length / 3 - 1; };
+            for (const d of dimers) {
+                const v = getVertexKeys(d).map(([n, j]) => {
+                    const p = to3D(n, j, heights.get(`${n},${j}`) || 0);
+                    return new THREE.Vector3(p.x, p.y, p.z);
+                });
+                const d02 = v[2].clone().sub(v[0]), d13 = v[3].clone().sub(v[1]);
+                const split02 = Math.abs(d02.dot(view)) > Math.abs(d13.dot(view));
+                const centre = (p, q, r) => p.clone().add(q).add(r).divideScalar(3);
+                const a = split02 ? centre(v[0], v[1], v[2]) : centre(v[1], v[2], v[3]);
+                const b = split02 ? centre(v[0], v[2], v[3]) : centre(v[1], v[3], v[0]);
+                const normal = v[1].clone().sub(v[0]).cross(v[3].clone().sub(v[0])).normalize();
+                if (normal.dot(view) < 0) normal.negate();
+                a.add(normal.clone().multiplyScalar(0.03));
+                b.add(normal.clone().multiplyScalar(0.03));
+                const along = b.clone().sub(a).normalize();
+                const across = normal.clone().cross(along);
+
+                const w = across.clone().multiplyScalar(halfWidth);
+                const i0 = push(a.clone().add(w)), i1 = push(a.clone().sub(w));
+                const i2 = push(b.clone().sub(w)), i3 = push(b.clone().add(w));
+                indices.push(i0, i1, i2, i0, i2, i3);
+                for (const c of [a, b]) {
+                    const ic = push(c);
+                    const rim = [];
+                    for (let k = 0; k < dotSides; k++) {
+                        const t = 2 * Math.PI * k / dotSides;
+                        rim.push(push(c.clone()
+                            .add(along.clone().multiplyScalar(dotRadius * Math.cos(t)))
+                            .add(across.clone().multiplyScalar(dotRadius * Math.sin(t)))));
+                    }
+                    for (let k = 0; k < dotSides; k++) indices.push(ic, rim[k], rim[(k + 1) % dotSides]);
+                }
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setIndex(indices);
+            const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+            mesh.renderOrder = 2;
+            return mesh;
+        }
+
         // ===== State =====
+        let heightLabels = null;
+        let dimerOverlay = null;
+        let buildStep = 0;
+
+        // Build 1: the heights on the horizontal faces. Build 2: the dimers in their place.
+        // Build 3: one swing of the hexagon.
+        function setBuildStep(step) {
+            buildStep = step;
+            if (heightLabels) heightLabels.visible = step === 1;
+            if (dimerOverlay) dimerOverlay.visible = step >= 2;
+            hexRockStart = step >= 3 ? performance.now() : null;
+            if (step < 3) resetHexView();
+            const heightCard = document.getElementById('li-height-card');
+            if (heightCard) heightCard.style.opacity = step >= 1 ? '1' : '0';
+            const dimerCard = document.getElementById('li-dimer-card');
+            if (dimerCard) dimerCard.style.opacity = step >= 2 ? '1' : '0';
+        }
+
         let cubeScene = null, hexScene = null;
         let cubeRotateId = null, cubeRenderId = null, hexRenderId = null;
         let sampled = false;
 
         function initCube() {
             if (cubeScene) return;
-            cubeScene = createScene(cubeCanvas, 5);
+            cubeScene = createScene(cubeCanvas, 1.9);
 
             // 1×1×1 hexagon = 3 lozenges (one of each type)
             const cubeDimers = sampleHexagon(1, 1, 1);
             const cubeHeights = computeHeights(cubeDimers);
             buildMesh(cubeDimers, cubeHeights, cubeScene.meshGroup);
 
-            // Camera: standard view looking down the (1,1,1) direction
-            cubeScene.camera.position.set(-4.3, 1.7, 2.8);
-            cubeScene.camera.zoom = 1.16;
+            // Camera: the view of the hexagon, aimed at the centre of the cube, which the rotation keeps fixed
+            const cubeCentre = new THREE.Box3().setFromObject(cubeScene.meshGroup).getCenter(new THREE.Vector3());
+            cubeScene.controls.target.copy(cubeCentre);
+            cubeScene.camera.position.copy(cubeCentre).add(new THREE.Vector3(-1, 1, 1).multiplyScalar(5));
+            cubeScene.camera.zoom = 1;
             cubeScene.camera.updateProjectionMatrix();
-            cubeScene.controls.target.set(0.2, -0.8, -0.2);
             cubeScene.controls.update();
 
             // Start render loop (needed for damping + auto-rotate)
@@ -285,6 +386,35 @@ function initLozIntroSim() {
             cubeScene.controls.autoRotate = false;
         }
 
+        // In the last build the camera swings once, 35 degrees each way about the vertical axis
+        // through the target, and stops where it started: the stack shows its depth without
+        // turning its hollow back to the room
+        let hexRockStart = null;
+        const HEX_VIEW_OFFSET = new THREE.Vector3(-32.0 + 3.1, 21.5 + 7.3, 30.5 - 1.6);
+        function rockHexView() {
+            if (hexRockStart === null || !hexScene || !hexScene.controls) return;
+            const phase = (performance.now() - hexRockStart) / 1000 * 0.9;
+            if (phase >= 2 * Math.PI) {
+                hexRockStart = null;
+                resetHexView();
+                return;
+            }
+            const angle = (35 * Math.PI / 180) * Math.sin(phase);
+            const offset = HEX_VIEW_OFFSET.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), angle);
+            hexScene.camera.position.copy(hexScene.controls.target).add(offset);
+            hexScene.camera.lookAt(hexScene.controls.target);
+        }
+
+        // Camera along (-1,1,1), the "height" direction in to3D coords
+        function resetHexView() {
+            if (!hexScene || !hexScene.controls) return;
+            hexScene.camera.position.set(-32.0, 21.5, 30.5);
+            hexScene.camera.zoom = 1.5;
+            hexScene.camera.updateProjectionMatrix();
+            hexScene.controls.target.set(-3.1, -7.3, 1.6);
+            hexScene.controls.update();
+        }
+
         function initHex() {
             if (hexScene) return;
             hexScene = createScene(hexCanvas, 30);
@@ -293,19 +423,20 @@ function initLozIntroSim() {
                 const hexDimers = sampleHexagon(9, 12, 9);
                 const hexHeights = computeHeights(hexDimers);
                 buildMesh(hexDimers, hexHeights, hexScene.meshGroup, true);
+                heightLabels = buildHeightLabels(hexDimers, hexHeights);
+                hexScene.scene.add(heightLabels);
+                dimerOverlay = buildDimerOverlay(hexDimers, hexHeights);
+                hexScene.scene.add(dimerOverlay);
+                setBuildStep(buildStep);
                 sampled = true;
             }
 
-            // Camera along (1,-1,-1) — the "height" direction in to3D coords
-            hexScene.camera.position.set(-32.0, 21.5, 30.5);
-            hexScene.camera.zoom = 1.240;
-            hexScene.camera.updateProjectionMatrix();
-            hexScene.controls.target.set(-3.1, -7.3, 1.6);
-            hexScene.controls.update();
+            resetHexView();
 
             // Render loop for interactivity (damping)
             function renderLoop() {
                 if (!hexScene || !hexScene.renderer) return;
+                rockHexView();
                 hexScene.controls.update();
                 hexScene.renderer.render(hexScene.scene, hexScene.camera);
                 hexRenderId = requestAnimationFrame(renderLoop);
@@ -317,6 +448,15 @@ function initLozIntroSim() {
             stopCubeRotate();
             if (cubeRenderId) { cancelAnimationFrame(cubeRenderId); cubeRenderId = null; }
             if (hexRenderId) { cancelAnimationFrame(hexRenderId); hexRenderId = null; }
+            if (heightLabels) {
+                heightLabels.userData.materials.forEach(m => { m.map.dispose(); m.dispose(); });
+                heightLabels = null;
+            }
+            if (dimerOverlay) {
+                dimerOverlay.geometry.dispose();
+                dimerOverlay.material.dispose();
+                dimerOverlay = null;
+            }
             disposeScene(cubeScene); cubeScene = null;
             disposeScene(hexScene); hexScene = null;
             sampled = false;
@@ -328,7 +468,12 @@ function initLozIntroSim() {
                 window.slideEngine.registerSimulation('surfaces-lozenges', {
                     start() { startCubeRotate(); },
                     pause() { stopCubeRotate(); },
+                    steps: 3,
+                    onStep(step) { setBuildStep(step); },
+                    onStepBack(step) { setBuildStep(step); },
+                    reset() { setBuildStep(0); },
                     onSlideEnter() {
+                        setBuildStep(0);
                         const tryInit = () => {
                             if (typeof THREE !== 'undefined' && typeof THREE.OrbitControls !== 'undefined') {
                                 initCube();

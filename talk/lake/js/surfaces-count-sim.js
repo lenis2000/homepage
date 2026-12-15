@@ -719,9 +719,62 @@ function init2to3dHexagonSim() {
             autoRotate = false;
         }
 
+        // The view of the first builds: where the rotation comes to rest
+        function resetView() {
+            if (!camera || !controls) return;
+            camera.position.set(-38.2, 9.9, 21.3);
+            camera.zoom = 1.968;
+            camera.updateProjectionMatrix();
+            controls.target.set(-2.2, -8.1, 3.3);
+            controls.update();
+            if (renderer) renderer.render(scene, camera);
+        }
+
         function setLayerCount(a) {
             currentA = Math.max(1, Math.min(9, a));
             regenerate();
+        }
+
+        const BOX_COUNTS = {
+            4: '1,291,064,254,877,933,536',
+            9: '1,340,992,301,315,806,672,824,460,528,012,500'
+        };
+
+        // Establishes the whole state of a build; forward marks a click, which may draw anew
+        function setBuild(step, forward) {
+            const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.opacity = on ? '1' : '0'; };
+            stopAutoRotate();
+            renderMode = 'lego';
+            const a = step >= 2 ? 9 : 4;
+            if (currentA !== a || currentDimers.length === 0) setLayerCount(a);
+            else if (forward && step === 3) regenerate();
+            else { buildLegoGeometry(); if (renderer) renderer.render(scene, camera); }
+            descEl.innerHTML = `surface in <span id="bridge-box-size">${a} × 12 × 9</span> box`;
+
+            show('macmahon-text', step >= 1);
+            show('macmahon-example', step >= 1);
+            show('macmahon-z', step >= 3);
+            const boxEl = document.getElementById('macmahon-box');
+            if (boxEl) boxEl.textContent = `${a} × 12 × 9`;
+            const numberEl = document.getElementById('macmahon-number');
+            if (numberEl) numberEl.textContent = BOX_COUNTS[a];
+
+            show('snowflake-title', step >= 4);
+            const snowflakeDescEl = document.getElementById('snowflake-description');
+            if (!window.bridgeSnowflake) return;
+            if (step < 4) {
+                if (snowflakeDescEl) snowflakeDescEl.textContent = '';
+                window.bridgeSnowflake.clear();
+            } else if (step === 4) {
+                if (snowflakeDescEl) snowflakeDescEl.textContent = '';
+                window.bridgeSnowflake.showRegion();
+            } else if (forward) {
+                if (snowflakeDescEl) snowflakeDescEl.textContent = 'picking one uniformly at random...';
+                setTimeout(() => {
+                    window.bridgeSnowflake.regenerate();
+                    if (snowflakeDescEl) snowflakeDescEl.textContent = 'picking one uniformly at random... done';
+                }, 50);
+            }
         }
 
         // Register with slide engine
@@ -733,6 +786,12 @@ function init2to3dHexagonSim() {
                     steps: 5,
                     onSlideEnter() {
                         initThreeJS();
+                        for (const id of ['macmahon-text', 'macmahon-example', 'macmahon-z', 'snowflake-title']) {
+                            const el = document.getElementById(id);
+                            if (el) el.style.opacity = '0';
+                        }
+                        const snowflakeDescEl = document.getElementById('snowflake-description');
+                        if (snowflakeDescEl) snowflakeDescEl.textContent = '';
                         renderMode = 'lego';
                         currentA = 4;
                         needsCenterCamera = true;
@@ -754,111 +813,11 @@ function init2to3dHexagonSim() {
                         pause();
                         disposeThreeJS();
                     },
-                    // Step flow: 0=LEGO(4), 1=LEGO(9), 2=standard+rotate, 3=MacMahon, 4=snowflake, 5=sample
-                    onStep(step) {
-                        const macmahonEl = document.getElementById('macmahon-text');
-                        const macmahonExEl = document.getElementById('macmahon-example');
-                        if (step === 0) {
-                            // LEGO layer 4 (initial)
-                            stopAutoRotate();
-                            renderMode = 'lego';
-                            setLayerCount(4);
-                            descEl.innerHTML = `surface in <span id="bridge-box-size">4 × 12 × 9</span> box`;
-                            if (macmahonEl) macmahonEl.style.opacity = '0';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '0';
-                        } else if (step === 1) {
-                            // LEGO layer 9
-                            stopAutoRotate();
-                            renderMode = 'lego';
-                            setLayerCount(9);
-                            descEl.innerHTML = `surface in <span id="bridge-box-size">9 × 12 × 9</span> box`;
-                            if (macmahonEl) macmahonEl.style.opacity = '0';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '0';
-                        } else if (step === 2) {
-                            // Standard coloring + auto-rotate
-                            renderMode = 'standard';
-                            if (camera) camera.up.set(0, 0, 1);
-                            if (currentA !== 9 || currentDimers.length === 0) {
-                                currentA = 9;
-                                sampleHexagon(9, B, C);
-                            }
-                            buildGeometry();
-                            descEl.innerHTML = `uniformly random surface in <span id="bridge-box-size">9 × 12 × 9</span> box`;
-                            startAutoRotate();
-                            if (macmahonEl) macmahonEl.style.opacity = '0';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '0';
-                        } else if (step === 3) {
-                            if (macmahonEl) macmahonEl.style.opacity = '1';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '1';
-                            if (window.MathJax) MathJax.typeset();
-                        } else if (step === 4 && window.bridgeSnowflake) {
-                            stopAutoRotate();
-                            document.getElementById('snowflake-title').style.opacity = '1';
-                            window.bridgeSnowflake.showRegion();
-                        } else if (step === 5 && window.bridgeSnowflake) {
-                            const descEl = document.getElementById('snowflake-description');
-                            if (descEl) descEl.textContent = 'picking one uniformly at random...';
-                            setTimeout(() => {
-                                window.bridgeSnowflake.regenerate();
-                                if (descEl) descEl.textContent = 'picking one uniformly at random... done';
-                            }, 50);
-                        }
-                    },
-                    onStepBack(step) {
-                        const macmahonEl = document.getElementById('macmahon-text');
-                        const macmahonExEl = document.getElementById('macmahon-example');
-                        const snowflakeTitleEl = document.getElementById('snowflake-title');
-                        const snowflakeDescEl = document.getElementById('snowflake-description');
-                        if (step === 0) {
-                            // LEGO layer 4
-                            stopAutoRotate();
-                            renderMode = 'lego';
-                            setLayerCount(4);
-                            descEl.innerHTML = `surface in <span id="bridge-box-size">4 × 12 × 9</span> box`;
-                            if (macmahonEl) macmahonEl.style.opacity = '0';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '0';
-                            if (snowflakeTitleEl) snowflakeTitleEl.style.opacity = '0';
-                            if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                            if (window.bridgeSnowflake) window.bridgeSnowflake.clear();
-                        } else if (step === 1) {
-                            // LEGO layer 9
-                            stopAutoRotate();
-                            renderMode = 'lego';
-                            setLayerCount(9);
-                            descEl.innerHTML = `surface in <span id="bridge-box-size">9 × 12 × 9</span> box`;
-                            if (macmahonEl) macmahonEl.style.opacity = '0';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '0';
-                            if (snowflakeTitleEl) snowflakeTitleEl.style.opacity = '0';
-                            if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                            if (window.bridgeSnowflake) window.bridgeSnowflake.clear();
-                        } else if (step === 2) {
-                            // Standard + auto-rotate
-                            renderMode = 'standard';
-                            if (camera) camera.up.set(0, 0, 1);
-                            if (currentA !== 9 || currentDimers.length === 0) {
-                                currentA = 9;
-                                sampleHexagon(9, B, C);
-                            }
-                            buildGeometry();
-                            descEl.innerHTML = `uniformly random surface in <span id="bridge-box-size">9 × 12 × 9</span> box`;
-                            startAutoRotate();
-                            if (macmahonEl) macmahonEl.style.opacity = '0';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '0';
-                            if (snowflakeTitleEl) snowflakeTitleEl.style.opacity = '0';
-                            if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                            if (window.bridgeSnowflake) window.bridgeSnowflake.clear();
-                        } else if (step === 3) {
-                            if (macmahonEl) macmahonEl.style.opacity = '1';
-                            if (macmahonExEl) macmahonExEl.style.opacity = '1';
-                            if (snowflakeTitleEl) snowflakeTitleEl.style.opacity = '0';
-                            if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                            if (window.bridgeSnowflake) window.bridgeSnowflake.clear();
-                        } else if (step === 4 && window.bridgeSnowflake) {
-                            if (snowflakeTitleEl) snowflakeTitleEl.style.opacity = '1';
-                            if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                            window.bridgeSnowflake.showRegion();
-                        }
-                    }
+                    // Builds, all in LEGO with a fixed camera: 0 = 4x12x9 box, 1 = MacMahon and its count,
+                    // 2 = widen to 9x12x9 and its count, 3 = another uniform draw and Z,
+                    // 4 = snowflake region, 5 = snowflake sample
+                    onStep(step) { setBuild(step, true); },
+                    onStepBack(step) { setBuild(step, false); }
                 }, 0);
             } else {
                 setTimeout(waitForSlideEngine, 50);

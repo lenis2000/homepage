@@ -4,15 +4,15 @@
         <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(1.5 * var(--u));">
             <div id="ac-frozen-pane" class="lk-card" style="display: none;">
                 <span class="lk-h">Frozen regions</span><br>
-                Near the edges, the tiling is <strong>forced</strong>: no randomness.
+                Inside a frozen facet, <strong>one orientation</strong> has limiting density one.
             </div>
             <div id="ac-liquid-pane" class="lk-card" style="display: none;">
                 <span class="lk-h">Liquid region</span><br>
-                In the middle, the tiling is <strong>random</strong>: all lozenge types appear.
+                In the liquid region <strong>all three orientations</strong> have positive density.
             </div>
             <div id="ac-boundary-pane" class="lk-card" style="display: none;">
                 <span class="lk-h">Arctic boundary</span><br>
-                A sharp <strong>algebraic curve</strong> separates frozen from liquid (simply connected case).
+                For these tileable lattice polygons the limiting boundary is <strong>algebraic</strong>.
                 <span class="cite">[Kenyon–Okounkov 2007]</span>
             </div>
         </div>
@@ -68,8 +68,8 @@
     </div>
     <aside class="notes">
         <p>Leonid Petrov, 09:30&ndash;11:00 (01:30)</p>
-        <p>Three boundaries, three uniform samples. Near the edges the tiling is forced. In the middle all three lozenges appear. The curve between them is sharp.</p>
-        <p>Click. For the hexagon the curve is the inscribed ellipse. The sawtooth shape has an inward corner and produces a cardioid with a cusp. Kenyon and Okounkov encode the liquid slope by a complex number. For uniform lozenges in the polygonal domains of their theorem, the complex Burgers equation gives an algebraic relation for that number. Inside the liquid two roots are complex conjugates. At the frozen boundary they collide, and eliminating the root gives a polynomial in the coordinates.</p>
+        <p>Three boundaries, three uniform samples. Inside a frozen facet one orientation has limiting density one. In the liquid region all three have positive density. The curve between them is sharp.</p>
+        <p>Click. For the hexagon the curve is the inscribed ellipse. The sawtooth shape has an inward corner and produces a cardioid with a cusp. Kenyon and Okounkov encode the liquid slope by a complex number. For uniform lozenges in the polygonal domains of their theorem, the complex Burgers equation gives an algebraic relation for that number. Inside the liquid two roots are complex conjugates. At the frozen boundary the two relevant roots meet, and eliminating the root gives an equation containing the boundary.</p>
         <p>Greta, what would we see if we magnified the point where that boundary touches a side?</p>
     </aside>
 </section>

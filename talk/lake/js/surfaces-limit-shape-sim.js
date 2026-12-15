@@ -631,7 +631,7 @@ function initLimitShapeSim() {
                             if (statusEl) statusEl.textContent = '';
                             if (presampledLabel) presampledLabel.style.opacity = '1';
                         } else if (step === 4) {
-                            stopAutoRotate({ x: -33.6, y: -59.5, z: 27.4, zoom: 0.02 });
+                            stopAutoRotate({ x: -33.6, y: -59.5, z: 27.4, zoom: 0.018 });
                         } else if (step === 5) {
                             if (panelsEl) panelsEl.style.opacity = '1';
                         }

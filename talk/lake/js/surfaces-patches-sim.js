@@ -22,7 +22,7 @@ function initEnergySim() {
             if (renderer) return;
 
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x1a1a2e);
+            scene.background = new THREE.Color(0xffffff);
 
             const w = canvas.clientWidth || canvas.width;
             const h = canvas.clientHeight || canvas.height;
@@ -50,22 +50,16 @@ function initEnergySim() {
             });
 
             // Lighting
-            scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-            const hemi = new THREE.HemisphereLight(0x6666aa, 0x222244, 0.25);
+            scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+            const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.3);
             hemi.position.set(0, 20, 0);
             scene.add(hemi);
-            const directional = new THREE.DirectionalLight(0xffffff, 1.2);
-            directional.position.set(15, 20, 5);
+            const directional = new THREE.DirectionalLight(0xffffff, 0.6);
+            directional.position.set(10, 10, 15);
             scene.add(directional);
-            const fill = new THREE.DirectionalLight(0xffffff, 0.3);
-            fill.position.set(-10, 5, -5);
+            const fill = new THREE.DirectionalLight(0xffffff, 0.25);
+            fill.position.set(-10, -5, -10);
             scene.add(fill);
-            const warmLight1 = new THREE.DirectionalLight(0xffaa66, 0.7);
-            warmLight1.position.set(-30, 10, 30);
-            scene.add(warmLight1);
-            const warmLight2 = new THREE.DirectionalLight(0xffcc88, 0.6);
-            warmLight2.position.set(-30, 10, -30);
-            scene.add(warmLight2);
 
             meshGroup = new THREE.Group();
             scene.add(meshGroup);
@@ -366,7 +360,7 @@ function initEnergySim() {
 
             const heights = computeHeightFunction(dimers);
             const to3D = (n, j, h) => ({ x: h, y: j - h, z: -n - h });
-            const lozengeColors = ['#FFFFFF', '#FFFFFF', '#FFFFFF'];
+            const lozengeColors = colors;
 
             const geometry = new THREE.BufferGeometry();
             const vertices = [];
@@ -420,18 +414,17 @@ function initEnergySim() {
                 vertexColors: true,
                 side: THREE.DoubleSide,
                 flatShading: true,
-                roughness: 0.3,
-                metalness: 0.35,
-                color: 0xddeeff
+                roughness: 0.5,
+                metalness: 0.15
             });
             const mesh = new THREE.Mesh(geometry, material);
             meshGroup.add(mesh);
 
             const edgesGeometry = new THREE.EdgesGeometry(geometry, 10);
             const edgesMaterial = new THREE.LineBasicMaterial({
-                color: 0x444466,
+                color: 0x000000,
                 linewidth: 1,
-                opacity: 0.6,
+                opacity: 0.5,
                 transparent: true
             });
             const edges = new THREE.LineSegments(edgesGeometry, edgesMaterial);
@@ -458,8 +451,24 @@ function initEnergySim() {
 
         let sampling = false;
         let pendingSample = null;
+        // The engine replays the steps of a slide in one task when the talk comes back to it,
+        // while samples and the surface file arrive later: a result is drawn only if it is
+        // still the requested view of the current visit.
+        let visit = 0;
+        let flatWanted = true;
+        let bigRequest = 0;
+        let bigShown = false;
+        let bigZoomedOut = false;
+
+        function setFlatWanted(wanted) {
+            flatWanted = wanted;
+            const sampleBtn = document.getElementById('energy-sample');
+            if (sampleBtn) sampleBtn.disabled = !wanted;
+            if (!wanted) pendingSample = null;
+        }
 
         async function sampleQueued(A, B, resetCamera = true) {
+            if (!flatWanted) return;
             if (sampling) {
                 pendingSample = { A, B, resetCamera };
                 return;
@@ -469,7 +478,7 @@ function initEnergySim() {
                 await sample(A, B, resetCamera);
             } finally {
                 sampling = false;
-                if (pendingSample) {
+                if (pendingSample && flatWanted) {
                     const next = pendingSample;
                     pendingSample = null;
                     sampleQueued(next.A, next.B, next.resetCamera);
@@ -478,6 +487,7 @@ function initEnergySim() {
         }
 
         async function sample(A, B, resetCamera = true) {
+            const sampleVisit = visit;
             const triangles = generateTriangles(A, B);
 
             const dataPtr = wasm._malloc(triangles.length * 4);
@@ -562,6 +572,7 @@ function initEnergySim() {
                 dimers = parsed.dimers || [];
             }
 
+            if (sampleVisit !== visit || !flatWanted || !renderer) return;
             drawFromDimers(dimers, triangles, resetCamera);
         }
 
@@ -571,13 +582,14 @@ function initEnergySim() {
 
         if (btn && inputA && inputB) {
             btn.addEventListener('click', () => {
-                if (!renderer) return;
+                if (!renderer || !flatWanted) return;
                 sampleQueued(parseFloat(inputA.value), parseFloat(inputB.value));
             });
         }
 
         // ===== OBJ LOADING FOR FINAL STEP =====
         let objMeshCached = null;
+        let objGeometriesCached = null;
         let cameraAnimId = null;
 
         function loadOBJLoader() {
@@ -631,6 +643,9 @@ function initEnergySim() {
         async function showBigOBJ() {
             if (!meshGroup || !renderer) return;
             stopAutoRotate();
+            setFlatWanted(false);
+            bigShown = false;
+            const request = ++bigRequest;
 
             // Clear current mesh
             while (meshGroup.children.length > 0) {
@@ -642,29 +657,48 @@ function initEnergySim() {
 
             try {
                 await loadOBJLoader();
-                if (!meshGroup) return;
+                if (!meshGroup || request !== bigRequest) return;
 
                 if (!objMeshCached) {
                     const loader = new THREE.OBJLoader();
                     objMeshCached = await new Promise((resolve, reject) => {
                         loader.load('/talk/visual/images/big_shape.obj', resolve, undefined, reject);
                     });
-                    if (!meshGroup) return;
+                    if (!meshGroup || request !== bigRequest) return;
                 }
 
-                const clone = objMeshCached.clone();
-                const objMaterial = new THREE.MeshStandardMaterial({
-                    side: THREE.DoubleSide,
-                    flatShading: true,
-                    roughness: 0.3,
-                    metalness: 0.35,
-                    color: 0xddeeff
-                });
-                clone.traverse(child => {
-                    if (child.isMesh) {
-                        child.material = objMaterial;
-                    }
-                });
+                // Faces coloured by the direction of their normal, as on the limit shape slide
+                if (!objGeometriesCached) {
+                    const faceColors = colors.map(c => new THREE.Color(c));
+                    objGeometriesCached = [];
+                    objMeshCached.traverse(child => {
+                        if (!child.isMesh) return;
+                        let geo = child.geometry.clone();
+                        geo.computeVertexNormals();
+                        if (geo.index) geo = geo.toNonIndexed();
+                        const normalAttr = geo.getAttribute('normal');
+                        const colorAttr = new Float32Array(normalAttr.count * 3);
+                        for (let i = 0; i < normalAttr.count; i += 3) {
+                            const nx = Math.abs(normalAttr.getX(i));
+                            const ny = Math.abs(normalAttr.getY(i));
+                            const nz = Math.abs(normalAttr.getZ(i));
+                            const color = (nx >= ny && nx >= nz) ? faceColors[0] : (ny >= nx && ny >= nz) ? faceColors[1] : faceColors[2];
+                            for (let j = 0; j < 3; j++) {
+                                colorAttr[(i + j) * 3] = color.r;
+                                colorAttr[(i + j) * 3 + 1] = color.g;
+                                colorAttr[(i + j) * 3 + 2] = color.b;
+                            }
+                        }
+                        geo.setAttribute('color', new THREE.BufferAttribute(colorAttr, 3));
+                        objGeometriesCached.push(geo);
+                    });
+                }
+                const clone = new THREE.Group();
+                for (const geo of objGeometriesCached) {
+                    clone.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+                        vertexColors: true, side: THREE.DoubleSide, flatShading: true, roughness: 0.5, metalness: 0.15
+                    })));
+                }
                 meshGroup.add(clone);
 
                 // Compute bounding box
@@ -681,11 +715,17 @@ function initEnergySim() {
 
                 // Hardcoded camera positions from user testing
                 controls.target.set(-210.1, -592.0, 542.7);
-                camera.position.set(-245.7, -546.0, 599.4);
-                camera.zoom = 0.270;
+                if (bigZoomedOut) {
+                    camera.position.set(-262.2, -629.0, 592.9);
+                    camera.zoom = 0.009;
+                } else {
+                    camera.position.set(-245.7, -546.0, 599.4);
+                    camera.zoom = 0.270;
+                }
                 camera.updateProjectionMatrix();
                 controls.update();
                 renderer.render(scene, camera);
+                bigShown = true;
 
             } catch (e) {
                 console.error('[energy] Failed to load big_shape.obj:', e);
@@ -693,7 +733,8 @@ function initEnergySim() {
         }
 
         function zoomOutOBJ() {
-            if (!camera || !controls) return;
+            bigZoomedOut = true;
+            if (!camera || !controls || !bigShown) return;
             animateCamera(
                 { x: -262.2, y: -629.0, z: 592.9 },
                 { x: -210.1, y: -592.0, z: 542.7 },
@@ -767,6 +808,7 @@ function initEnergySim() {
                     onStep(step) {
                         if (step === objShowStep) {
                             stopAutoRotate();
+                            bigZoomedOut = false;
                             showBigOBJ();
                         } else if (step === objZoomStep) {
                             zoomOutOBJ();
@@ -778,6 +820,8 @@ function initEnergySim() {
                         if (step === objShowStep) {
                             // Coming back from zoom-out: restore zoomed-in view
                             if (cameraAnimId) { cancelAnimationFrame(cameraAnimId); cameraAnimId = null; }
+                            bigZoomedOut = false;
+                            if (!camera || !controls) return;
                             camera.position.set(-245.7, -546.0, 599.4);
                             controls.target.set(-210.1, -592.0, 542.7);
                             camera.zoom = 0.270;
@@ -786,8 +830,15 @@ function initEnergySim() {
                             if (renderer) renderer.render(scene, camera);
                         } else if (step === objShowStep - 1) {
                             // Coming back from OBJ to flat tiling
+                            bigRequest++;
+                            bigShown = false;
+                            setFlatWanted(true);
                             restoreFlatTiling(step);
-                            applyPreset(step, false);
+                            if (camera) {
+                                camera.zoom = 1;
+                                camera.updateProjectionMatrix();
+                            }
+                            applyPreset(step, true);
                             startAutoRotate();
                         } else if (step >= 0 && step < presets.length) {
                             applyPreset(step, false);
@@ -797,6 +848,9 @@ function initEnergySim() {
                         const initWhenReady = () => {
                             if (typeof THREE !== 'undefined' && typeof THREE.OrbitControls !== 'undefined') {
                                 initThreeJS();
+                                setFlatWanted(true);
+                                bigShown = false;
+                                bigZoomedOut = false;
                                 if (!initialSampleDone) {
                                     applyPreset(0);
                                     initialSampleDone = true;
@@ -813,6 +867,10 @@ function initEnergySim() {
                     onSlideLeave() {
                         if (cameraAnimId) { cancelAnimationFrame(cameraAnimId); cameraAnimId = null; }
                         stopAutoRotate();
+                        visit++;
+                        bigRequest++;
+                        bigShown = false;
+                        pendingSample = null;
                         disposeThreeJS();
                         initialSampleDone = false;
                     }

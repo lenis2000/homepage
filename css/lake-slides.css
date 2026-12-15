@@ -408,12 +408,26 @@
   font-size: inherit;
 }
 
+.lk-live .lk-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .lk-px .lk-l {
   text-align: left;
 }
 
 .lk-px .lk-r {
   text-align: right;
+}
+
+.lk-px .lk-j {
+  text-align: justify;
+}
+
+/* a justified column too narrow for even spacing without hyphenation */
+.lk-px .lk-hy {
+  hyphens: auto;
 }
 
 .lk-px .lk-strong,

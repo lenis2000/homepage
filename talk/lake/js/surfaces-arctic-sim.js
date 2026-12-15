@@ -87,6 +87,7 @@ function initArcticCircleSim() {
         let loaded = false;
         let hasSampled = false;
         let cancelled = false;  // cancellation flag for non-blocking nav
+        let visitId = 0;        // increased on leaving the slide
 
         // Geometry helpers
         const slope = 1 / Math.sqrt(3);
@@ -325,10 +326,13 @@ function initArcticCircleSim() {
             ctx.fillText('Sampling...', w / 2, h / 2);
         }
 
+        // The samples are kept for the session: a panel sampled on an earlier visit is drawn at once.
         async function sampleAll() {
             if (!loaded || sampling) return;
             sampling = true;
             cancelled = false;
+            const myVisit = visitId;
+            const stale = () => cancelled || myVisit !== visitId;
 
             const canvasInfo = [
                 ['hex', hexCtx, hexCanvas],
@@ -343,9 +347,13 @@ function initArcticCircleSim() {
 
             // Sample one at a time with UI yields
             for (const [key, ctx, canvas] of canvasInfo) {
-                if (cancelled) break;
+                if (stale()) break;
+                if (dimers[key].length > 0) {
+                    draw(ctx, canvas, dimers[key], colorSchemes[key], key === 'cardio' ? CARDIO_ROTATION : 0);
+                    continue;
+                }
                 await new Promise(r => setTimeout(r, 50));
-                if (cancelled) break;
+                if (stale()) break;
 
                 loadAndInit(engines[key], triangles[key]);
 
@@ -354,30 +362,29 @@ function initArcticCircleSim() {
                     result = await gpuCFTPSample(engines[key], triangles[key]);
                 }
 
-                if (cancelled) break;
-
                 if (result) {
                     dimers[key] = result;
                 } else {
+                    if (stale()) break;
                     // WASM fallback
                     engines[key].runCFTP();
                     dimers[key] = getDimers(engines[key]);
                 }
 
-                if (cancelled) break;
+                if (stale()) break;
                 draw(ctx, canvas, dimers[key], colorSchemes[key], key === 'cardio' ? CARDIO_ROTATION : 0);
             }
 
-            if (!cancelled) hasSampled = true;
+            const wasStale = stale();
+            if (!wasStale) hasSampled = true;
             sampling = false;
+            // The talk came back to the slide while a sample of an earlier visit was running
+            if (wasStale && !cancelled) sampleAll();
         }
 
         function clearAll() {
             cancelled = true;
-            dimers.hex = [];
-            dimers.cardio = [];
-            dimers.general = [];
-            hasSampled = false;
+            visitId++;
             for (const [ctx, canvas] of [[hexCtx, hexCanvas], [cardioCtx, cardioCanvas], [generalCtx, generalCanvas]]) {
                 const w = canvas.clientWidth, h = canvas.clientHeight;
                 ctx.fillStyle = '#ffffff';
@@ -442,7 +449,6 @@ function initArcticCircleSim() {
                 window.slideEngine.registerSimulation('surfaces-arctic', {
                     steps: 1,
                     onSlideEnter() {
-                        hasSampled = false;
                         cancelled = false;
                         resizeAll();
                         setVisualState(0);
@@ -452,7 +458,6 @@ function initArcticCircleSim() {
                         clearAll();
                     },
                     reset() {
-                        hasSampled = false;
                         cancelled = false;
                         setVisualState(0);
                     },

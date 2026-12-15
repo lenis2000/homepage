@@ -10,16 +10,16 @@
             </div>
             <div id="macmahon-text" class="lk-card lk-fade">
                 <span class="lk-h">Theorem</span> <span class="cite">[MacMahon, c. 1900]</span><br>
-                The number of surfaces in an \(a \times b \times c\) box is \(\displaystyle\prod_{i=1}^{a}\prod_{j=1}^{b}\prod_{k=1}^{c}\frac{i+j+k-1}{i+j+k-2}=s_{(c^a)}(1^{a+b})\)
+                The number of surfaces in an \(a \times b \times c\) box is \(\displaystyle\prod_{i=1}^{a}\prod_{j=1}^{b}\prod_{k=1}^{c}\frac{i+j+k-1}{i+j+k-2}\)
             </div>
             <div id="macmahon-example" class="lk-fade">
-                <div>For 9 × 12 × 9: <span class="lk-h" style="font-size: calc(1.75 * var(--u));">1,340,992,301,315,806,672,824,460,528,012,500</span></div>
-                <div>... and we <strong>pick one at random from this collection</strong></div>
+                <div>For <span id="macmahon-box">4 × 12 × 9</span>: <span id="macmahon-number" class="lk-h" style="font-size: calc(1.75 * var(--u));">1,291,064,254,877,933,536</span></div>
+                <div id="macmahon-z" class="lk-fade">Every tiling has weight 1: this count is \(Z\), and each pile has probability \(1/Z\).</div>
             </div>
         </div>
         <div id="bridge-right-pane" class="lk-col" style="gap: calc(0.6 * var(--u));">
             <div id="snowflake-title" class="lk-fade" style="text-align: center;">
-                What does a typical random surface look like, depending on the boundary?
+                What can the boundary predict?
             </div>
             <div class="lk-stage" style="flex: 1;">
                 <canvas id="bridge-snowflake-canvas"></canvas>
@@ -30,8 +30,11 @@
     </div>
     <aside class="notes">
         <p>Leonid Petrov, 04:30&ndash;06:00 (01:30)</p>
-        <p>A stepped surface in a box: here the box is 4 by 12 by 9. Click: 9 by 12 by 9. Click: one surface chosen uniformly at random.</p>
-        <p>Click. MacMahon counted them, around 1900: a triple product over the cells of the box. It is also a Schur function with all variables equal to one, and Schur functions come back later in the talk. For 9 by 12 by 9 the number has 34 digits. We pick one of these surfaces at random, all with the same probability.</p>
-        <p>Click, click. The box can be replaced by another boundary. What does a typical surface look like, and how does it depend on the boundary?</p>
+        <p>Let&rsquo;s narrow that box to four cubes across. How many piles fit now? A billion? (Pause for guesses.)</p>
+        <p>Click. MacMahon found this product. There&rsquo;s one factor for every possible cube position in the box. Even this narrow box gives a nineteen-digit answer.</p>
+        <p>Click. Widen just that side from four to nine. We&rsquo;re back to the dimensions of our hexagon. Now the answer has thirty-four digits.</p>
+        <p>Click. Give every complete tiling weight one. Then this count is our partition function Z, and every pile has the same chance. Here&rsquo;s another draw. Which steps moved?</p>
+        <p>Click. MacMahon&rsquo;s product counts the box. We can still give all tilings equal weight on this snowflake. Here&rsquo;s one possible tiling.</p>
+        <p>Click. I chose those six arms. I didn&rsquo;t choose how far that patch of blue reaches in from the edge. Could we predict where it ends?</p>
     </aside>
 </section>

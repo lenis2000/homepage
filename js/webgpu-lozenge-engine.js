@@ -497,6 +497,7 @@ class WebGPULozengeEngine {
 
         this.cftpNumCells = numCells;
         this.cftpInitialized = true;
+        this.cftpSeedBlocks = [];
         console.log(`WebGPU CFTP initialized: ${numCells} cells`);
         return true;
     }
@@ -546,12 +547,54 @@ class WebGPULozengeEngine {
     }
 
     /**
-     * Run CFTP coupled steps on GPU with early stopping
+     * Seeds of one CFTP run of numSteps coupled steps, as a function giving the next seed.
+     * A run covers the times -numSteps, ..., -1. Coupling from the past is exact only if a
+     * longer run repeats, on its last steps, the seeds of the shorter runs before it: so the
+     * seeds are kept for the life of one sample (from initCFTP to destroyCFTP), and a longer
+     * run gets new seeds only for its earlier steps. A block is one master seed and a length;
+     * its step seeds are regenerated from the master (mulberry32), so a long run stores a few
+     * numbers. A run shorter than the one before starts a new sample.
+     * @param {number} numSteps - Length of the run
+     * @returns {function(): number} Next step seed (uint32), in the order of the steps
+     */
+    _cftpRunSeeds(numSteps) {
+        if (!this.cftpSeedBlocks) this.cftpSeedBlocks = [];
+        let have = 0;
+        for (const block of this.cftpSeedBlocks) have += block.length;
+        if (numSteps < have) {
+            this.cftpSeedBlocks = [];
+            have = 0;
+        }
+        if (numSteps > have) {
+            this.cftpSeedBlocks.unshift({ seed: Math.floor(Math.random() * 4294967296) >>> 0, length: numSteps - have });
+        }
+
+        const blocks = this.cftpSeedBlocks;
+        let blockIndex = -1;
+        let left = 0;
+        let state = 0;
+        return () => {
+            while (left === 0) {
+                blockIndex++;
+                state = blocks[blockIndex].seed;
+                left = blocks[blockIndex].length;
+            }
+            left--;
+            state = (state + 0x6D2B79F5) | 0;
+            let t = Math.imul(state ^ (state >>> 15), 1 | state);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return (t ^ (t >>> 14)) >>> 0;
+        };
+    }
+
+    /**
+     * Run one CFTP run of coupled steps on GPU: the times -numSteps, ..., -1, with no early stop.
+     * Call it once per run, after resetCFTPChains; the seeds come from _cftpRunSeeds.
      * Batches multiple steps: builds per-step command buffers, submits all at once.
      * writeBuffer + submit per step ensures correct seed ordering; batching
      * avoids per-step await and reduces JS-to-GPU round trips.
      * @param {number} numSteps - Number of coupled steps to run
-     * @param {number} checkInterval - Check coalescence every N steps (0 = no early check)
+     * @param {number} checkInterval - Batch size of the submissions (0 = one batch)
      * @returns {Promise<{coalesced: boolean, stepsRun: number}>}
      */
     async stepCFTP(numSteps, checkInterval = 0) {
@@ -582,6 +625,7 @@ class WebGPULozengeEngine {
         uintView[9] = 0;  // padding
 
         let stepsRun = 0;
+        const nextSeed = this._cftpRunSeeds(numSteps);
 
         // Determine batch boundaries: split at checkInterval points
         const batchSize = (checkInterval > 0) ? checkInterval : numSteps;
@@ -594,7 +638,7 @@ class WebGPULozengeEngine {
                 // Each step: writeBuffer (queue op) then submit (queue op) are ordered by the queue.
                 // No await between steps means the GPU driver pipelines them efficiently.
                 for (let s = 0; s < stepsThisBatch; s++) {
-                    const seed = Math.floor(Math.random() * 4294967295);
+                    const seed = nextSeed();
 
                     for (let color = 0; color < 4; color++) {
                         intView[5] = color;
@@ -754,6 +798,7 @@ class WebGPULozengeEngine {
         // stateless, reusable across CFTP/fluctuations sessions, and re-creating them
         // requires shader recompilation. They are cleaned up in destroy() instead.
         this.cftpInitialized = false;
+        this.cftpSeedBlocks = [];
     }
 
     /**

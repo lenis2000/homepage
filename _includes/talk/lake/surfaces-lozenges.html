@@ -1,15 +1,21 @@
 <section class="slide lk lk-px" id="surfaces-lozenges" data-title="A tiled hexagon is a stack of cubes" data-time="3">
     <h2 class="slide-title">A tiled hexagon is a stack of cubes</h2>
     <div class="lk-live" style="--x:4.69;--y:9.6;--w:90.62;--h:43.6;--fs:1.9; display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 48fr); gap: calc(2.5 * var(--u));">
-        <div class="lk-col" style="gap: calc(1 * var(--u));">
-            <div class="lk-card">
-                <span class="lk-h">Three lozenges.</span>
-                Rhombi of three orientations: the faces of a cube, projected onto the plane \(x+y+z=0\).
+        <div class="lk-col" style="gap: calc(1.4 * var(--u));">
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) calc(16 * var(--u)); gap: calc(1 * var(--u)); align-items: center;">
+                <div class="lk-card" style="align-content: center;">
+                    <span class="lk-h">Three lozenges.</span>
+                    Rhombi of three orientations: the faces of a cube, projected onto the plane \(x+y+z=0\).
+                </div>
+                <div class="lk-stage" style="height: calc(16 * var(--u));">
+                    <canvas id="li-cube-canvas"></canvas>
+                </div>
             </div>
-            <div class="lk-stage" style="flex: 1;">
-                <canvas id="li-cube-canvas"></canvas>
+            <div id="li-height-card" class="lk-card lk-fade">
+                <span class="lk-h">Height function.</span>
+                The numbers are the heights of the stacks. They decrease weakly along rows and columns: a <strong>plane partition</strong>. On the tiling, the tile edges determine the height once it is fixed at one boundary point.
             </div>
-            <div class="lk-card">
+            <div id="li-dimer-card" class="lk-card lk-fade">
                 <span class="lk-h">A dimer model.</span>
                 Each lozenge joins two triangles, so a tiling is a perfect matching of the honeycomb graph.
             </div>
@@ -21,6 +27,8 @@
     <aside class="notes">
         <p>Leonid Petrov, 03:00&ndash;04:30 (01:30)</p>
         <p>These are the rhombi from the experiment. Each one is a face of a cube, seen along the main diagonal. On the right is a tiling of a hexagon. Let your eyes see the black lines as edges of cubes: the tiling becomes a pile of cubes in the corner of a room. A tiling and a stepped surface carry exactly the same information. Adding a single cube is the elementary flip of three lozenges.</p>
-        <p>Cut each lozenge along its short diagonal into two triangles. A tiling pairs up all the triangles, so it is a perfect matching of the honeycomb graph. This is a dimer model.</p>
+        <p>Click. On each horizontal face, the number of cubes under it. The heights weakly decrease along each row and column: a plane partition. On the tiling itself, choose the height at one boundary vertex. The orientations tell you which step to take as you walk along tile edges, and going around a tile returns to the same height. This is the height function.</p>
+        <p>Click. Cut each lozenge along its short diagonal into two triangles, put a dot at the centre of each triangle and join the two dots. A tiling pairs up all the triangles, so it is a perfect matching of the honeycomb graph. This is a dimer model.</p>
+        <p>Click. The hexagon swings once: the dimers sit on the faces of the stepped surface. Each tiling gives one pile, and each pile one tiling.</p>
     </aside>
 </section>
