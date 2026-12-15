@@ -1,35 +1,11 @@
-<section class="slide lk lk-px" id="schubert-weights" data-title="Five reduced bumpless pipe dreams for 1432" data-time="22.25">
-    <h2 class="slide-title">Five reduced bumpless pipe dreams for \(1432\)</h2>
-    <div class="lk-box lk-math" style="--x:4.7;--y:8.15;--w:90.6;--h:9;--fs:2.22">
-        \[\mathfrak S_w(x_1,\ldots,x_n)=\sum_{D\in\mathrm{RBPD}(w)}\ \prod_{(i,j)\text{ blank in }D} x_i\]
+<section class="slide lk lk-px" id="schubert-weights" data-title="How large can Schubert polynomials get?" data-time="22.25">
+    <h2 class="slide-title">How large can Schubert polynomials get?</h2>
+    <div class="lk-box" style="--x:4.7;--y:18;--w:90.6;--h:5;--fs:2.6">Let&rsquo;s set all the variables to \(1\) to figure this out.</div>
+    <div class="lk-box lk-math" style="--x:4.7;--y:26;--w:90.6;--h:9;--fs:2.4">
+        \[\Upsilon_w=\mathfrak S_w(1,\ldots,1)\]
     </div>
-    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="All five square diagrams with exit word 1432. Their blank rows are 223, 123, 122, 113 and 112 respectively.">
-        <g transform="translate(4.9 18.6)" data-square="r---/|..r/|.r+/|r++" data-cell="3.55" data-labels="1.55" data-weight></g>
-        <g transform="translate(23.45 18.6)" data-square=".r--/rj.r/|.r+/|r++" data-cell="3.55" data-labels="1.55" data-weight></g>
-        <g transform="translate(42 18.6)" data-square=".r--/.|.r/rjr+/|r++" data-cell="3.55" data-labels="1.55" data-weight></g>
-        <g transform="translate(60.55 18.6)" data-square="..r-/r-jr/|.r+/|r++" data-cell="3.55" data-labels="1.55" data-weight></g>
-        <g transform="translate(79.1 18.6)" data-square="..r-/.rjr/rjr+/|r++" data-cell="3.55" data-labels="1.55" data-weight></g>
-    </svg>
-    <div class="lk-box lk-math" style="--x:4;--y:35.2;--w:16;--h:4.6;--fs:2.25">\(x_2^2x_3\)</div>
-    <div class="lk-box lk-math" style="--x:22.55;--y:35.2;--w:16;--h:4.6;--fs:2.25">\(x_1x_2x_3\)</div>
-    <div class="lk-box lk-math" style="--x:41.1;--y:35.2;--w:16;--h:4.6;--fs:2.25">\(x_1x_2^2\)</div>
-    <div class="lk-box lk-math" style="--x:59.65;--y:35.2;--w:16;--h:4.6;--fs:2.25">\(x_1^2x_3\)</div>
-    <div class="lk-box lk-math" style="--x:78.2;--y:35.2;--w:16;--h:4.6;--fs:2.25">\(x_1^2x_2\)</div>
-    <div class="fragment lk-layer">
-        <div class="lk-box lk-pane" style="--x:4.7;--y:41;--w:90.6;--h:10.5"></div>
-        <div class="lk-box lk-math" style="--x:5.2;--y:41.1;--w:89.6;--h:5.3;--fs:2.2">
-            \(\mathfrak S_{1432}=x_2^2x_3+x_1x_2x_3+x_1x_2^2+x_1^2x_3+x_1^2x_2\)
-        </div>
-        <div class="lk-box" style="--x:5.2;--y:46.45;--w:89.6;--h:4.6;--fs:2.07">
-            <span class="lk-h">Principal specialization</span> &ensp; \(\Upsilon_{1432}=\mathfrak S_{1432}(1,1,1,1)=5\)
-        </div>
-    </div>
-    <div class="lk-src">Lam, Lee and Shimozono, Back stable Schubert calculus. Weigandt, Bumpless pipe dreams and alternating sign matrices.</div>
     <aside class="notes">
         <p>Leonid Petrov, 22:15&ndash;23:45 (01:30)</p>
-        <p>Now the right edge reads one, four, three, two. The last three pipes have reversed their order. The general formula says to fix the permutation and add the weights of all the reduced diagrams with those exits.</p>
-        <p>Look at the blanks in the first picture. Two in row two, one in row three. What changes in the second picture? One blank has moved up. Now we get a factor from each of the first three rows.</p>
-        <p>Click. Add the five terms. Try interchanging the second and third variables. The first term would become \(x_2x_3^2\), which never occurs. We have left the symmetric world.</p>
-        <p>At all ones each diagram contributes one. We call this integer upsilon. For larger permutations different diagrams can contribute the same monomial, and we count each diagram separately.</p>
+        <p>How large can a Schubert polynomial get? Set all the variables to one. Each reduced diagram then contributes one, so we count diagrams. We call this integer upsilon.</p>
     </aside>
 </section>

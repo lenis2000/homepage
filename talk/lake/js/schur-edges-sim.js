@@ -14,26 +14,29 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     const airy = slide.querySelector('#schur-airy');
     const field = slide.querySelector('#schur-gff');
     const status = slide.querySelector('#schur-gff-status');
-    if (engine.mode !== 'mirror') status.classList.add('sr-only');
     const ctx = airy.getContext('2d');
     const [green, blue, black, gray] = ColorSchemes.find(s => s.name === 'IPAM').colors;
     const dx = Math.sqrt(3) / 2;
     const notched = await sampler.load('cardio');
     const noMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    let overview, detail, crop, frame, step, view;
+    let overview, detail, crop, frame, step, entering, view;
 
     function preparePaths(grid) {
         // In cardio.json the vertical sides are at n = -80, -16 and 64.
         // Each non-horizontal tile joins (n,j) to (n+1,j-t) at its edge midpoints.
-        const tiles = [new Path2D(), new Path2D(), new Path2D()];
-        const paths = new Path2D(), outer = new Path2D();
+        const batches = [], outer = new Path2D();
         const xAt = n => (n + 8) * dx;
         const yAt = (n, j) => 3 - j - n / 2;
         let outerJ = 47, top = Infinity;
         outer.moveTo(xAt(-16), yAt(-16, outerJ) + 0.5);
         // dimers() scans in increasing n. The highest path entering at the
         // notch starts at (-16,47), above the paths from the far left.
-        for (const { bn: n, bj: j, t } of notched.dimers(grid)) {
+        for (const [i, { bn: n, bj: j, t }] of notched.dimers(grid).entries()) {
+            // Growing one Path2D across thousands of tiles is slow in Chrome.
+            if (i % 256 === 0) batches.push({
+                tiles: [new Path2D(), new Path2D(), new Path2D()], paths: new Path2D()
+            });
+            const { tiles, paths } = batches[batches.length - 1];
             const x = xAt(n), y = yAt(n, j);
             const tile = tiles[t];
             tile.moveTo(x, y);
@@ -69,24 +72,28 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
             c.scale(resolution, resolution);
             c.translate(-bounds.x, -bounds.y);
             c.lineJoin = 'round';
-            tiles.forEach((tile, t) => {
-                c.fillStyle = [blue, black, green][t];
-                c.fill(tile);
+            [blue, black, green].forEach((color, t) => {
+                // Lighten the carriers in the zoom so the eye follows each path
+                // across both orientations of lozenge.
+                if (close) c.globalAlpha = t === 2 ? 0.62 : 0.3;
+                c.fillStyle = color;
                 c.lineWidth = close ? 0.035 : 0.045;
-                c.strokeStyle = t === 1 ? gray : black;
-                c.stroke(tile);
+                c.strokeStyle = !close && t === 1 ? gray : black;
+                for (const { tiles } of batches) {
+                    c.fill(tiles[t]);
+                    c.stroke(tiles[t]);
+                }
             });
+            c.globalAlpha = 1;
             c.lineCap = 'round';
             c.lineWidth = close ? 0.28 : 0.26;
-            c.strokeStyle = gray;
-            if (close) c.globalAlpha = 0.75;
-            c.stroke(paths);
-            c.globalAlpha = 1;
-            c.lineWidth = close ? 0.62 : 1.26;
+            c.strokeStyle = close ? black : gray;
+            for (const { paths } of batches) c.stroke(paths);
+            c.lineWidth = close ? 0.54 : 1.26;
             c.strokeStyle = black;
             c.stroke(outer);
-            c.lineWidth = close ? 0.39 : 0.74;
-            c.strokeStyle = 'white';
+            c.lineWidth = close ? 0.35 : 0.74;
+            c.strokeStyle = '#ff1010';
             c.stroke(outer);
             return canvas;
         }
@@ -126,7 +133,7 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
 
     function build(next) {
         cancelAnimationFrame(frame);
-        const zoom = next === 1 && step === 0 && engine.mode === 'main' && !noMotion.matches;
+        const zoom = !entering && next === 1 && step === 0 && engine.mode === 'main' && !noMotion.matches;
         step = next;
         if (!overview) return;
         if (!zoom) return paint(step);
@@ -230,7 +237,6 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
         const fine = surfaces.small.refine(factor);
         let pair;
         if (sampler.canRunWorker) {
-            status.textContent = 'Sampling…';
             // Even the small draws can stall a slide change on the main thread.
             const small = surfaces.small;
             const draw = shape => shape.drawInWorker().catch(() => shape.draw());
@@ -271,6 +277,9 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     engine.registerSimulation(slide.id, {
         steps: 1,
         onSlideEnter() {
+            // A backward jump restores step 1 synchronously, before the next keypress.
+            entering = true;
+            queueMicrotask(() => { entering = false; });
             step = 0;
             if (engine.mode === 'mirror' && engine.channel) {
                 engine.channel.postMessage({ type: 'lake-edge-request' });

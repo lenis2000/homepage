@@ -42,8 +42,6 @@
         const outline = { rx: 1, ry: 1, transform, fill: 'none' };
         add(overlay, 'ellipse', { ...outline, stroke: 'white', 'stroke-width': 0.038 });
         add(overlay, 'ellipse', { ...outline, stroke: '#3777bb', 'stroke-width': 0.021 });
-        add(overlay, 'circle', { cx: x(0), cy: y(0, contact), r: 0.63,
-            style: 'fill:#bf2634;stroke:white;stroke-width:0.15' });
     }
 
     function drawPattern(dimers) {
@@ -76,6 +74,8 @@
     }
 
     lakeLozenges.then(sampler => {
+        const engine = window.slideEngine;
+        const { mode, channel } = engine;
         // Retain the numbered example for reloads and print views opened
         // from this tab. “Sample again” replaces the matching and its rows.
         const key = 'lake-schur-turning-' + [a, b, c].join('x');
@@ -92,12 +92,12 @@
             } catch { /* Draw afresh if the example is unavailable. */ }
             return sample();
         }
-        let dimers = openingSample();
+
         function showStep(step) {
             layers.forEach(layer => { layer.hidden = Number(layer.dataset.schurStep) !== step; });
         }
 
-        function paint() {
+        function paint(dimers) {
             tiles.replaceChildren();
             fills.forEach((fill, t) => {
                 const d = dimers.filter(tile => tile.t === t).map(tilePath).join('');
@@ -109,21 +109,39 @@
             drawPattern(dimers);
         }
 
-        paint();
-        window.slideEngine.registerSimulation(slide.id, {
+        // The audience window owns the draw. A mirror can finish loading
+        // before or after it, so publish on startup and on request.
+        if (mode === 'main') {
+            let dimers = openingSample();
+            function sendSample() {
+                channel?.postMessage({ type: 'lake-turning-sample', dimers });
+            }
+            channel?.addEventListener('message', ({ data }) => {
+                if (data.type === 'lake-turning-request') sendSample();
+            });
+            paint(dimers);
+            sendSample();
+            button.addEventListener('click', event => {
+                event.stopPropagation();
+                dimers = sample();
+                paint(dimers);
+                sendSample();
+            });
+        } else if (mode === 'mirror' && channel) {
+            channel.addEventListener('message', ({ data }) => {
+                if (data.type === 'lake-turning-sample') paint(data.dimers);
+            });
+            channel.postMessage({ type: 'lake-turning-request' });
+        } else if (mode !== 'presenter') {
+            paint(openingSample());
+        }
+
+        engine.registerSimulation(slide.id, {
             steps: 1,
             onSlideEnter() { showStep(0); },
             reset() { showStep(0); },
             onStep: showStep,
             onStepBack: showStep
         });
-
-        if (window.slideEngine.mode === 'main') {
-            button.addEventListener('click', event => {
-                event.stopPropagation();
-                dimers = sample();
-                paint();
-            });
-        }
     });
 })();
