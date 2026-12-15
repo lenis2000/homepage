@@ -1,0 +1,75 @@
+<section class="slide lk lk-px" id="surfaces-arctic" data-title="The frozen boundary is an algebraic curve" data-time="9.5">
+    <h2 class="slide-title">The frozen boundary is an algebraic curve</h2>
+    <div class="lk-live lk-col" style="--x:4.69;--y:9.4;--w:90.62;--h:44.8;--fs:1.55;">
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(1.5 * var(--u));">
+            <div id="ac-frozen-pane" class="lk-card" style="display: none;">
+                <span class="lk-h">Frozen regions</span><br>
+                Near the edges, the tiling is <strong>forced</strong>: no randomness.
+            </div>
+            <div id="ac-liquid-pane" class="lk-card" style="display: none;">
+                <span class="lk-h">Liquid region</span><br>
+                In the middle, the tiling is <strong>random</strong>: all lozenge types appear.
+            </div>
+            <div id="ac-boundary-pane" class="lk-card" style="display: none;">
+                <span class="lk-h">Arctic boundary</span><br>
+                A sharp <strong>algebraic curve</strong> separates frozen from liquid (simply connected case).
+                <span class="cite">[Kenyon–Okounkov 2007]</span>
+            </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(1.5 * var(--u)); margin-top: calc(0.8 * var(--u));">
+            <div class="lk-col" style="align-items: center;">
+                <div class="lk-stage" style="width: 100%; height: calc(19.5 * var(--u));">
+                    <canvas id="ac-hex-canvas" width="800" height="700" style="background: #fff;"></canvas>
+                </div>
+                <div id="ac-hex-label" class="lk-strong" style="margin-top: calc(0.3 * var(--u)); color: var(--slide-accent);">Hexagon</div>
+            </div>
+            <div class="lk-col" style="align-items: center;">
+                <div class="lk-stage" style="width: 100%; height: calc(19.5 * var(--u));">
+                    <canvas id="ac-cardio-canvas" width="800" height="700" style="background: #fff;"></canvas>
+                </div>
+                <div id="ac-cardio-label" class="lk-strong" style="margin-top: calc(0.3 * var(--u)); color: var(--slide-green);">Sawtooth</div>
+            </div>
+            <div class="lk-col" style="align-items: center;">
+                <div class="lk-stage" style="width: 100%; height: calc(19.5 * var(--u));">
+                    <canvas id="ac-general-canvas" width="800" height="700" style="background: #fff;"></canvas>
+                </div>
+                <div id="ac-general-label" class="lk-strong" style="margin-top: calc(0.3 * var(--u)); color: var(--slide-accent);">General polygon</div>
+            </div>
+        </div>
+        <div id="ac-equations-row" style="display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(1.5 * var(--u)); margin-top: calc(0.8 * var(--u)); font-size: calc(1.67 * var(--u));">
+            <div id="ac-hex-eq" class="lk-card">
+                <div style="display: flex; align-items: center; gap: calc(1.5 * var(--u));">
+                    <div>
+                        <span class="lk-strong">Ellipse example</span><br>
+                        <div style="height: 0.5em;"></div>
+                        \(\displaystyle \frac{x^2}{a^2} + \frac{y^2}{b^2} = 1\)
+                    </div>
+                    <svg viewBox="-2.2 -1.6 4.4 3.2" style="height: calc(7.2 * var(--u)); flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
+                        <line x1="-2" y1="0" x2="2" y2="0" stroke="#ccc" stroke-width="0.04"/>
+                        <line x1="0" y1="-1.4" x2="0" y2="1.4" stroke="#ccc" stroke-width="0.04"/>
+                        <ellipse cx="0" cy="0" rx="1.7" ry="1.1" fill="none" stroke="#282d33" stroke-width="0.16"/>
+                    </svg>
+                </div>
+            </div>
+            <div id="ac-cardio-eq" class="lk-card" style="background: #edf5ea; border-left-color: var(--slide-green);">
+                <div style="display: flex; align-items: center; gap: calc(1.5 * var(--u));">
+                    <div>
+                        <span class="lk-h">Cardioid example</span><br>
+                        \((x^2\!+\!y^2)^2\!+\!4x(x^2\!+\!y^2)\!-\!4 y^2\!=\!0\)
+                    </div>
+                    <svg viewBox="-4.3 -2.9 5.1 5.8" style="height: calc(7.2 * var(--u)); flex-shrink: 0;" xmlns="http://www.w3.org/2000/svg">
+                        <line x1="-4.2" y1="0" x2="0.7" y2="0" stroke="#ccc" stroke-width="0.08"/>
+                        <line x1="0" y1="-2.8" x2="0" y2="2.8" stroke="#ccc" stroke-width="0.08"/>
+                        <path d="M 0.00 0.00 L 0.01 0.00 L 0.04 0.01 L 0.09 0.03 L 0.16 0.07 L 0.23 0.13 L 0.31 0.22 L 0.38 0.34 L 0.44 0.49 L 0.48 0.67 L 0.50 0.87 L 0.48 1.08 L 0.43 1.31 L 0.33 1.55 L 0.19 1.78 L 0.00 2.00 L -0.23 2.20 L -0.50 2.36 L -0.81 2.49 L -1.14 2.57 L -1.50 2.60 L -1.87 2.57 L -2.23 2.48 L -2.59 2.33 L -2.93 2.13 L -3.23 1.87 L -3.50 1.56 L -3.71 1.21 L -3.87 0.82 L -3.97 0.42 L -4.00 0.00 L -3.97 -0.42 L -3.87 -0.82 L -3.71 -1.21 L -3.50 -1.56 L -3.23 -1.87 L -2.93 -2.13 L -2.59 -2.33 L -2.23 -2.48 L -1.87 -2.57 L -1.50 -2.60 L -1.14 -2.57 L -0.81 -2.49 L -0.50 -2.36 L -0.23 -2.20 L -0.00 -2.00 L 0.19 -1.78 L 0.33 -1.55 L 0.43 -1.31 L 0.48 -1.08 L 0.50 -0.87 L 0.48 -0.67 L 0.44 -0.49 L 0.38 -0.34 L 0.31 -0.22 L 0.23 -0.13 L 0.16 -0.07 L 0.09 -0.03 L 0.04 -0.01 L 0.01 -0.00 L 0.00 -0.00 Z" fill="none" stroke="#3f7f2b" stroke-width="0.16"/>
+                    </svg>
+                </div>
+            </div>
+        </div>
+    </div>
+    <aside class="notes">
+        <p>Leonid Petrov, 09:30&ndash;11:00 (01:30)</p>
+        <p>Three boundaries, three uniform samples. Near the edges the tiling is forced. In the middle all three lozenges appear. The curve between them is sharp.</p>
+        <p>Click. For the hexagon the curve is the inscribed ellipse. The sawtooth shape has an inward corner and produces a cardioid with a cusp. Kenyon and Okounkov encode the liquid slope by a complex number. For uniform lozenges in the polygonal domains of their theorem, the complex Burgers equation gives an algebraic relation for that number. Inside the liquid two roots are complex conjugates. At the frozen boundary they collide, and eliminating the root gives a polynomial in the coordinates.</p>
+        <p>Greta, what would we see if we magnified the point where that boundary touches a side?</p>
+    </aside>
+</section>

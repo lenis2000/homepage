@@ -7,6 +7,33 @@ title: "Algebraic structures in large random systems"
 description: "Joint talk by Greta Panova and Leonid Petrov (IPAM reunion conferences, joint evening session, Lake Arrowhead, December 2026)"
 ---
 
+<!-- Simulation dependencies (colorschemes.js is loaded by the slides layout) -->
+<script src="/js/three.min.js"></script>
+<script src="/js/OrbitControls.js"></script>
+<script src="js/OBJLoader.js"></script>
+
+<!-- The lozenge sampler: the threaded build if SharedArrayBuffer is available -->
+<script>
+window.VISUAL_THREADED = typeof SharedArrayBuffer !== 'undefined';
+window.VISUAL_WEBGPU = !!navigator.gpu;
+
+function loadScript(src) {
+    return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.appendChild(script);
+    });
+}
+
+loadScript('/talk/visual/sim/visual-lozenge' + (window.VISUAL_THREADED ? '-threaded' : '') + '.js').then(() => {
+    loadScript('/js/webgpu-lozenge-engine.js')
+        .catch(e => console.log('WebGPU lozenge engine not available'))
+        .finally(() => window.dispatchEvent(new Event('wasm-loaded')));
+});
+</script>
+
 <!-- ==================== SLIDES ==================== -->
 <link rel="stylesheet" href="{{ site.url }}/css/lake-slides.css?v={{ site.time | date: '%s' }}">
 
@@ -19,19 +46,21 @@ description: "Joint talk by Greta Panova and Leonid Petrov (IPAM reunion confere
 {% include talk/lake/atoms-arrangements.html %}
 {% include talk/lake/atoms-molecules.html %}
 
-<!-- II. Dimers -->
-{% include talk/lake/part-dimers.html %}
-
-<!-- III. Hexagons and 3D, height function -->
+<!-- II. Tilings and random surfaces: hexagons as stepped surfaces, limit shapes -->
 {% include talk/lake/part-hexagons.html %}
+{% include talk/lake/surfaces-lozenges.html %}
+{% include talk/lake/surfaces-count.html %}
+{% include talk/lake/surfaces-limit-shape.html %}
+{% include talk/lake/surfaces-patches.html %}
+{% include talk/lake/surfaces-arctic.html %}
 
-<!-- IV. Hexagons via Schur functions, some asymptotics -->
+<!-- III. Hexagons via Schur functions, some asymptotics -->
 {% include talk/lake/part-schur.html %}
 
-<!-- V (?). Schubert polynomials and random permutations: transcends the algebraic structures -->
+<!-- IV (?). Schubert polynomials and random permutations: transcends the algebraic structures -->
 {% include talk/lake/part-schubert.html %}
 
-<!-- VI. Posets: 1/3-2/3 and the Fibonacci example -->
+<!-- V. Posets: 1/3-2/3 and the Fibonacci example -->
 {% include talk/lake/part-posets.html %}
 {% include talk/lake/posets-conjecture.html %}
 {% include talk/lake/posets-fibonacci.html %}
@@ -40,3 +69,10 @@ description: "Joint talk by Greta Panova and Leonid Petrov (IPAM reunion confere
 {% include talk/lake/posets-poster.html %}
 
 {% include talk/lake/closing.html %}
+
+<!-- ==================== SIMULATION SCRIPTS ==================== -->
+<script src="js/surfaces-lozenges-sim.js" defer></script>
+<script src="js/surfaces-count-sim.js" defer></script>
+<script src="js/surfaces-limit-shape-sim.js" defer></script>
+<script src="js/surfaces-patches-sim.js" defer></script>
+<script src="js/surfaces-arctic-sim.js" defer></script>

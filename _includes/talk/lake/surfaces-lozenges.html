@@ -1,0 +1,26 @@
+<section class="slide lk lk-px" id="surfaces-lozenges" data-title="A tiled hexagon is a stack of cubes" data-time="3">
+    <h2 class="slide-title">A tiled hexagon is a stack of cubes</h2>
+    <div class="lk-live" style="--x:4.69;--y:9.6;--w:90.62;--h:43.6;--fs:1.9; display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 48fr); gap: calc(2.5 * var(--u));">
+        <div class="lk-col" style="gap: calc(1 * var(--u));">
+            <div class="lk-card">
+                <span class="lk-h">Three lozenges.</span>
+                Rhombi of three orientations: the faces of a cube, projected onto the plane \(x+y+z=0\).
+            </div>
+            <div class="lk-stage" style="flex: 1;">
+                <canvas id="li-cube-canvas"></canvas>
+            </div>
+            <div class="lk-card">
+                <span class="lk-h">A dimer model.</span>
+                Each lozenge joins two triangles, so a tiling is a perfect matching of the honeycomb graph.
+            </div>
+        </div>
+        <div class="lk-stage">
+            <canvas id="li-hex-canvas"></canvas>
+        </div>
+    </div>
+    <aside class="notes">
+        <p>Leonid Petrov, 03:00&ndash;04:30 (01:30)</p>
+        <p>These are the rhombi from the experiment. Each one is a face of a cube, seen along the main diagonal. On the right is a tiling of a hexagon. Let your eyes see the black lines as edges of cubes: the tiling becomes a pile of cubes in the corner of a room. A tiling and a stepped surface carry exactly the same information. Adding a single cube is the elementary flip of three lozenges.</p>
+        <p>Cut each lozenge along its short diagonal into two triangles. A tiling pairs up all the triangles, so it is a perfect matching of the honeycomb graph. This is a dimer model.</p>
+    </aside>
+</section>

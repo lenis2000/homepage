@@ -1,0 +1,37 @@
+<section class="slide lk lk-px" id="surfaces-count" data-title="How many surfaces fit in a box?" data-time="4.5">
+    <h2 class="slide-title">How many surfaces fit in a box?</h2>
+    <div class="lk-live" style="--x:4.69;--y:9.6;--w:90.62;--h:44.4;--fs:1.7; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(2 * var(--u));">
+        <div class="lk-col" style="gap: calc(0.6 * var(--u));">
+            <div class="lk-stage" style="flex: 1;">
+                <canvas id="bridge-3d-canvas"></canvas>
+            </div>
+            <div id="bridge-description" style="text-align: center;">
+                surface in <span id="bridge-box-size">4 × 12 × 9</span> box
+            </div>
+            <div id="macmahon-text" class="lk-card lk-fade">
+                <span class="lk-h">Theorem</span> <span class="cite">[MacMahon, c. 1900]</span><br>
+                The number of surfaces in an \(a \times b \times c\) box is \(\displaystyle\prod_{i=1}^{a}\prod_{j=1}^{b}\prod_{k=1}^{c}\frac{i+j+k-1}{i+j+k-2}=s_{(c^a)}(1^{a+b})\)
+            </div>
+            <div id="macmahon-example" class="lk-fade">
+                <div>For 9 × 12 × 9: <span class="lk-h" style="font-size: calc(1.75 * var(--u));">1,340,992,301,315,806,672,824,460,528,012,500</span></div>
+                <div>... and we <strong>pick one at random from this collection</strong></div>
+            </div>
+        </div>
+        <div id="bridge-right-pane" class="lk-col" style="gap: calc(0.6 * var(--u));">
+            <div id="snowflake-title" class="lk-fade" style="text-align: center;">
+                What does a typical random surface look like, depending on the boundary?
+            </div>
+            <div class="lk-stage" style="flex: 1;">
+                <canvas id="bridge-snowflake-canvas"></canvas>
+            </div>
+            <div id="snowflake-description" style="text-align: center; min-height: 1.3em;">
+            </div>
+        </div>
+    </div>
+    <aside class="notes">
+        <p>Leonid Petrov, 04:30&ndash;06:00 (01:30)</p>
+        <p>A stepped surface in a box: here the box is 4 by 12 by 9. Click: 9 by 12 by 9. Click: one surface chosen uniformly at random.</p>
+        <p>Click. MacMahon counted them, around 1900: a triple product over the cells of the box. It is also a Schur function with all variables equal to one, and Schur functions come back later in the talk. For 9 by 12 by 9 the number has 34 digits. We pick one of these surfaces at random, all with the same probability.</p>
+        <p>Click, click. The box can be replaced by another boundary. What does a typical surface look like, and how does it depend on the boundary?</p>
+    </aside>
+</section>
