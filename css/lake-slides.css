@@ -22,7 +22,7 @@
 
 .part-slide .part-number {
   font-family: "franklingothic-demi", Arial, sans-serif;
-  font-size: calc(1.7 * var(--u));
+  font-size: calc(2.6 * var(--u));
   color: var(--slide-accent);
   text-transform: uppercase;
   letter-spacing: 0.15em;

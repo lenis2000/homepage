@@ -388,6 +388,181 @@ function initLozIntroSim() {
             return group;
         }
 
+        // 16x16 pixel textures for the block faces (from the visual talk's Minecraft mode)
+        function minecraftTexture(type) {
+            const S = 16;
+            const texCanvas = document.createElement('canvas');
+            texCanvas.width = S; texCanvas.height = S;
+            const tctx = texCanvas.getContext('2d');
+            const noise = () => {
+                const g = [];
+                for (let i = 0; i < 25; i++) g.push(Math.random());
+                return (x, y) => {
+                    const gx = x / S * 4, gy = y / S * 4;
+                    const ix = Math.floor(gx), iy = Math.floor(gy);
+                    const fx = gx - ix, fy = gy - iy;
+                    const v = (r, c) => g[r * 5 + c];
+                    return v(iy,ix)*(1-fx)*(1-fy) + v(iy,ix+1)*fx*(1-fy) +
+                           v(iy+1,ix)*(1-fx)*fy + v(iy+1,ix+1)*fx*fy;
+                };
+            };
+            const fill = (palette, n) => {
+                for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+                    const t = n(x, y) * 0.4 + Math.random() * 0.6;
+                    tctx.fillStyle = palette[Math.min(palette.length - 1, (t * palette.length) | 0)];
+                    tctx.fillRect(x, y, 1, 1);
+                }
+            };
+            const STONE = ['#555555','#666666','#6E6E6E','#7A7A7A','#848484','#8B8B8B','#8B8B8B','#959595','#9A9A9A','#A0A0A0'];
+            const ore = (colors, extra) => {
+                fill(STONE, noise());
+                const ox = 3 + ((Math.random()*10)|0), oy = 3 + ((Math.random()*10)|0);
+                const spots = [[0,0],[1,0],[0,1]];
+                if (Math.random() < 0.7) spots.push([1,1]);
+                if (Math.random() < 0.5) spots.push([-1,0]);
+                if (Math.random() < 0.4) spots.push([0,-1]);
+                if (Math.random() < 0.3) spots.push(...extra);
+                for (const [dx, dy] of spots) {
+                    tctx.fillStyle = colors[(Math.random()*colors.length)|0];
+                    tctx.fillRect(ox + dx, oy + dy, 1, 1);
+                }
+            };
+            if (type === 'stone') {
+                fill(STONE, noise());
+                for (let i = 0; i < 10; i++) { tctx.fillStyle = '#4A4A4A'; tctx.fillRect((Math.random()*S)|0, (Math.random()*S)|0, 1, 1); }
+            } else if (type === 'dirt') {
+                fill(['#5A4020','#654A2A','#6B4E30','#7A5C3A','#836442','#8B6B4A','#96785A','#9C7C5A','#A8896A'], noise());
+                for (let i = 0; i < 8; i++) { tctx.fillStyle = '#4E3618'; tctx.fillRect((Math.random()*S)|0, (Math.random()*S)|0, 1, 1); }
+            } else if (type === 'grass') {
+                fill(['#2E5510','#3A6818','#3D6B1E','#4A7A28','#52842E','#5B8C32','#68A038','#6EA03E','#7AB848','#88CC50'], noise());
+                for (let i = 0; i < 8; i++) {
+                    tctx.fillStyle = Math.random() < 0.5 ? '#8AD048' : '#305A12';
+                    tctx.fillRect((Math.random()*S)|0, (Math.random()*S)|0, 1, 1);
+                }
+            } else if (type === 'magma') {
+                fill(['#120808','#1A0E0E','#221414','#2A1A1A','#2A1A1A','#332020','#3A2222','#442828'], noise());
+                for (let i = 0; i < 5; i++) {
+                    let mx = (Math.random()*S)|0, my = (Math.random()*S)|0;
+                    for (let k = 0; k < 3 + ((Math.random()*4)|0); k++) {
+                        const mc = ['#CC4400','#FF6600','#FF9900','#FFCC00','#FFE040'];
+                        tctx.fillStyle = mc[(Math.random()*mc.length)|0];
+                        tctx.fillRect(mx, my, 1, 1);
+                        mx += [-1,0,1][(Math.random()*3)|0];
+                        my += [-1,0,1][(Math.random()*3)|0];
+                    }
+                }
+            } else if (type === 'diamond') {
+                ore(['#3DCEBE','#50DED0','#6EEEDE','#88FFF0'], [[2,0]]);
+            } else {
+                ore(['#1B8C1B','#2DA82D','#40C040','#55DD55'], [[2,0],[0,2]]);
+            }
+            const tex = new THREE.CanvasTexture(texCanvas);
+            tex.magFilter = THREE.NearestFilter;
+            tex.minFilter = THREE.NearestFilter;
+            return tex;
+        }
+
+        // The same tiling as blocks: the faces of one cube share a material chosen by a hash of
+        // its position, and a block with a dirt top grows grass on it
+        function buildMinecraftGroup(dimers, heights) {
+            const group = new THREE.Group();
+            const v3dOf = dimers.map(d => {
+                const vk = getVertexKeys(d);
+                if (!heights.has(`${vk[0][0]},${vk[0][1]}`)) return null;
+                return vk.map(([n, j]) => to3D(n, j, heights.get(`${n},${j}`) || 0));
+            });
+
+            const TYPES = ['stone', 'dirt', 'grass', 'magma', 'diamond', 'emerald'];
+            const hashInts = (a, b, c) => {
+                let h = (a * 73856093) ^ (b * 19349663) ^ (c * 83492791);
+                h = ((h >> 16) ^ h) * 0x45d9f3b;
+                h = ((h >> 16) ^ h) * 0x45d9f3b;
+                return (h ^ (h >> 16)) & 0x7fffffff;
+            };
+            const typeFromHash = h => {
+                const r = (h % 1000) / 1000;
+                if (r < 0.01) return 5;
+                if (r < 0.05) return 4;
+                if (r < 0.10) return 3;
+                if (r < 0.55) return 1;
+                return 0;
+            };
+
+            // Faces of different orientations sharing a 3D edge belong to one block
+            const parent = new Int32Array(dimers.length);
+            for (let i = 0; i < dimers.length; i++) parent[i] = i;
+            const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+            const edgeToTiles = new Map();
+            v3dOf.forEach((v, di) => {
+                if (!v) return;
+                for (let e = 0; e < 4; e++) {
+                    const a = v[e], b = v[(e + 1) % 4];
+                    const k1 = `${a.x},${a.y},${a.z}`, k2 = `${b.x},${b.y},${b.z}`;
+                    const key = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+                    if (!edgeToTiles.has(key)) edgeToTiles.set(key, []);
+                    edgeToTiles.get(key).push(di);
+                }
+            });
+            for (const tiles of edgeToTiles.values()) {
+                if (tiles.length === 2 && dimers[tiles[0]].t !== dimers[tiles[1]].t) {
+                    const a = find(tiles[0]), b = find(tiles[1]);
+                    if (a !== b) parent[a] = b;
+                }
+            }
+
+            const geometry = new THREE.BufferGeometry();
+            const verts = [], norms = [], uvs = [], lines = [];
+            const groupIdx = TYPES.map(() => []);
+            const gap = 0.03;
+            v3dOf.forEach((v, di) => {
+                if (!v) return;
+                const rv = v3dOf[find(di)];
+                const cx = Math.round((rv[0].x + rv[1].x + rv[2].x + rv[3].x) * 4);
+                const cy = Math.round((rv[0].y + rv[1].y + rv[2].y + rv[3].y) * 4);
+                const cz = Math.round((rv[0].z + rv[1].z + rv[2].z + rv[3].z) * 4);
+                let type = typeFromHash(hashInts(cx, cy, cz));
+                if (type === 1 && dimers[di].t === 2) type = 2;
+
+                const mx = (v[0].x + v[1].x + v[2].x + v[3].x) / 4;
+                const my = (v[0].y + v[1].y + v[2].y + v[3].y) / 4;
+                const mz = (v[0].z + v[1].z + v[2].z + v[3].z) / 4;
+                const q = v.map(p => ({ x: p.x + (mx - p.x) * gap, y: p.y + (my - p.y) * gap, z: p.z + (mz - p.z) * gap }));
+                const base = verts.length / 3;
+                for (const p of q) verts.push(p.x, p.y, p.z);
+                const e1 = { x: q[1].x - q[0].x, y: q[1].y - q[0].y, z: q[1].z - q[0].z };
+                const e2 = { x: q[3].x - q[0].x, y: q[3].y - q[0].y, z: q[3].z - q[0].z };
+                const nx = e1.y * e2.z - e1.z * e2.y, ny = e1.z * e2.x - e1.x * e2.z, nz = e1.x * e2.y - e1.y * e2.x;
+                const len = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1;
+                for (let i = 0; i < 4; i++) norms.push(nx/len, ny/len, nz/len);
+                uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+                groupIdx[type].push(base, base + 1, base + 2, base, base + 2, base + 3);
+                for (let e = 0; e < 4; e++) {
+                    const a = q[e], b = q[(e + 1) % 4];
+                    lines.push(a.x, a.y, a.z, b.x, b.y, b.z);
+                }
+            });
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+            geometry.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+            geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            const index = [], materials = [];
+            TYPES.forEach((type, g) => {
+                if (groupIdx[g].length === 0) return;
+                geometry.addGroup(index.length, groupIdx[g].length, materials.length);
+                index.push(...groupIdx[g]);
+                materials.push(new THREE.MeshLambertMaterial({
+                    map: minecraftTexture(type), side: THREE.DoubleSide,
+                    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
+                }));
+            });
+            geometry.setIndex(index);
+            group.add(new THREE.Mesh(geometry, materials));
+            const lineGeom = new THREE.BufferGeometry();
+            lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+            group.add(new THREE.LineSegments(lineGeom, new THREE.LineBasicMaterial({ color: 0x1a1a1a })));
+            return group;
+        }
+
         // Stack heights written on the horizontal faces (those of constant z), counted from the floor
         function buildHeightLabels(dimers, heights) {
             const group = new THREE.Group();
@@ -473,26 +648,28 @@ function initLozIntroSim() {
         // ===== State =====
         let flatGroup = null;
         let legoGroup = null;
+        let minecraftGroup = null;
         let heightLabels = null;
         let dimerOverlay = null;
         let buildStep = 0;
 
-        // Build 0: the tiled hexagon. Build 1: the same tiling as plastic bricks.
-        // Build 2: the heights on the horizontal faces. Build 3: the dimers in their place.
-        // Build 4: one swing of the hexagon.
+        // Build 0: the tiled hexagon. Build 1: the same tiling as plastic bricks. Build 2: as blocks.
+        // Build 3: the heights on the horizontal faces. Build 4: the dimers in their place.
+        // Build 5: one swing of the hexagon.
         function setBuildStep(step) {
             buildStep = step;
-            if (flatGroup) flatGroup.visible = step !== 1;
+            if (flatGroup) flatGroup.visible = step !== 1 && step !== 2;
             if (legoGroup) legoGroup.visible = step === 1;
-            if (heightLabels) heightLabels.visible = step === 2;
-            if (dimerOverlay) dimerOverlay.visible = step >= 3;
-            hexRockStart = step >= 4 ? performance.now() : null;
-            if (step < 4) resetHexView();
+            if (minecraftGroup) minecraftGroup.visible = step === 2;
+            if (heightLabels) heightLabels.visible = step === 3;
+            if (dimerOverlay) dimerOverlay.visible = step >= 4;
+            hexRockStart = step >= 5 ? performance.now() : null;
+            if (step < 5) resetHexView();
             if (hexScene) hexScene.renderer.render(hexScene.scene, hexScene.camera);
             const heightCard = document.getElementById('li-height-card');
-            if (heightCard) heightCard.style.opacity = step >= 2 ? '1' : '0';
+            if (heightCard) heightCard.style.opacity = step >= 3 ? '1' : '0';
             const dimerCard = document.getElementById('li-dimer-card');
-            if (dimerCard) dimerCard.style.opacity = step >= 3 ? '1' : '0';
+            if (dimerCard) dimerCard.style.opacity = step >= 4 ? '1' : '0';
         }
 
         let cubeScene = null, hexScene = null;
@@ -578,6 +755,8 @@ function initLozIntroSim() {
                 hexScene.meshGroup.add(flatGroup);
                 legoGroup = buildLegoGroup(hexDimers, hexHeights);
                 hexScene.meshGroup.add(legoGroup);
+                minecraftGroup = buildMinecraftGroup(hexDimers, hexHeights);
+                hexScene.meshGroup.add(minecraftGroup);
                 heightLabels = buildHeightLabels(hexDimers, hexHeights);
                 hexScene.scene.add(heightLabels);
                 dimerOverlay = buildDimerOverlay(hexDimers, hexHeights);
@@ -614,6 +793,7 @@ function initLozIntroSim() {
             }
             flatGroup = null;
             legoGroup = null;
+            minecraftGroup = null;
             disposeScene(cubeScene); cubeScene = null;
             disposeScene(hexScene); hexScene = null;
             sampled = false;
@@ -625,7 +805,7 @@ function initLozIntroSim() {
                 window.slideEngine.registerSimulation('surfaces-lozenges', {
                     start() { startCubeRotate(); },
                     pause() { stopCubeRotate(); },
-                    steps: 4,
+                    steps: 5,
                     onStep(step) { setBuildStep(step); },
                     onStepBack(step) { setBuildStep(step); },
                     reset() { setBuildStep(0); },
