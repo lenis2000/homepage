@@ -34,12 +34,6 @@
   margin: 0;
 }
 
-.part-slide h3 {
-  font-size: calc(1.833 * var(--u));
-  color: var(--slide-muted);
-  margin: 0;
-}
-
 #title h1 {
   font-size: calc(3.9 * var(--u));
   line-height: 1.1;
@@ -284,7 +278,7 @@
   left: calc(4.77 * var(--u));
   right: calc(4.53 * var(--u));
   bottom: calc(1.48 * var(--u));
-  font-size: calc(1.09 * var(--u));
+  font-size: calc(1.5 * var(--u));
 }
 
 /* align-content centres the lines of a block box vertically; a flex box would break text
@@ -308,6 +302,13 @@
 .slide.lk.lk-px .lk-pic {
   max-width: none;
   object-fit: contain;
+}
+
+/* A shaded pane behind a group of boxes and a diagram; it comes before them in the slide */
+.lk-px .lk-pane {
+  box-sizing: border-box;
+  background: #edf3f9;
+  border-left: calc(0.22 * var(--u)) solid var(--slide-accent);
 }
 
 .lk-px .lk-l {
@@ -334,6 +335,10 @@
 
 .lk-px .lk-d {
   color: #bf2634;
+}
+
+.lk-px .lk-mute {
+  color: var(--slide-muted);
 }
 
 .lk-px .katex-display {
