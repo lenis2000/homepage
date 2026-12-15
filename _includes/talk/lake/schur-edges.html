@@ -1,99 +1,25 @@
-<section class="slide lk lk-px" id="schur-edges" data-title="Two kinds of boundary fluctuations" data-time="17.58334">
-    <h2 class="slide-title">Two kinds of boundary fluctuations</h2>
-    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="The blue frozen boundary in a sheared polygon with two notches. The red point marks its tangency to the bottom side.">
-        <!-- Petrov (2.11)–(2.12) for the four packed intervals [-8,-6], [0,2], [5,9], [13,15], divided by 10. -->
-        <g transform="translate(5.35 10.1) scale(1.91)">
-            <path d="M0 0H6L8 2V0H11L15 4V0H19L21 2V10H8L0 2Z" fill="#f6f8fa" stroke="#282d33" stroke-width="0.135"/>
-            <path d="M15.4 10
-                C14.775 10 14.119 9.935 13.357 9.789
-                C12.595 9.644 11.729 9.42 10.655 9.038
-                C9.58 8.657 8.28 8.118 6.691 7.249
-                C5.896 6.814 5.028 6.294 4.141 5.677
-                C3.253 5.06 2.341 4.341 1.581 3.581
-                C0.668 2.668 0 1.693 0 0.995
-                C0 0.681 0.133 0.426 0.398 0.256
-                C0.663 0.085 1.058 0 1.542 0
-                C2.329 0 3.343 0.229 4.32 0.565
-                C5.296 0.9 6.226 1.332 6.967 1.729
-                C7.709 2.126 8.267 2.489 8.625 2.743
-                C8.984 2.997 9.146 3.145 9.146 3.145
-                C9.146 3.145 9.136 3.136 9.115 3.115
-                C9.037 3.037 8.804 2.795 8.545 2.396
-                C8.415 2.196 8.281 1.958 8.177 1.7
-                C8.073 1.442 8 1.165 8 0.907
-                C8 0.656 8.071 0.426 8.238 0.261
-                C8.405 0.096 8.67 0 9.018 0
-                C9.328 0 9.703 0.076 10.106 0.221
-                C10.51 0.365 10.941 0.576 11.36 0.826
-                C12.198 1.326 12.968 1.968 13.538 2.538
-                C14.145 3.145 14.541 3.675 14.775 4.041
-                C15.009 4.407 15.086 4.621 15.086 4.621
-                C15.086 4.621 15 4.422 15 3.886
-                C15 3.664 15.017 3.384 15.084 3.042
-                C15.151 2.7 15.268 2.294 15.482 1.862
-                C15.696 1.431 16.012 0.972 16.449 0.611
-                C16.887 0.25 17.449 0 18.041 0
-                C18.651 0 19.278 0.278 19.766 0.766
-                C20.207 1.207 20.532 1.804 20.729 2.416
-                C20.926 3.029 21 3.652 21 4.212
-                C21 5.243 20.772 6.056 20.523 6.669
-                C20.274 7.282 19.994 7.714 19.731 8.052
-                C19.241 8.682 18.799 9.002 18.406 9.242
-                C18.013 9.481 17.66 9.624 17.325 9.729
-                C16.654 9.939 16.047 10 15.4 10Z" fill="#dceaf8" stroke="#3777bb" stroke-width="0.146" stroke-linejoin="round"/>
-            <circle cx="15.4" cy="10" r="0.32" style="fill:#bf2634;stroke:white;stroke-width:0.08"/>
-        </g>
-        <text x="30" y="22.05" font-size="1.81">liquid</text>
-        <path d="M14.6 28.5h1.6l5.55-1.55" fill="none" stroke="#526880" stroke-width="0.12"/>
-        <text x="11.7" y="28.5" class="lk-axis" font-size="1.7">frozen</text>
-    </svg>
-    <div class="lk-box lk-key lk-l" style="--x:50.15;--y:10.2;--w:45.1;--h:4.1;--fs:2.38"><span class="lk-d">At a side tangency</span></div>
-    <div class="lk-box lk-l" style="--x:50.15;--y:15.35;--w:44.95;--h:9.1;--fs:2.12">
-        In a fixed number of columns next to this side, heights fluctuate on the \(\sqrt N\) scale. After rescaling, they converge jointly to <span class="lk-strong">GUE corners</span>.
+<section class="slide lk lk-px" id="schur-edges" data-title="Rich asymptotic picture" data-time="15.83334">
+    <h2 class="slide-title">Rich asymptotic picture</h2>
+    <div class="lk-box lk-key" style="--x:3.5;--y:8;--w:44;--h:3.8;--fs:2.24">Airy line ensemble at the edge</div>
+    <div class="lk-box lk-key" style="--x:50.5;--y:8;--w:46;--h:3.8;--fs:2.24">Gaussian free field in the bulk</div>
+    <canvas class="lk-pic" id="schur-airy" width="1760" height="1440" style="--x:3.5;--y:12.1;--w:44;--h:36"
+        role="img" aria-label="Nonintersecting paths in a uniform tiling of a notched polygon. The highlighted path follows the upper frozen boundary."></canvas>
+    <canvas class="lk-pic" id="schur-gff" style="--x:50.5;--y:12.1;--w:46;--h:36"
+        role="img" aria-label="Height difference of two independent tilings of the polygon from Part II, with green peaks and blue valleys. Drag to rotate."></canvas>
+    <div class="lk-box lk-l lk-mute" id="schur-gff-status" role="status" style="--x:51;--y:12.2;--w:23;--h:3;--fs:1.46"></div>
+    <div class="lk-box" style="--x:3.5;--y:48.2;--w:44;--h:4;--fs:1.88">
+        \(N^{2/3}\) along the frozen boundary, \(N^{1/3}\) across it
     </div>
-    <div class="fragment lk-layer">
-        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Green marks a smooth point away from tangencies and cusps. Below, nonintersecting paths in a tiling of the same polygon follow its vertical and horizontal edges.">
-            <g transform="translate(5.35 10.1) scale(1.91)">
-                <circle cx="19.731" cy="8.052" r="0.32" style="fill:#3f7f2b;stroke:white;stroke-width:0.08"/>
-            </g>
-            <!-- VH paths of Fig. 7. Each segment joins the midpoints of two parallel diagonal edges. -->
-            <g transform="translate(5.35 32.15) scale(1.91)">
-                <g stroke="#92a6ba" stroke-width="0.036" stroke-linejoin="round">
-                    <path fill="#f3f6fa" d="M1 2h1v1h-1ZM1 1h1v1h-1ZM2 1h1v1h-1ZM3 3h1v1h-1ZM3 1h1v1h-1ZM4 3h1v1h-1ZM5 2h1v1h-1ZM6 2h1v1h-1ZM7 2h1v1h-1ZM8 6h1v1h-1ZM8 2h1v1h-1ZM8 1h1v1h-1ZM8 0h1v1h-1ZM9 6h1v1h-1ZM10 6h1v1h-1ZM10 1h1v1h-1ZM11 6h1v1h-1ZM11 4h1v1h-1ZM11 3h1v1h-1ZM12 6h1v1h-1ZM13 4h1v1h-1ZM13 3h1v1h-1ZM14 7h1v1h-1ZM14 6h1v1h-1ZM15 7h1v1h-1ZM15 6h1v1h-1ZM15 5h1v1h-1ZM15 4h1v1h-1ZM15 3h1v1h-1ZM15 2h1v1h-1ZM15 1h1v1h-1ZM15 0h1v1h-1ZM16 3h1v1h-1ZM16 2h1v1h-1ZM16 1h1v1h-1ZM16 0h1v1h-1ZM17 6h1v1h-1ZM17 5h1v1h-1ZM18 9h1v1h-1ZM18 8h1v1h-1ZM18 2h1v1h-1ZM18 1h1v1h-1ZM19 9h1v1h-1ZM19 8h1v1h-1ZM19 7h1v1h-1ZM19 6h1v1h-1ZM19 5h1v1h-1ZM19 4h1v1h-1ZM19 2h1v1h-1ZM19 1h1v1h-1ZM20 9h1v1h-1ZM20 8h1v1h-1ZM20 7h1v1h-1ZM20 6h1v1h-1ZM20 5h1v1h-1ZM20 4h1v1h-1Z"/>
-                    <path fill="#cddef1" d="M0 1l1 1v1l-1-1ZM0 0l1 1v1l-1-1ZM2 2l1 1v1l-1-1ZM4 1l1 1v1l-1-1ZM5 3l1 1v1l-1-1ZM6 4l1 1v1l-1-1ZM7 5l1 1v1l-1-1ZM9 2l1 1v1l-1-1ZM9 1l1 1v1l-1-1ZM9 0l1 1v1l-1-1ZM10 3l1 1v1l-1-1ZM10 2l1 1v1l-1-1ZM11 1l1 1v1l-1-1ZM12 4l1 1v1l-1-1ZM12 3l1 1v1l-1-1ZM12 2l1 1v1l-1-1ZM13 6l1 1v1l-1-1ZM13 5l1 1v1l-1-1ZM14 4l1 1v1l-1-1ZM14 3l1 1v1l-1-1ZM16 7l1 1v1l-1-1ZM16 6l1 1v1l-1-1ZM16 5l1 1v1l-1-1ZM16 4l1 1v1l-1-1ZM17 8l1 1v1l-1-1ZM17 7l1 1v1l-1-1ZM17 3l1 1v1l-1-1ZM17 2l1 1v1l-1-1ZM17 1l1 1v1l-1-1ZM17 0l1 1v1l-1-1ZM18 6l1 1v1l-1-1ZM18 5l1 1v1l-1-1ZM18 4l1 1v1l-1-1ZM18 3l1 1v1l-1-1ZM20 2l1 1v1l-1-1ZM20 1l1 1v1l-1-1Z"/>
-                    <path fill="#e6f2e2" d="M1 0l1 1h-1l-1-1ZM2 3l1 1h-1l-1-1ZM2 0l1 1h-1l-1-1ZM3 4l1 1h-1l-1-1ZM3 2l1 1h-1l-1-1ZM3 0l1 1h-1l-1-1ZM4 5l1 1h-1l-1-1ZM4 4l1 1h-1l-1-1ZM4 2l1 1h-1l-1-1ZM4 0l1 1h-1l-1-1ZM5 6l1 1h-1l-1-1ZM5 5l1 1h-1l-1-1ZM5 4l1 1h-1l-1-1ZM5 1l1 1h-1l-1-1ZM5 0l1 1h-1l-1-1ZM6 7l1 1h-1l-1-1ZM6 6l1 1h-1l-1-1ZM6 5l1 1h-1l-1-1ZM6 3l1 1h-1l-1-1ZM6 1l1 1h-1l-1-1ZM6 0l1 1h-1l-1-1ZM7 8l1 1h-1l-1-1ZM7 7l1 1h-1l-1-1ZM7 6l1 1h-1l-1-1ZM7 4l1 1h-1l-1-1ZM7 3l1 1h-1l-1-1ZM7 1l1 1h-1l-1-1ZM8 9l1 1h-1l-1-1ZM8 8l1 1h-1l-1-1ZM8 7l1 1h-1l-1-1ZM8 5l1 1h-1l-1-1ZM8 4l1 1h-1l-1-1ZM8 3l1 1h-1l-1-1ZM9 9l1 1h-1l-1-1ZM9 8l1 1h-1l-1-1ZM9 7l1 1h-1l-1-1ZM9 5l1 1h-1l-1-1ZM9 4l1 1h-1l-1-1ZM9 3l1 1h-1l-1-1ZM10 9l1 1h-1l-1-1ZM10 8l1 1h-1l-1-1ZM10 7l1 1h-1l-1-1ZM10 5l1 1h-1l-1-1ZM10 4l1 1h-1l-1-1ZM10 0l1 1h-1l-1-1ZM11 9l1 1h-1l-1-1ZM11 8l1 1h-1l-1-1ZM11 7l1 1h-1l-1-1ZM11 5l1 1h-1l-1-1ZM11 2l1 1h-1l-1-1ZM11 0l1 1h-1l-1-1ZM12 9l1 1h-1l-1-1ZM12 8l1 1h-1l-1-1ZM12 7l1 1h-1l-1-1ZM12 5l1 1h-1l-1-1ZM12 1l1 1h-1l-1-1ZM13 9l1 1h-1l-1-1ZM13 8l1 1h-1l-1-1ZM13 7l1 1h-1l-1-1ZM13 2l1 1h-1l-1-1ZM14 9l1 1h-1l-1-1ZM14 8l1 1h-1l-1-1ZM14 5l1 1h-1l-1-1ZM15 9l1 1h-1l-1-1ZM15 8l1 1h-1l-1-1ZM16 9l1 1h-1l-1-1ZM16 8l1 1h-1l-1-1ZM17 9l1 1h-1l-1-1ZM17 4l1 1h-1l-1-1ZM18 7l1 1h-1l-1-1ZM18 0l1 1h-1l-1-1ZM19 3l1 1h-1l-1-1ZM19 0l1 1h-1l-1-1ZM20 3l1 1h-1l-1-1Z"/>
-                </g>
-                <g fill="none" stroke="#282d33" stroke-width="0.115" stroke-linejoin="round">
-                    <path d="M6.5 0.5H0.5V2.5"/>
-                    <path d="M7.5 1.5H4.5V2.5H2.5V3.5H1.5"/>
-                    <path d="M11.5 0.5H9.5V3.5H5.5V4.5H2.5"/>
-                    <path d="M12.5 1.5H11.5V2.5H10.5V4.5H6.5V5.5H3.5"/>
-                    <path d="M13.5 2.5H12.5V5.5H7.5V6.5H4.5"/>
-                    <path d="M14.5 3.5V5.5H13.5V7.5H5.5"/>
-                    <path d="M19.5 0.5H17.5V4.5H16.5V8.5H6.5"/>
-                    <path d="M20.5 1.5V3.5H18.5V7.5H17.5V9.5H7.5" stroke="#3f7f2b" stroke-width="0.21"/>
-                </g>
-                <path d="M0 0H6L8 2V0H11L15 4V0H19L21 2V10H8L0 2Z" fill="none" stroke="#3777bb" stroke-width="0.135"/>
-            </g>
-        </svg>
-        <div class="lk-box lk-key lk-l" style="--x:50.15;--y:28.35;--w:45.2;--h:4.1;--fs:2.38">At a smooth edge</div>
-        <div class="lk-box lk-l" style="--x:50.15;--y:33;--w:44.95;--h:6.6;--fs:2.1">
-            Away from cusps and tangencies, the outer paths have <span class="lk-strong">Airy correlations</span> in the limit.
-        </div>
-        <div class="lk-box lk-pane" style="--x:50.15;--y:41.35;--w:45.3;--h:9.9"></div>
-        <div class="lk-box" style="--x:50.7;--y:41.65;--w:21.4;--h:9.3;--fs:1.95">
-            <span class="lk-h">Along the edge</span><br>\(N^{2/3}\)
-        </div>
-        <div class="lk-box" style="--x:72.2;--y:41.65;--w:22.9;--h:9.3;--fs:1.95">
-            <span class="lk-h">Normal to it</span><br>\(N^{1/3}\)
-        </div>
+    <div class="lk-box" style="--x:50.5;--y:48.2;--w:46;--h:4;--fs:1.88">
+        \((h_1-h_2)/\sqrt{2}\) from two independent tilings
     </div>
-    <div class="lk-src">Gorin and Panova, Cor. 1.8. Petrov, Asymptotics of Random Lozenge Tilings, Figs. 4, 7 and Thm. 3.</div>
+    <div class="lk-src">Petrov proved both limits for a class of polygons that includes the one on the left (arXiv:1202.3901, arXiv:1206.5123).</div>
     <aside class="notes">
-        <p>Leonid Petrov, 17:35&ndash;19:00 (01:25)</p>
-        <p>Columns now run horizontally, counted from the bottom; the teeth are at the top. Grow this polygon with a fixed number of packed groups of teeth. Their endpoints scale linearly with \(N\), up to rounding. The blue curve separates liquid from frozen regions. At the red point it touches the bottom side. A few columns from that side we see the square-root scale and Greta&rsquo;s GUE corners.</p>
-        <p>Click. Follow the curve to the green point, away from tangencies and cusps. Segments across two lozenge types join into paths that cannot cross. Watch the outer green path.</p>
-        <p>For several columns we use the full kernel, not only the one-column formula. Two conjugate saddle points merge here, leaving a cubic phase. That gives Airy correlations. We travel \(N^{2/3}\) along the edge and measure fluctuations of order \(N^{1/3}\) normal to the curve. Next to a fully packed facet we follow holes.</p>
-        <p>Our paths had fixed endpoints and never crossed. What happens if we allow crossings?</p>
+        <p>Leonid Petrov, 15:50&ndash;19:00 (03:10)</p>
+        <p>Greta looked where the frozen boundary touches a side. Now take the notched polygon from Part II and look at a smooth point between tangencies. Join the midpoints of the vertical sides of each lozenge that has them. The segments fit together into paths that never cross. Follow the top path from the notch, just below the green frozen region.</p>
+        <p>Click. Here are the same paths magnified. To see the outer paths fluctuate together, follow the frozen boundary for \(N^{2/3}\) lattice spacings and measure deviations of order \(N^{1/3}\) across it. After centering and rescaling we see Airy correlations. The probability that several specified lozenges occur together is a determinant, which lets us study these joint fluctuations.</p>
+        <p>Now look inside the liquid region. On the right we sample the fifteen-sided polygon twice, independently, and subtract the heights at every vertex. The common limit shape cancels. Dividing by \(\sqrt{2}\) restores the variance of one sample. Green means the first surface is higher, blue means the second is higher. Notice how flat the frozen facets are.</p>
+        <p>For polygons like the one on the left, with all the notches along one side, I proved a Gaussian free field limit. We average the centered heights against smooth test functions in the liquid region and use coordinates determined by the limit shape. The picture on the right illustrates the prediction for a different polygon.</p>
+        <p>Back to the paths on the left. Their endpoints were fixed and the paths never crossed. What changes if we let them cross?</p>
     </aside>
 </section>

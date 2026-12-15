@@ -1,35 +1,30 @@
-<section class="slide lk lk-px" id="schubert-layered" data-title="Reverse the order inside each block" data-time="35.75">
-    <h2 class="slide-title">Reverse the order inside each block</h2>
+<section class="slide lk lk-px" id="schubert-layered" data-title="The Merzon–Smirnov conjecture" data-time="34.66667">
+    <h2 class="slide-title">The Merzon&ndash;Smirnov conjecture</h2>
     <div class="lk-box lk-key" style="--x:4.7;--y:8.1;--w:35.4;--h:3.8;--fs:2.18">A layered permutation</div>
-    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Three consecutive blocks of sizes 3, 3, 2 are each reversed. The word is 32165487.">
-        <path fill="#e3eef8" d="M6.4 33.25h12v12h-12Z"/>
-        <path fill="#e9f1e7" d="M18.4 21.25h12v12h-12Z"/>
-        <path fill="#e3eef8" d="M30.4 13.25h8v8h-8Z"/>
-        <path stroke="#b6c7d8" stroke-width=".076" fill="none" d="M6.4 13.25v32M6.4 13.25h32M10.4 13.25v32M6.4 17.25h32M14.4 13.25v32M6.4 21.25h32M18.4 13.25v32M6.4 25.25h32M22.4 13.25v32M6.4 29.25h32M26.4 13.25v32M6.4 33.25h32M30.4 13.25v32M6.4 37.25h32M34.4 13.25v32M6.4 41.25h32M38.4 13.25v32M6.4 45.25h32"/>
-        <circle class="lk-on" stroke-width=".04" cx="8.4" cy="35.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="12.4" cy="39.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="16.4" cy="43.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="20.4" cy="23.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="24.4" cy="27.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="28.4" cy="31.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="32.4" cy="15.25" r="1.228"/>
-        <circle class="lk-on" stroke-width=".04" cx="36.4" cy="19.25" r="1.228"/>
+    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Three consecutive blocks of sizes 3, 3, 2 are each reversed. The permutation is 32165487.">
+        <g transform="translate(6.4 13.25)" data-blocks="3 3 2" data-width="32"></g>
     </svg>
     <div class="lk-box lk-math" style="--x:4.7;--y:46.6;--w:35.4;--h:4;--fs:2.3">\(321\mid654\mid87\)</div>
-    <div class="lk-box lk-l" style="--x:44;--y:9.3;--w:51.3;--h:7.8;--fs:2.1">There are \(2^{n-1}\) layered words. Each gap between entries is a possible cut.</div>
-    <div class="lk-box lk-l" style="--x:44;--y:18.6;--w:51.3;--h:7.85;--fs:2.05"><span class="lk-h">Fair coins</span><br>Layered permutations attain the full growth rate \(1/2\).</div>
-    <div class="fragment lk-layer">
-        <div class="lk-box lk-pane" style="--x:43.5;--y:28.7;--w:51.8;--h:22.25"></div>
-        <div class="lk-box lk-l" style="--x:45.35;--y:29.3;--w:48.4;--h:6.8;--fs:1.98"><span class="lk-h">Schubert counts multiply over blocks.</span><br>A block of size \(m\) after \(k\) entries contributes</div>
-        <div class="lk-box lk-math" style="--x:44;--y:36.4;--w:50.9;--h:8.9;--fs:2.01">\[F(k,m)=\prod_{1\le i\lt j\le m}\frac{2k+i+j-1}{i+j-1}.\]</div>
-        <div class="lk-box lk-math" style="--x:44;--y:45.6;--w:50.9;--h:4.55;--fs:1.97">\(\Upsilon_{32165487}=1\cdot30\cdot7=210\)</div>
+    <div class="lk-box lk-l" style="--x:43.5;--y:8.85;--w:51.8;--h:6.9;--fs:2.11">
+        Cut \(1,2,\ldots,n\) into consecutive blocks.<br>Reverse each block.
     </div>
-    <div class="lk-src">Morales, Panova, Petrov and Yeliussizov, Thm. 1.14. Morales, Pak and Panova, Thm. 2.1 and Prop. 2.2.</div>
+    <div class="lk-box lk-pane" style="--x:43.5;--y:17.35;--w:51.8;--h:10.3"></div>
+    <div class="lk-box lk-l" style="--x:45.1;--y:17.35;--w:48.8;--h:10.3;--fs:2.12">
+        <span class="lk-h">Merzon and Smirnov conjectured</span> that for every \(n\), some layered permutation attains the maximum \(M_n\).
+    </div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-l" style="--x:43.5;--y:29.6;--w:51.8;--h:6.8;--fs:2.02">
+            <span class="lk-h">Schubert counts multiply over blocks.</span><br>A block of size \(m\) after \(k\) entries contributes
+        </div>
+        <div class="lk-box lk-math" style="--x:43.5;--y:36.4;--w:51.8;--h:8.9;--fs:2.01">\[F(k,m)=\prod_{1\le i\lt j\le m}\frac{2k+i+j-1}{i+j-1}.\]</div>
+        <div class="lk-box lk-math" style="--x:43.5;--y:45.6;--w:51.8;--h:4.55;--fs:2.05">\(\Upsilon_{32165487}=1\cdot30\cdot7=210\)</div>
+    </div>
+    <div class="lk-src">Merzon and Smirnov (2016). Morales, Pak and Panova, Asymptotics of principal evaluations of Schubert polynomials (2019).</div>
     <aside class="notes">
-        <p>Greta Panova, 35:45&ndash;37:10 (01:25)</p>
-        <p>Take one through eight. Cut after three and six. Reverse the entries inside each block. Read three, two, one, then six, five, four, then eight, seven. Each descending segment is one block. There are only \(n-1\) places to cut, so this family is tiny compared with all \(n!\) words.</p>
-        <p>For fair coins, Alejandro Morales, Damir Yeliussizov, Leonid and I showed that suitable block sizes reach the rate one half. Now go back to Schubert.</p>
-        <p>Click. These counts factor. The middle block has size three with three entries to its left. Its factor is thirty. The last has size two and six entries before it, giving seven. Multiply to get two hundred and ten.</p>
-        <p>We can optimize by trying each possible last block with the best prefix. Merzon and Smirnov conjectured that a layered word always wins, even at finite size.</p>
+        <p>Greta Panova, 34:40&ndash;36:30 (01:50)</p>
+        <p>Take one through eight. Cut after three and six. Reverse the entries in each block. Read three, two, one, then six, five, four, then eight, seven. Even our first maximizer, one, four, three, two, has this form. Its blocks have sizes one and three.</p>
+        <p>Merzon and Smirnov conjectured that we could always find a maximizer this way. Each of the \(n-1\) gaps can be cut or left alone, so we have just \(2^{n-1}\) choices among \(n!\) permutations.</p>
+        <p>Click. We also have a product formula. The middle block has size three and three entries to its left. Its factor is thirty. The last block has size two and six entries before it, giving seven. Multiply to get two hundred and ten. The example illustrates the formula. We saw a much larger value at size eight.</p>
+        <p>Try every possible length of the last block and multiply its factor by the best answer for the prefix. This gives us the exact layered maximum very quickly. How do we test it against all permutations?</p>
     </aside>
 </section>

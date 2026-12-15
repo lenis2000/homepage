@@ -1,5 +1,4 @@
-// Build the pipe drawings in slide coordinates before the engine clones any fragments.
-// A staircase entry ij is a crossing at row i, column j, counting from the top left.
+// Draw six-vertex configurations and their exit permutations before the slide engine makes copies.
 (function () {
     'use strict';
 
@@ -28,47 +27,13 @@
     }
 
     // All tiles use the same four edge midpoints. A single arc is a quarter-turn.
-    function tile(g, c, x, y, type, west, south, shade = false, grid = true) {
+    function tile(g, c, x, y, type, west, south, shade = false) {
         const h = c / 2, w = c * .133;
-        if (grid) path(g, `M${x} ${y}h${c}v${c}h-${c}Z`, '#95a9bf', .093, shade ? '#d3e6f8' : 'none');
+        path(g, `M${x} ${y}h${c}v${c}h-${c}Z`, '#95a9bf', .093, shade ? '#d3e6f8' : 'none');
         if (type === '+' || type === '-') path(g, `M${x} ${y+h}h${c}`, west, w);
         if (type === '+' || type === '|') path(g, `M${x+h} ${y+c}v-${c}`, south, w);
-        if (type === 'b' || type === 'j') path(g, `M${x} ${y+h}a${h} ${h} 0 0 0 ${h} -${h}`, west, w);
-        if (type === 'b' || type === 'r') path(g, `M${x+h} ${y+c}a${h} ${h} 0 0 1 ${h} -${h}`, south, w);
-    }
-
-    function staircase(g) {
-        const d = g.dataset, n = Number(d.size || 4), c = +d.cell, fs = +d.labels;
-        const crosses = new Set(d.stair.split(' '));
-        const rings = new Set((d.ring || '').split(' '));
-        const color = i => 'raw' in d ? ink : i < +d.threshold ? '#d8dee6' : colors[i];
-        const arm = .38 * c, offset = arm + fs * .8;
-        // A vertical cut has one strand per input row. Sweep from bottom to top
-        // within each column, then carry the horizontal strands into the next.
-        const rows = Array.from({ length: n }, (_, i) => i + 1);
-        const word = [];
-        for (let i = 0; i < n; i++) {
-            path(g, `M0 ${(i+.5)*c}h-${arm}`, color(i+1), .133*c);
-            if (fs) number(g, -offset, (i+.5)*c, i+1, fs, color(i+1));
-        }
-        for (let j = 0; j < n; j++) {
-            let up = 0;
-            for (let i = n-j-1; i >= 0; i--) {
-                const cell = String(10*(i+1) + j+1);
-                const free = i+j < n-1;
-                const repeat = crosses.has(cell) && rows[i] > up;
-                const cross = crosses.has(cell) && !('reduce' in d && repeat);
-                if (repeat && 'reduce' in d && !d.threshold) rings.add(cell);
-                tile(g, c, j*c, i*c, free ? (cross ? '+' : 'b') : 'j',
-                    color(rows[i]), color(up), 'weight' in d && cross, free);
-                if (!cross) [up, rows[i]] = [rows[i], up];
-                if (rings.has(cell)) ring(g, (j+.5)*c, (i+.5)*c, .39*c);
-            }
-            path(g, `M${(j+.5)*c} 0v-${arm}`, color(up), .133*c);
-            if (fs) number(g, (j+.5)*c, -offset, up, fs, color(up));
-            word.push(up);
-        }
-        g.dataset.word = word.join('');
+        if (type === 'j') path(g, `M${x} ${y+h}a${h} ${h} 0 0 0 ${h} -${h}`, west, w);
+        if (type === 'r') path(g, `M${x+h} ${y+c}a${h} ${h} 0 0 1 ${h} -${h}`, south, w);
     }
 
     function square(g) {
@@ -110,15 +75,60 @@
         g.dataset.word = word.join('');
     }
 
-    for (const g of document.querySelectorAll('.lk-fig [data-choices]')) {
-        const c = +g.dataset.choices;
-        tile(g, c, -c/2, -c/2, '+', green, ink);
-        tile(g, c, -c/2, 13.3-c/2, 'b', green, ink);
+    // Lexicographic order in S_4, one dot per reduced diagram.
+    function counts(g) {
+        const entries = g.dataset.counts.split(' ');
+        entries.forEach((entry, i) => {
+            const [word, count] = entry.split('=');
+            const x = 50 + (i - (entries.length - 1) / 2) * 3.8;
+            const color = word === '1432' ? green : blue;
+            for (let k = 0; k < Number(count); k++) {
+                add(g, 'circle', { cx: x, cy: 35.65 - 2.85*k, r: 1.14, style: 'stroke:none;fill:' + color });
+            }
+            number(g, x, 38.65, word, 1.49, word === '1432' ? green : ink);
+        });
     }
+
+    // Row i is the exit, column w(i) the input. Layered words reverse each block in place.
+    function matrix(g) {
+        const d = g.dataset, width = +d.width;
+        const blocks = d.blocks ? d.blocks.split(' ').map(Number) : [];
+        const word = d.matrix ? d.matrix.split(' ').map(Number) : [];
+        for (const size of blocks) {
+            const end = word.length + size;
+            for (let j = 0; j < size; j++) word.push(end-j);
+        }
+        const cell = width / word.length;
+        let start = 0;
+        blocks.forEach((size, i) => {
+            const side = size * cell;
+            path(g, `M${start} ${start}h${side}v${side}h-${side}Z`, 'none', 0, i%2 ? '#e9f1e7' : '#e3eef8');
+            start += side;
+        });
+        const sample = 'sample' in d;
+        const divisions = sample ? 1 : word.length;
+        for (let i = 0; i <= divisions; i++) {
+            const x = width*i/divisions;
+            path(g, `M${x} 0v${width}M0 ${x}h${width}`, '#b6c7d8', .085);
+        }
+        word.forEach((value, i) => {
+            const cx = (value-.5)*cell, cy = (i+.5)*cell;
+            // Match the hue of the incoming strand in the 100-pipe drawing.
+            const fill = sample ? `hsl(${30+360*(value-1)/word.length} 79% 52%)` : blue;
+            add(g, 'circle', { cx, cy, r: sample ? .36 : .307*cell,
+                style: 'fill:' + fill + ';stroke:' + (sample ? ink : 'none'), 'stroke-width': .045 });
+            if (d.labels) {
+                number(g, -1.6, cy, i+1, +d.labels, ink);
+                number(g, cy, width+1.5, i+1, +d.labels, ink);
+            }
+        });
+    }
+
     for (const g of document.querySelectorAll('.lk-fig [data-tiles]')) {
         const c = +g.dataset.tiles;
         [...'rj-|+.'].forEach((t,i) => tile(g, c, 0, i*(c+.78), t, blue, green, t === '.'));
     }
-    document.querySelectorAll('.lk-fig [data-stair]').forEach(staircase);
+    document.querySelectorAll('.lk-fig [data-counts]').forEach(counts);
+    document.querySelectorAll('.lk-fig [data-matrix], .lk-fig [data-blocks]').forEach(matrix);
     document.querySelectorAll('.lk-fig [data-square]').forEach(square);
 })();

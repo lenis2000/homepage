@@ -126,10 +126,12 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(([sampler, surface]) => {
         view.show(geometry, true);
     }
 
-    function showSurface(zoomOut) {
+    function showSurface(duration = 0) {
         view.show(large);
         if (step === 5) view.move([-38, 43, 58], [-2.6, -3.1, 1], 3.8);
-        else view.move([-52, -37, 50], center, 53, zoomOut ? 3000 : 0);
+        // The correlations note covers the top of the canvas.
+        else if (step === 7) view.move([-52, -34, 50], [0, 3, 0], 56, duration);
+        else view.move([-52, -37, 50], center, 53, duration);
     }
 
     function build(next) {
@@ -140,7 +142,7 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(([sampler, surface]) => {
         button.disabled = step >= presets.length;
         if (step >= presets.length) {
             view.stop();
-            if (large) showSurface(previous === 5 && step === 6);
+            if (large) showSurface(previous === 5 ? 3000 : previous >= 6 ? 800 : 0);
             return;
         }
 
@@ -159,13 +161,13 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(([sampler, surface]) => {
     });
 
     window.slideEngine.registerSimulation('surfaces-patches', {
-        steps: 6,
+        steps: 7,
         onSlideEnter() {
             view = surface.createView(canvas);
             build(0);
             unwatch = surface.watch(result => {
                 large = result;
-                if (step >= presets.length) showSurface(false);
+                if (step >= presets.length) showSurface();
             });
         },
         onStep: build,

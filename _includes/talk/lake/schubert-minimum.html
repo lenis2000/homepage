@@ -1,6 +1,6 @@
-<section class="slide lk lk-px" id="schubert-minimum" data-title="The minimum of two legal heights can be illegal" data-time="31.58334">
-    <h2 class="slide-title">The minimum of two legal heights can be illegal</h2>
-    <div class="lk-box lk-l" style="--x:4.7;--y:8.7;--w:90.6;--h:3.45;--fs:2.11">At each vertex count the vertical strands to its left. Take the smaller of the two heights.</div>
+<section class="slide lk lk-px" id="schubert-minimum" data-title="Why the combinatorics gets messy" data-time="25.25">
+    <h2 class="slide-title">Why the combinatorics gets messy</h2>
+    <div class="lk-box lk-l" style="--x:4.7;--y:8.7;--w:90.6;--h:3.45;--fs:2.11">The <span class="lk-h">height</span> at a grid vertex counts the vertical pipe segments to its left. Take the minimum.</div>
     <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Two reduced bumpless pipe dreams for 2143. Their heights differ only at the two blue vertices.">
         <g transform="translate(6.6 15.15)" data-square="..r-/r-+-/|rjr/||r+" data-cell="5.95" data-heights></g>
         <g transform="translate(38.1 15.15)" data-square=".r--/.|r-/r+jr/||r+" data-cell="5.95" data-heights></g>
@@ -13,17 +13,17 @@
         <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="The pointwise minimum makes the red and blue pipes cross at both circled cells. This is the unique nonreduced diagram at size four.">
             <g transform="translate(69.6 15.15)" data-square="..r-/.r+-/r+jr/||r+" data-cell="5.95" data-heights data-ring="23 32"></g>
         </svg>
-        <div class="lk-box lk-d" style="--x:67.7;--y:40.5;--w:27.6;--h:3.85;--fs:2.13">Two crossings of one pair</div>
+        <div class="lk-box lk-d" style="--x:67.7;--y:40.5;--w:27.6;--h:3.85;--fs:2.13">Forbidden double crossing</div>
         <div class="lk-box lk-pane" style="--x:4.7;--y:45.6;--w:90.6;--h:5.65"></div>
-        <div class="lk-box" style="--x:5.2;--y:45.6;--w:89.6;--h:5.65;--fs:2.03">Rejecting forbidden flips can break the order that exact sampling relies on.</div>
+        <div class="lk-box" style="--x:5.2;--y:45.6;--w:89.6;--h:5.65;--fs:2.03">The pointwise minimum of two RBPD height functions can violate the global rule.</div>
     </div>
-    <div class="lk-src">Anderson, Panova and Petrov, Def. 4.1, Prop. 4.3 and Figs. 7–8.</div>
+    <div class="lk-src">Anderson, Panova and Petrov, Computation and sampling for Schubert specializations (2026).</div>
     <aside class="notes">
-        <p>Greta Panova, 31:35&ndash;33:00 (01:25)</p>
-        <p>Here is the square model with four pipes. The numbers are heights of the diagram itself. At each grid vertex count the vertical strands crossing the horizontal line to its left.</p>
+        <p>Leonid Petrov, 25:15&ndash;26:45 (01:30)</p>
+        <p>For lozenge tilings we could compare two surfaces by their heights. Try that here with two diagrams for the same permutation, two, one, four, three. At each grid vertex count the vertical strands crossing the horizontal line to its left.</p>
         <p>Look at the blue disks. At the higher disk we see zero on the left and one in the middle. At the lower disk the roles reverse. Each picture has one red-blue crossing. Both are reduced.</p>
         <p>Take the smaller height at every vertex. We need zero in both disks.</p>
         <p>Click. Now red and blue cross twice. Of the forty-two square ice configurations, we just landed on the only forbidden one.</p>
-        <p>For tilings we can often run the same random flips from the highest and lowest states. If order is preserved, agreement traps every intermediate state. Here, rejecting a move in one picture alone can break the ordering. Agreement at the extremes can miss a state.</p>
+        <p>For tilings we can often run the same random flips from the highest and lowest states. If order is preserved, agreement traps every intermediate state. Here a flip retiles a two by two square with the same connections to the outside. Rejecting a forbidden flip in just one picture can break the ordering, so that sampling argument fails.</p>
     </aside>
 </section>

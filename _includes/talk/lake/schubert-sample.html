@@ -1,0 +1,27 @@
+<section class="slide lk lk-px" id="schubert-sample" data-title="What does a typical Schubert permutation look like?" data-time="28.5">
+    <h2 class="slide-title">What does a typical Schubert permutation look like?</h2>
+    <div class="lk-box lk-key" style="--x:4.7;--y:8.15;--w:43;--h:3.8;--fs:2.18">One RBPD at \(n=100\)</div>
+    <img class="lk-pic" style="--x:8.2;--y:12.5;--w:36;--h:36" src="images/cover-bumpless.png" alt="One simulated reduced bumpless pipe dream with 100 colored pipes. The bottom right corner is filled with crossings.">
+    <div class="lk-box" style="--x:4.7;--y:48.65;--w:43;--h:3.9;--fs:1.9">Pipe \(100\) exits in row \(34\).</div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-key" style="--x:52.3;--y:8.15;--w:43;--h:3.8;--fs:2.18">Its boundary permutation</div>
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="One dot in each row and column. The dot in row 34, column 100 is circled, as is the corresponding exit on the left.">
+            <!-- Right-edge labels in APP's bpd_sample_n100, from top to bottom. -->
+            <g transform="translate(55.8 12.5)" data-matrix="1 6 2 4 8 18 5 12 10 23 16 38 7 3 29 28 19 48 34 25 9 60 62 67 15 30 46 43 13 96 22 71 14 100 53 89 39 11 99 98 51 36 81 17 32 97 95 93 69 88 21 63 85 87 94 79 24 82 92 20 74 91 90 42 86 26 84 80 83 58 77 47 76 52 78 75 72 41 65 35 73 61 70 66 59 49 68 50 33 44 37 57 64 56 55 54 45 31 27 40" data-width="36" data-sample></g>
+            <circle cx="44.02" cy="24.56" r="1.14" style="fill:none;stroke:white" stroke-width=".58"/>
+            <circle cx="44.02" cy="24.56" r="1.14" style="fill:none;stroke:#bf2634" stroke-width=".27"/>
+            <circle cx="91.62" cy="24.56" r="1.14" style="fill:none;stroke:#bf2634" stroke-width=".27"/>
+            <path d="M45.65 24.56h8.6" stroke="#3777bb" stroke-width=".24"/>
+            <polygon points="55,24.56 53.55,23.88 53.55,25.24"/>
+        </svg>
+        <div class="lk-box" style="--x:52.3;--y:48.65;--w:43;--h:3.9;--fs:1.9">Put a dot in row \(i\), column \(w(i)\).</div>
+    </div>
+    <div class="lk-src">Anderson, Panova and Petrov (2026). Markov chain simulation with flips and droops.</div>
+    <aside class="notes">
+        <p>Leonid Petrov, 28:30&ndash;30:15 (01:45)</p>
+        <p>Look at the four corners. At the upper left the cells are empty. At the lower left the pipes go straight up, and at the upper right they go straight across. At the lower right we have a solid block of crossings. The middle is a tangle.</p>
+        <p>Follow the rightmost pipe. Its first turn takes it straight out of the square in row thirty-four. So the thirty-fourth entry in our list is one hundred.</p>
+        <p>Click. Keep just the starting column and the exit row of every pipe. Put a dot where the two meet, in the color of that pipe. There is exactly one dot per row and per column. Notice the empty lower right corner in the plot, just where the pipes were crossing.</p>
+        <p>How much of that curve survives from one sample to the next? Greta will show us what we see after ten thousand samples.</p>
+    </aside>
+</section>

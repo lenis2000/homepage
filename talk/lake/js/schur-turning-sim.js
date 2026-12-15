@@ -1,4 +1,4 @@
-// A fixed-size SVG snapshot per step. The sampler and the signature rows share one matching.
+// The highlighted lozenges and the interlacing array come from one matching.
 (function () {
     'use strict';
 
@@ -6,18 +6,14 @@
     if (!slide) return;
     const a = 9, b = 12, c = 9, N = a + b, k = 4;
     const live = slide.querySelector('[data-schur-hex]');
-    const picture = live.querySelector('svg');
     const tiles = live.querySelector('[data-schur-tiles]');
     const overlay = live.querySelector('[data-schur-overlay]');
     const rows = slide.querySelector('[data-schur-rows]');
     const button = live.querySelector('button');
     const layers = slide.querySelectorAll('[data-schur-step]');
-    // Match Part II's dimer types in the live tiling, key and sawtooth diagram.
+    // Match Part II's dimer types.
     const [green, blue, black] = ColorSchemes.find(s => s.name === 'IPAM').colors;
     const fills = [blue, black, green];
-    slide.querySelectorAll('[data-schur-type]').forEach(path => {
-        path.setAttribute('fill', fills[path.dataset.schurType]);
-    });
     const side = 1.9, dx = side * Math.sqrt(3) / 2;
     const x = n => 7 + n * dx;
     const y = (n, j) => 37.95 - side * (j + n / 2);
@@ -56,7 +52,7 @@
             if (d.t === 2 && d.bn <= k) columns[d.bn - 1].push(d);
         }
         const rowX = (r, i) => 72 + 9.4 * (i - r / 2);
-        const rowY = r => 32.95 + 5.55 * (k - 1 - r);
+        const rowY = r => 28 + 5.55 * (k - 1 - r);
         columns.forEach((column, r) => {
             const n = r + 1;
             add(overlay, 'text', { x: x(n), y: y(n, c) - 1.38, 'font-size': 1.55, class: 'lk-d' }, n);
@@ -97,20 +93,8 @@
             return sample();
         }
         let dimers = openingSample();
-        let step = 0;
-
-        function draw(stepNumber) {
-            step = stepNumber;
-            live.hidden = step === 2;
+        function showStep(step) {
             layers.forEach(layer => { layer.hidden = Number(layer.dataset.schurStep) !== step; });
-            overlay.replaceChildren();
-            rows.replaceChildren();
-            if (live.hidden) return;
-            picture.setAttribute('aria-label', step === 0
-                ? 'A uniform tiling of the hexagon, its limiting frozen ellipse and the left contact point.'
-                : 'The first four columns contain one, two, three and four red horizontal lozenges.');
-            if (step === 0) drawEllipse();
-            else drawPattern(dimers);
         }
 
         function paint() {
@@ -119,16 +103,19 @@
                 const d = dimers.filter(tile => tile.t === t).map(tilePath).join('');
                 add(tiles, 'path', { fill, d });
             });
-            draw(step);
+            overlay.replaceChildren();
+            rows.replaceChildren();
+            drawEllipse();
+            drawPattern(dimers);
         }
 
         paint();
         window.slideEngine.registerSimulation(slide.id, {
-            steps: 2,
-            onSlideEnter() { draw(0); },
-            reset() { draw(0); },
-            onStep: draw,
-            onStepBack: draw
+            steps: 1,
+            onSlideEnter() { showStep(0); },
+            reset() { showStep(0); },
+            onStep: showStep,
+            onStepBack: showStep
         });
 
         if (window.slideEngine.mode === 'main') {

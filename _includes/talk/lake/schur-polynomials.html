@@ -1,0 +1,43 @@
+<section class="slide lk lk-px" id="schur-polynomials" data-title="Why Schur polynomials?" data-time="11">
+    <h2 class="slide-title">Why Schur polynomials?</h2>
+    <div class="lk-box lk-l" style="--x:4.7;--y:8.8;--w:90.6;--h:6.2;--fs:2.14">
+        There are many ways to solve lozenge tiling models and find their scaling limits.<br>
+        We take the most algebraic route, using <span class="lk-h">Schur symmetric polynomials</span>.
+    </div>
+    <div class="lk-box lk-pane" style="--x:4.7;--y:16.6;--w:56;--h:19"></div>
+    <div class="lk-box lk-pane" style="--x:61.7;--y:16.6;--w:33.6;--h:19"></div>
+    <div class="lk-box lk-j" style="--x:5.2;--y:17.1;--w:55;--h:7.6;--fs:2.05">
+        <span class="lk-h">Definition:</span><br>Write the parts of a partition \(\lambda\) as \({\lambda_1\ge\cdots\ge\lambda_N\ge 0}\),
+        \(\lambda_i\in \mathbb{Z}\), appending zeros if needed.
+    </div>
+    <div class="lk-box lk-math" style="--x:5.2;--y:25;--w:55;--h:10.3;--fs:2.1">
+        \[s_\lambda(x_1,\ldots,x_N)\stackrel{\text{def}}{=}
+        \frac{\det\big[x_i^{\lambda_j+N-j}\big]_{i,j=1}^N}
+             {\det\big[x_i^{N-j}\big]_{i,j=1}^N}.\]
+    </div>
+    <div class="lk-box lk-j" style="--x:62.2;--y:17.1;--w:32.6;--h:3.9;--fs:2.05">
+        <span class="lk-h">Example:</span> \(\lambda=(2,1)\), \(N=2\).
+    </div>
+    <div class="lk-box lk-math" style="--x:62.2;--y:22;--w:32.6;--h:12.9;--fs:2.1">
+        \[\begin{aligned}
+        s_{(2,1)}(x_1,x_2)&=\frac{x_1^3x_2-x_1x_2^3}{x_1-x_2}\\
+        &=x_1^2x_2+x_1x_2^2.
+        \end{aligned}\]
+    </div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-pane" style="--x:4.7;--y:36.4;--w:40.3;--h:7.2"></div>
+        <div class="lk-box lk-j lk-hy" style="--x:5.2;--y:36.6;--w:39.3;--h:6.8;--fs:1.7"><span class="lk-h">Combinatorics</span><br>Generating functions for semistandard Young tableaux</div>
+        <div class="lk-box lk-pane" style="--x:46;--y:36.4;--w:49.3;--h:7.2"></div>
+        <div class="lk-box lk-j lk-hy" style="--x:46.5;--y:36.6;--w:48.3;--h:6.8;--fs:1.7"><span class="lk-h">Representation theory</span><br>Characters of irreducible polynomial representations of \(GL_N(\mathbb C)\)</div>
+        <div class="lk-box lk-pane" style="--x:4.7;--y:44.3;--w:40.3;--h:7.2"></div>
+        <div class="lk-box lk-j lk-hy" style="--x:5.2;--y:44.5;--w:39.3;--h:6.8;--fs:1.7"><span class="lk-h">Algebraic geometry</span><br>Schubert classes on Grassmannians</div>
+        <div class="lk-box lk-pane" style="--x:46;--y:44.3;--w:49.3;--h:7.2"></div>
+        <div class="lk-box lk-j lk-hy" style="--x:46.5;--y:44.5;--w:48.3;--h:6.8;--fs:1.7"><span class="lk-h">Probability</span><br>Schur measures and random lozenge tilings</div>
+    </div>
+    <div class="lk-src">Fulton, Young Tableaux. Gorin and Panova, Asymptotics of Symmetric Polynomials.</div>
+    <aside class="notes">
+        <p>Greta Panova, 11:00&ndash;11:35 (00:35)</p>
+        <p>There are many ways to get scaling limits for lozenge tilings. We&rsquo;ll take the most algebraic one. Start with a partition and form these two determinants. Both change sign when we swap two variables. The Vandermonde in the denominator divides the numerator, so the quotient is a symmetric polynomial.</p>
+        <p>Click. You may know it from tableaux, characters or Schubert calculus. How does it encode a tiling? Let&rsquo;s go back to the left side of the hexagon.</p>
+    </aside>
+</section>

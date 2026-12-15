@@ -26,11 +26,16 @@
                     subject to the boundary conditions on \(h(x,y)\)
                 </div>
             </div>
+            <div data-patch-step="7" hidden>Correlations are <strong>determinantal</strong>, before and in the limit.</div>
         </div>
-        <div class="lk-col" style="gap: calc(0.8 * var(--u));">
+        <div class="lk-col" style="position: relative; gap: calc(0.8 * var(--u));">
             <div id="patch-examples" class="lk-h" style="text-align: center; margin-top: calc(0.6 * var(--u));">Examples of local patches:</div>
             <div class="lk-stage" style="flex: 1;">
                 <canvas id="energy-tiling-canvas" width="1200" height="1000"></canvas>
+            </div>
+            <div class="lk-card" data-patch-step="7" hidden style="position: absolute; inset: 0 0 auto; line-height: 1.2;">
+                <span class="lk-h">Local correlations</span> <span class="cite">[Aggarwal 2019]</span><br>
+                For any admissible boundary, correlations in the liquid region tend to those of a flat random surface with the <strong>same slope</strong>.
             </div>
             <div id="energy-controls" class="lk-controls" style="display: none;">
                 <label>A: <input type="number" id="gradient-a" min="-5" max="5" step="0.1" value="-2"></label>
@@ -49,5 +54,7 @@
         <p>Click 4. Lambda is the Lobachevsky function. Here the patch is completely blue. There is only one filling, so the entropy is zero.</p>
         <p>Click 5. Here is a close-up of our large sample. Once we fix the heights along the boundaries between patches, we can fill the patches independently. The counts multiply, so their logarithms add.</p>
         <p>Click 6. Zoom out. Adding the local entropies gives this integral. Among profiles with our boundary heights, the one with the most fillings wins.</p>
+        <p>Click 7. Pick a point where all three lozenge types have positive density. Any fixed pattern of lozenges has the same limiting probability there as in a growing flat patch with the same slope. The boundary enters only through the slope of the limit shape at that point. Correlations are determinantal, both before and in the limit.</p>
+        <p>For reference. We sample uniform tilings of simply connected domains. After rescaling, the domains approach a simply connected region with a simple, piecewise smooth boundary, and the boundary heights converge.</p>
     </aside>
 </section>

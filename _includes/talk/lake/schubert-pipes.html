@@ -1,26 +1,32 @@
-<section class="slide lk lk-px" id="schubert-pipes" data-title="Pipe crossings encode a permutation" data-time="19">
-    <h2 class="slide-title">Pipe crossings encode a permutation</h2>
-    <div class="lk-box lk-l" style="--x:4.7;--y:8.65;--w:90.6;--h:3.45;--fs:2.15">In each of six cells, choose a crossing or two elbows. Read the labels across the top.</div>
-    <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Four pipes enter from the left. The three crossings put pipes 2, 3 and 4 in reverse order.">
-        <g transform="translate(16.5 18.5)" data-stair="21 22 31" data-cell="5.95" data-labels="2.2"></g>
-        <g transform="translate(49.7 19.6)" data-choices="4.8"></g>
-        <text x="49.7" y="26.25" class="lk-axis" font-size="1.88">or</text>
-    </svg>
-    <div class="lk-box lk-key" style="--x:4.7;--y:42.9;--w:42;--h:3.25;--fs:2.28">Reduced</div>
-    <div class="lk-box" style="--x:4.7;--y:46.6;--w:42;--h:4;--fs:2.1">Three crossings give \(w=1432\).</div>
-    <div class="fragment lk-layer">
-        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Adding a crossing in the top row makes pipes 3 and 4 cross twice. Both crossings are circled.">
-            <g transform="translate(65 18.5)" data-stair="12 21 22 31" data-cell="5.95" data-labels="2.2" data-ring="31 12"></g>
-        </svg>
-        <div class="lk-box lk-d" style="--x:53.3;--y:42.9;--w:42;--h:3.25;--fs:2.28">Nonreduced</div>
-        <div class="lk-box" style="--x:53.3;--y:46.6;--w:42;--h:4;--fs:2.1">Pipes \(3\) and \(4\) cross twice.</div>
+<section class="slide lk lk-px" id="schubert-pipes" data-title="From Schur to Schubert polynomials" data-time="19">
+    <h2 class="slide-title">From Schur to Schubert polynomials</h2>
+    <div class="lk-box lk-key" style="--x:4.7;--y:8.8;--w:44;--h:3.6;--fs:2.25">Schur polynomials</div>
+    <div class="lk-box lk-key" style="--x:51.3;--y:8.8;--w:44;--h:3.6;--fs:2.25">Schubert polynomials</div>
+    <div class="lk-box lk-math" style="--x:4.7;--y:12.8;--w:44;--h:4.5;--fs:2.3">\(s_\lambda(x_1,\ldots,x_N)\)</div>
+    <div class="lk-box lk-math" style="--x:51.3;--y:12.8;--w:44;--h:4.5;--fs:2.3">\(\mathfrak S_w(x_1,\ldots,x_n)\)</div>
+    <div class="lk-box" style="--x:4.7;--y:17.7;--w:44;--h:3.8;--fs:2.1">Indexed by partitions \(\lambda\)</div>
+    <div class="lk-box" style="--x:51.3;--y:17.7;--w:44;--h:3.8;--fs:2.1">Indexed by permutations \(w\in S_n\)</div>
+    <div class="lk-box lk-pane" style="--x:4.7;--y:23.25;--w:90.6;--h:7.2"></div>
+    <div class="lk-box lk-math" style="--x:5.3;--y:23.25;--w:89.4;--h:7.2;--fs:2.35">
+        \(s_{(2,1)}(x_1,x_2)=x_1^2x_2+x_1x_2^2=\mathfrak S_{2413}(x_1,x_2,x_3,x_4)\)
     </div>
-    <div class="lk-src">Anderson, Panova and Petrov, Computation and Sampling for Schubert Specializations, Fig. 1.</div>
+    <div class="fragment lk-layer">
+        <div class="lk-box lk-l" style="--x:4.7;--y:32.5;--w:90.6;--h:4.3;--fs:2.06">
+            <span class="lk-h">Definition by divided differences</span> &ensp; Let \(s_i\) swap positions \(i\) and \(i+1\), or variables \(x_i\) and \(x_{i+1}\).
+        </div>
+        <div class="lk-box lk-math" style="--x:4.7;--y:37.1;--w:90.6;--h:5.1;--fs:2.23">
+            \(w_0=n\cdots 21,\qquad \mathfrak S_{w_0}=x_1^{n-1}x_2^{n-2}\cdots x_{n-1}\)
+        </div>
+        <div class="lk-box lk-math" style="--x:4.7;--y:42.5;--w:90.6;--h:8.7;--fs:2.17">
+            \[\mathfrak S_{ws_i}=\frac{\mathfrak S_w-s_i\mathfrak S_w}{x_i-x_{i+1}}\qquad\text{if } w(i)>w(i+1).\]
+        </div>
+    </div>
+    <div class="lk-src">Lascoux and Schützenberger, Polynômes de Schubert (1982).</div>
     <aside class="notes">
-        <p>Leonid Petrov, 19:00&ndash;20:15 (01:15)</p>
-        <p>In the hexagon we fixed the endpoints of our paths. Here paths can cross. Their order on the way out is what we want to study.</p>
-        <p>Start on the left. Number the pipes from one to four, going down. In each square choose a crossing or two elbows. The turn at the staircase edge is forced. This is a pipe dream.</p>
-        <p>Trace pipe four. It crosses three, then two, and comes out second. Read across the top. One, four, three, two. Each pair crosses at most once. We call that reduced. Each crossing gives an inversion, a pair in reverse order.</p>
-        <p>Click. I changed one square in the top row. Now three and four cross down here and cross back up there. One local choice can spoil a global condition.</p>
+        <p>Leonid Petrov, 19:00&ndash;20:45 (01:45)</p>
+        <p>In the tilings the boundary fixed the endpoints of our paths. Here paths can cross. Their order on the way out is what we want to study.</p>
+        <p>Our old Schur polynomials occur inside a larger family. Write a permutation as a list of its values. When the list has just one descent, we get a Schur polynomial in the variables up to that descent. In two, four, one, three, the only drop is after the four. We recover Greta&rsquo;s two-variable example exactly.</p>
+        <p>Click. Start with the reverse permutation and its single monomial. Wherever two neighbors are out of order, interchange them. On the polynomial side, subtract the polynomial with the corresponding variables interchanged and divide by their difference. Any sequence of these swaps reaching the same permutation gives the same answer.</p>
+        <p>In general the result need not be symmetric. Even positivity of the coefficients is hard to see from the subtraction. Let&rsquo;s find the two terms in our example by drawing pipes.</p>
     </aside>
 </section>
