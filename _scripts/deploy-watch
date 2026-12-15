@@ -20,7 +20,9 @@ URL), github-actions-s3-publish.yml, "Sync output to S3", `make invalidate` run 
 
 Progress is a corner HUD on the session that pushed ($AGTERM_SESSION_ID, else $AGT_SESSION_ID
 from a chord): it is only updated while the HUD slot is empty or holds this watcher's own panel,
-so an lmkf or GPP message posted meanwhile is left alone. The final ✓/✗ goes through
+so an lmkf or GPP message posted meanwhile is left alone. The sidebar progress bar under that
+session's name (agterm >= 0.46) has no such slot and is always written: k/N of the CI steps, else
+indeterminate, rewritten at each poll because a bar expires 15 s after its last write. The final ✓/✗ goes through
 ~/.vim/agterm/hud.sh unconditionally, plus the sidebar flag the shell's _agt_status sets (not
 under Claude, whose turn it would mark finished, and not from an overlay, which has no pane id).
 A push the remote rejected never gets a run: if the remote branch does not reach SHA within
@@ -98,11 +100,20 @@ class Panel:
         """The line under the pushing session's sidebar row (agterm >= 0.40); it expires by itself."""
         run([AGTERMCTL, "session", "info", msg[:160], "--hide-after", str(ttl), "--target", self.sid])
 
-    def progress(self, text):
+    def bar(self, state, pct=None):
+        """state: set (needs pct), indeterminate, pause, error or clear."""
+        if not self.sid or not os.path.exists(AGTERMCTL):
+            return
+        pane = ["--pane-id", self.pane_id] if self.pane_id else []
+        run([AGTERMCTL, "session", "progress", state] + ([str(pct)] if pct is not None else [])
+            + pane + ["--target", self.sid])
+
+    def progress(self, text, pct=None):
         msg = "⋮ %s · %s" % (self.mark, text)
         log(msg)
         if not self.sid or not os.path.exists(AGTERMCTL):
             return
+        self.bar("indeterminate" if pct is None else "set", pct)
         self._info(msg, 300)
         found, current = self._current()
         if not found or (current and self.mark not in current):
@@ -119,6 +130,7 @@ class Panel:
         if not self.sid:
             return
         if os.path.exists(AGTERMCTL):
+            self.bar({"✓": "clear", "✗": "error"}.get(glyph, "pause"))
             self._info(msg, 900)
         if os.access(HUD, os.X_OK):
             run([HUD, msg, self.sid], env=dict(os.environ, AGTERM_ENABLED="1"))
@@ -157,6 +169,8 @@ def find_run(a, panel):
             pushed = True
             deadline = time.time() + FIND_WAIT
             panel.progress("waiting for CI")
+        elif pushed:
+            panel.bar("indeterminate")
         time.sleep(5)
     if pushed and not answered:
         gh_failed(a, panel)
@@ -201,7 +215,8 @@ def follow_run(a, panel, run_id):
         if now is None:
             panel.progress("CI %s · %s" % (view["status"].replace("_", " "), elapsed(a.since)))
         else:
-            panel.progress("CI %d/%d %s · %s" % (now + 1, len(main), main[now]["name"], elapsed(a.since)))
+            panel.progress("CI %d/%d %s · %s" % (now + 1, len(main), main[now]["name"], elapsed(a.since)),
+                           100 * now // len(main))
         time.sleep(POLL)
     panel.final("⚠", "CI still running after %dm" % (RUN_WAIT // 60))
     return None, None
