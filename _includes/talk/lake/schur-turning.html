@@ -23,12 +23,12 @@
     <div class="lk-layer" data-schur-step="1" hidden>
         <div class="lk-box lk-key" style="--x:47.6;--y:9.2;--w:47.9;--h:4;--fs:2.27">A Gelfand&ndash;Tsetlin pattern</div>
         <div class="lk-box" style="--x:47.6;--y:13.85;--w:47.9;--h:6.3;--fs:2.04">
-            Column \(j\) has \(j\) horizontal lozenges.<br>Their heights in adjacent columns interlace.
+            Near this side, column \(j\) has \(j\) horizontal lozenges.<br>Their heights in adjacent columns interlace.
         </div>
         <div class="lk-box lk-pane" style="--x:48.5;--y:21.5;--w:46.95;--h:8.1"></div>
         <div class="lk-box" style="--x:48.9;--y:21.75;--w:46.1;--h:7.5;--fs:1.99">
             Height: slot number from the bottom, starting at \(0\).<br>
-            Each number lies between the two above it.
+            Each lies between the two above it; it can equal only the right one.
         </div>
         <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Interlacing rows from the first four columns of the tiling, with four entries at the top and one at the bottom.">
             <g data-schur-rows></g>
@@ -82,8 +82,9 @@
         <div class="lk-box lk-l" style="--x:31.2;--y:40.50;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_4+1=1\)</div>
         <div class="lk-box lk-l" style="--x:31.2;--y:44.80;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_5=0\)</div>
         <div class="lk-box lk-key lk-l" style="--x:48.55;--y:9.75;--w:46.9;--h:4.1;--fs:2.28">The far boundary fixes the top row</div>
-        <div class="lk-box lk-l" style="--x:48.55;--y:14.4;--w:46.8;--h:7.6;--fs:2.04">
-            The \(N\) teeth sit at heights \(\lambda_i+N-i\).<br>
+        <div class="lk-box lk-l" style="--x:48.55;--y:13.9;--w:46.8;--h:8.6;--fs:1.8">
+            Teeth: the \(N\) lozenges sticking out on the right.<br>
+            Their heights, top to bottom, are \(\lambda_i+N-i\).<br>
             This defines the partition \(\lambda\).
         </div>
         <div class="lk-box lk-math" style="--x:48.55;--y:22.6;--w:46.9;--h:4.7;--fs:2.11">
@@ -102,8 +103,8 @@
     <aside class="notes">
         <p>Greta Panova, 11:00&ndash;12:25 (01:25)</p>
         <p>Here is another uniform tiling of the same box. The limiting ellipse touches the left side at the red dot. That is a turning point. Look for the horizontal lozenges near it.</p>
-        <p>Click. One, two, three, four. The counts are fixed. The positions move. Number the slots of each column from the bottom, starting at zero, and read the heights of the red lozenges. Column one gives the bottom row, column four the top row. Each number lies between the two directly above it. This interlacing array is a Gelfand&ndash;Tsetlin pattern. Sample again.</p>
-        <p>Click. In this smaller example the five teeth on the right fix the top row. Their heights are \(\lambda_i+N-i\): this defines the partition \(\lambda\). Tilings correspond to whole patterns with that top row.</p>
-        <p>The Part II hexagon is the case \(\lambda=(c^a,0^b)\), \(N=a+b\). The two packed groups of teeth leave a hexagon once we strip off the forced tiles. The MacMahon count is \(s_{(c^a)}(1^{a+b})\). As the box grows, where are the lozenges in the first few columns?</p>
+        <p>Click. One, two, three, four. The counts are fixed. The positions move. Number the slots of each column from the bottom, starting at zero, and read the heights of the red lozenges. Column one gives the bottom row, column four the top row. Each number lies between the two directly above it, and can equal only the right one. Near this side column \(j\) has \(j\) of them. This interlacing array is a Gelfand&ndash;Tsetlin pattern. Sample again.</p>
+        <p>Click. In this smaller example the five lozenges sticking out on the right, the teeth, fix the top row. Their heights are \(\lambda_i+N-i\): this defines the partition \(\lambda\). Tilings correspond to whole patterns with that top row.</p>
+        <p>The Part II hexagon is the case \(\lambda=(c^a,0^b)\), \(N=a+b\). The two packed groups of teeth leave a hexagon once we strip off the forced tiles. As the box grows, where are the lozenges in the first few columns?</p>
     </aside>
 </section>

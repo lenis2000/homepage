@@ -1,10 +1,10 @@
 <section class="slide lk lk-px" id="schur-kernel" data-title="The double contour kernel at equal levels" data-time="15.83334">
     <h2 class="slide-title">The double contour kernel at equal levels</h2>
     <div class="lk-box" style="--x:4.7;--y:8.2;--w:90.6;--h:6.4;--fs:2.0">
-        Put a particle on each horizontal lozenge of column \(n\lt N\), at its height minus \(n\).<br>In the same coordinate the teeth sit at \(\lambda_i-i\).
+        Fix a column \(1\le n\lt N\). Put a particle on each horizontal lozenge, at its height minus \(n\).<br>In the same coordinate the teeth sit at \(\lambda_i-i\).
     </div>
     <div class="lk-box lk-math" style="--x:4.7;--y:14.7;--w:90.6;--h:4.6;--fs:2.2">
-        \[\mathbb P(\text{particles at }x_1,\ldots,x_r)=\det[K(x_i,x_j)]_{i,j=1}^r\]
+        \[\mathbb P(\text{particles at distinct sites }x_1,\ldots,x_r)=\det[K(x_i,x_j)]_{i,j=1}^r\]
     </div>
     <div class="lk-box" style="--x:4.7;--y:19.4;--w:90.6;--h:3.3;--fs:2.0">
         The correlation kernel \(K\) is a double contour integral:
@@ -47,7 +47,7 @@
                 <text x="39.8" y="38.15" class="lk-ink">w</text>
                 <text x="46.8" y="34">z</text>
                 <text x="15.6" y="50.85" class="lk-axis">Nested contours</text>
-                <text x="40.5" y="50.85" class="lk-axis">Bulk deformation</text>
+                <text x="40.5" y="50.85" class="lk-axis">Inside the liquid region</text>
             </g>
         </svg>
         <div class="lk-box lk-l" style="--x:53.5;--y:41.8;--w:42;--h:9.5;--fs:1.9">
@@ -60,9 +60,9 @@
     <aside class="notes">
         <p>Leonid Petrov, 15:50&ndash;17:35 (01:45)</p>
         <p>Put a particle at each horizontal lozenge, in Greta&rsquo;s columns. In column \(n\) I subtract \(n\) from the heights. The teeth then sit at \(\lambda_i-i\), and this is the coordinate of the kernel.</p>
-        <p>On one row the probability of occupying distinct sites is a determinant. One diagonal entry gives a single-site probability. A two by two determinant relates two occupancies.</p>
+        <p>In one column the probability of occupying distinct sites is a determinant. Here \(x\) and \(y\) are integer sites in that column; \(z\) and \(w\) are complex variables. One diagonal entry gives a single-site probability. A two by two determinant relates two occupancies.</p>
         <p>Click. Within one column the kernel is this double contour integral. The parentheses with subscripts are rising factorials. Focus on the red product. Each particle of the last column supplies one factor. That is how the boundary enters.</p>
-        <p>Click. The blue loop surrounds the integers from \(y\) up to the largest particle of the last column. The outer loop surrounds it and the \(N-n+1\) sites ending at \(x\). On the right is a later deformation for the bulk. Crossing the contours picks up a residue at \(w=z\).</p>
-        <p>Logarithms turn products into sums. The boundary contribution to the phase determines where the saddle points are.</p>
+        <p>Click. The blue loop surrounds the integers from \(y\) up to the largest particle of the last column. The outer loop surrounds it and the \(N-n+1\) sites ending at \(x\). On the right the contours are deformed for a point inside the liquid region. Crossing the contours picks up a residue at \(w=z\).</p>
+        <p>Taking logarithms gives an exponent that depends on the teeth and on our location. Its stationary points are the saddle points; inside the liquid region two of them are complex conjugates.</p>
     </aside>
 </section>

@@ -16,15 +16,10 @@ async function initArcticCircleSim() {
     const [green, blue, black] = ColorSchemes.find(s => s.name === 'IPAM').colors;
     const colors = [blue, black, green];
 
-    const [sampler, wasm] = await Promise.all([
-        import('/js/lozenge-cftp.js'),
-        LozengeModule(),
-        ...panels.map(async panel => {
-            const response = await fetch('/letters/' + panel.file + '.json');
-            if (!response.ok) throw new Error('Could not load ' + panel.file);
-            panel.triangles = (await response.json()).triangles;
-        })
-    ]);
+    const sampler = await lakeLozenges;
+    await Promise.all(panels.map(async panel => {
+        panel.region = await sampler.load(panel.file);
+    }));
 
     // Geometry helpers
     const slope = 1 / Math.sqrt(3);
@@ -116,41 +111,6 @@ async function initArcticCircleSim() {
         }
     }
 
-    // The WASM module is only used for the geometry and extremal states.
-    // Each call copies both grids before the next region is initialized.
-    function prepare(panel) {
-        const read = ptr => {
-            try { return JSON.parse(wasm.UTF8ToString(ptr)); }
-            finally { wasm._freeString(ptr); }
-        };
-        const triangles = panel.triangles;
-        const ptr = wasm._malloc(triangles.length * 12);
-        try {
-            triangles.forEach(({ n, j, type }, i) => {
-                wasm.setValue(ptr + i * 12, n, 'i32');
-                wasm.setValue(ptr + i * 12 + 4, j, 'i32');
-                wasm.setValue(ptr + i * 12 + 8, type, 'i32');
-            });
-            if (read(wasm._initFromTriangles(ptr, 3 * triangles.length)).status !== 'valid') {
-                throw new Error('Invalid region: ' + panel.file);
-            }
-        } finally { wasm._free(ptr); }
-        read(wasm._initCFTP());
-        panel.bounds = read(wasm._getGridBounds());
-        panel.black = triangles.filter(t => t.type === 1);
-        const { size, strideJ } = panel.bounds;
-        function copyGrid(addr) {
-            if (!addr) throw new Error('Missing extremal state');
-            try { return Int32Array.from({ length: size }, (_, i) => wasm.getValue(addr + i * 4, 'i32')); }
-            finally { wasm._free(addr); }
-        }
-        // Start close to the measured coupling times for these fixed regions.
-        // A failed coupling still doubles backwards and replays the suffix.
-        panel.input = { strideJ, initialSteps: 2 ** Math.ceil(Math.log2(size)),
-            minGrid: copyGrid(wasm._getCFTPMinGridData()),
-            maxGrid: copyGrid(wasm._getCFTPMaxGridData()) };
-    }
-
     function paint({ canvas, ctx, dimers, angle }) {
         if (dimers) return draw(ctx, canvas, dimers, colors, angle);
         const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -163,20 +123,16 @@ async function initArcticCircleSim() {
     }
 
     function sample(panel, signal) {
-        if (!panel.input) prepare(panel);
-        function finish({ grid }) {
+        const finish = grid => {
             if (signal.aborted) return;
-            panel.dimers = sampler.gridToDimers(grid, panel.bounds, panel.black);
+            panel.dimers = panel.region.dimers(grid);
             paint(panel);
-        }
-        if (window.slideEngine.mode === 'print' || typeof Worker === 'undefined') {
-            finish(sampler.sampleUniformLozenges(panel.input));
-            return;
-        }
-        sampler.sampleInWorkers(panel.input, { signal, onSample: finish }).catch(error => {
+        };
+        if (!sampler.canRunWorker) return finish(panel.region.draw());
+        panel.region.drawInWorker(signal).then(finish, error => {
             if (signal.aborted) return;
             console.warn('Arctic worker unavailable, sampling locally', error);
-            finish(sampler.sampleUniformLozenges(panel.input));
+            finish(panel.region.draw());
         });
     }
 
@@ -196,9 +152,6 @@ async function initArcticCircleSim() {
         }
     }
 
-    if (!window.slideEngine) {
-        await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
-    }
     window.addEventListener('resize', () => { if (visit) show(); });
     window.slideEngine.registerSimulation('surfaces-arctic', {
         onSlideEnter: show,
@@ -210,9 +163,4 @@ async function initArcticCircleSim() {
     }, 0);
 }
 
-function startArcticSlide() {
-    initArcticCircleSim().catch(err => console.error('Arctic circle:', err));
-}
-
-if (typeof LozengeModule !== 'undefined') startArcticSlide();
-else window.addEventListener('wasm-loaded', startArcticSlide, { once: true });
+initArcticCircleSim().catch(err => console.error('Arctic circle:', err));

@@ -3,24 +3,22 @@
     <div class="lk-live lk-col" style="--x:4.69;--y:9.2;--w:90.62;--h:45;--fs:1.8;">
         <div class="lk-stage" style="height: calc(32 * var(--u));">
             <canvas id="limit-shape-3d-canvas"></canvas>
-            <div id="limit-shape-presampled-label" class="lk-badge" style="opacity: 0; transition: opacity 0.5s;">pre-sampled</div>
         </div>
-        <div id="limit-shape-3d-status" style="height: calc(1.8 * var(--u)); font-size: calc(1.25 * var(--u)); text-align: center;"></div>
+        <div id="limit-shape-3d-status" role="status" style="height: calc(1.8 * var(--u)); font-size: calc(1.5 * var(--u)); text-align: center;"></div>
         <div id="limit-shape-panels" style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(1.5 * var(--u)); opacity: 0; transition: opacity 0.5s;">
             <div class="lk-card">
                 <span class="lk-h">Concentration</span> <span class="cite">[Cohn–Kenyon–Propp 2000]</span><br>
                 As the mesh goes to zero, the random surface concentrates around a <strong>deterministic limit shape</strong>.
             </div>
             <div class="lk-card">
-                Entropy against the boundary conditions bends the surface: even for uniformly random tilings, the limit shape is <strong>not flat</strong>.
-                It also contains <strong>flat facets</strong> parallel to the coordinate planes.
+                Although all tilings are equally likely, the limit shape is <strong>curved</strong>. For this boundary it also has <strong>flat facets</strong>.
             </div>
         </div>
     </div>
     <aside class="notes">
         <p>Leonid Petrov, 06:00&ndash;07:30 (01:30)</p>
         <p>Click: one uniformly chosen surface. Imagine taking another sample. Which features would you trust to occur in both? Click: rotate. The microscopic tiles change from sample to sample, but the overall shape does not.</p>
-        <p>Click: a much larger sample, computed in advance. Click: stop and look. If distances and heights are both divided by the size, the stepped surface concentrates around a deterministic limit.</p>
+        <p>Click to see a fresh draw with the same outline and a much finer mesh. Click again to stop and look. If distances and heights are both divided by the size, the stepped surface concentrates around a deterministic limit.</p>
         <p>Click. The limit is curved, although every tiling has the same probability, and it has flat frozen facets where only one type of lozenge survives. We want the curve that separates the facets from the curved part.</p>
     </aside>
 </section>

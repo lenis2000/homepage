@@ -1,5 +1,5 @@
 /**
- * From Paths to 3D: Asymmetric hexagon a×12×9 with WASM CFTP sampling
+ * From Paths to 3D: Asymmetric hexagon a×12×9 with uniform CFTP sampling
  * Two simulations: 3D hexagon (Three.js) + Snowflake (2D Canvas)
  */
 
@@ -12,20 +12,8 @@ function init2to3dHexagonSim() {
         const descEl = document.getElementById('bridge-description');
         if (!canvas) return;
 
-        // Wait for LozengeModule to be available
-        if (typeof LozengeModule === 'undefined') {
-            console.error('LozengeModule not loaded');
-            return;
-        }
-
-        // Create our own WASM instance (isolated from other slides)
-        const wasm = await LozengeModule();
-
-        // WASM interface
-        const initFromTriangles = wasm.cwrap('initFromTriangles', 'number', ['number', 'number']);
-        const runCFTP = wasm.cwrap('runCFTP', 'number', []);
-        const exportDimersWasm = wasm.cwrap('exportDimers', 'number', []);
-        const freeString = wasm.cwrap('freeString', null, ['number']);
+        const sampler = await lakeLozenges;
+        const snowflake = await init2to3dSnowflakeSim(sampler);
 
         // Parameters: a x B x C hexagon (a varies 1-9)
         const B = 12, C = 9;
@@ -35,99 +23,6 @@ function init2to3dHexagonSim() {
         // Colors (IPAM scheme)
         const IPAM = ColorSchemes.find(s => s.name === 'IPAM').colors;  // green, blue, black, light gray
         const colors = [IPAM[1], IPAM[2], IPAM[0]];
-
-        // Triangle geometry helpers
-        const slope = 1 / Math.sqrt(3);
-        const deltaC = 2 / Math.sqrt(3);
-
-        function getVertex(n, j) { return { x: n, y: slope * n + j * deltaC }; }
-
-        function getRightTriangleCentroid(n, j) {
-            const v1 = getVertex(n, j), v2 = getVertex(n, j - 1), v3 = getVertex(n + 1, j - 1);
-            return { x: (v1.x + v2.x + v3.x) / 3, y: (v1.y + v2.y + v3.y) / 3 };
-        }
-        function getLeftTriangleCentroid(n, j) {
-            const v1 = getVertex(n, j), v2 = getVertex(n + 1, j), v3 = getVertex(n + 1, j - 1);
-            return { x: (v1.x + v2.x + v3.x) / 3, y: (v1.y + v2.y + v3.y) / 3 };
-        }
-
-        function pointInPolygon(x, y, polygon) {
-            if (polygon.length < 3) return false;
-            let inside = false;
-            for (let i = 0, pj = polygon.length - 1; i < polygon.length; pj = i++) {
-                const xi = polygon[i].x, yi = polygon[i].y;
-                const xj = polygon[pj].x, yj = polygon[pj].y;
-                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) {
-                    inside = !inside;
-                }
-            }
-            return inside;
-        }
-
-        // Generate triangles for a×b×c hexagon and pass to WASM
-        function generateHexagonTriangles(a, b, c) {
-            const directions = [[1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1]];
-            const sideLengths = [a, b, c, a, b, c];
-            const boundary = [];
-            let bn = 0, bj = 0;
-            for (let dir = 0; dir < 6; dir++) {
-                for (let step = 0; step < sideLengths[dir]; step++) {
-                    boundary.push(getVertex(bn, bj));
-                    bn += directions[dir][0];
-                    bj += directions[dir][1];
-                }
-            }
-
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            for (const v of boundary) {
-                minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
-                minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
-            }
-            const searchMinN = Math.floor(minX) - 2;
-            const searchMaxN = Math.ceil(maxX) + 2;
-            const nRange = searchMaxN - searchMinN;
-            const searchMinJ = Math.floor(minY / deltaC) - nRange - 5;
-            const searchMaxJ = Math.ceil(maxY / deltaC) + nRange + 5;
-
-            const triangleArr = [];
-            for (let n = searchMinN; n <= searchMaxN; n++) {
-                for (let j = searchMinJ; j <= searchMaxJ; j++) {
-                    const rc = getRightTriangleCentroid(n, j);
-                    if (pointInPolygon(rc.x, rc.y, boundary)) {
-                        triangleArr.push(n, j, 1);
-                    }
-                    const lc = getLeftTriangleCentroid(n, j);
-                    if (pointInPolygon(lc.x, lc.y, boundary)) {
-                        triangleArr.push(n, j, 2);
-                    }
-                }
-            }
-            return triangleArr;
-        }
-
-        // Initialize WASM with hexagon and run CFTP
-        function sampleHexagon(a, b, c) {
-            const triangleArr = generateHexagonTriangles(a, b, c);
-
-            const dataPtr = wasm._malloc(triangleArr.length * 4);
-            for (let i = 0; i < triangleArr.length; i++) {
-                wasm.setValue(dataPtr + i * 4, triangleArr[i], 'i32');
-            }
-
-            const initPtr = initFromTriangles(dataPtr, triangleArr.length);
-            freeString(initPtr);
-            wasm._free(dataPtr);
-
-            const cftpPtr = runCFTP();
-            freeString(cftpPtr);
-
-            const dimersPtr = exportDimersWasm();
-            const dimersJson = wasm.UTF8ToString(dimersPtr);
-            freeString(dimersPtr);
-
-            const parsed = JSON.parse(dimersJson);
-            currentDimers = parsed.dimers || [];
-        }
 
         // ===== THREE.JS RENDERING (LAZY LOADED) =====
         let scene = null;
@@ -145,7 +40,7 @@ function init2to3dHexagonSim() {
             scene = new THREE.Scene();
             scene.background = new THREE.Color(0xffffff);
 
-            renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: window.slideEngine.mode === 'print' });
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
             aspect = canvas.clientWidth / canvas.clientHeight || 1;
@@ -673,7 +568,7 @@ function init2to3dHexagonSim() {
         let renderMode = 'standard';
 
         function regenerate() {
-            sampleHexagon(currentA, B, C);
+            currentDimers = sampler.hexagon(currentA, B, C);
             if (renderMode === 'lego') buildLegoGeometry();
             else buildGeometry();
             descEl.innerHTML = `surface in <span id="bridge-box-size">${currentA} × 12 × 9</span> box`;
@@ -761,20 +656,8 @@ function init2to3dHexagonSim() {
 
             show('snowflake-title', step >= 4);
             const snowflakeDescEl = document.getElementById('snowflake-description');
-            if (!window.bridgeSnowflake) return;
-            if (step < 4) {
-                if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                window.bridgeSnowflake.clear();
-            } else if (step === 4) {
-                if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                window.bridgeSnowflake.showRegion();
-            } else if (forward) {
-                if (snowflakeDescEl) snowflakeDescEl.textContent = 'picking one uniformly at random...';
-                setTimeout(() => {
-                    window.bridgeSnowflake.regenerate();
-                    if (snowflakeDescEl) snowflakeDescEl.textContent = 'picking one uniformly at random... done';
-                }, 50);
-            }
+            if (snowflakeDescEl) snowflakeDescEl.textContent = step === 5 ? 'A uniform random tiling' : '';
+            snowflake.show(step);
         }
 
         // Register with slide engine
@@ -786,27 +669,13 @@ function init2to3dHexagonSim() {
                     steps: 5,
                     onSlideEnter() {
                         initThreeJS();
-                        for (const id of ['macmahon-text', 'macmahon-example', 'macmahon-z', 'snowflake-title']) {
-                            const el = document.getElementById(id);
-                            if (el) el.style.opacity = '0';
-                        }
-                        const snowflakeDescEl = document.getElementById('snowflake-description');
-                        if (snowflakeDescEl) snowflakeDescEl.textContent = '';
-                        renderMode = 'standard';
-                        currentA = 4;
+                        lakeSurfaces.then(surface => surface.warm());
+                        currentDimers = [];
                         needsCenterCamera = true;
-                        stopAutoRotate();
-
-                        setTimeout(() => {
-                            resize();
-                            regenerate();
-                            if (renderer) renderer.render(scene, camera);
-                            if (window.bridgeSnowflake) {
-                                window.bridgeSnowflake.resize();
-                                window.bridgeSnowflake.render();
-                            }
-                        }, 50);
-                        start();
+                        resize();
+                        snowflake.resize();
+                        setBuild(0, false);
+                        if (window.slideEngine.mode !== 'print') start();
                     },
                     onSlideLeave() {
                         stopAutoRotate();
@@ -828,211 +697,103 @@ function init2to3dHexagonSim() {
 }
 
 // ===== Snowflake Visualization (2D Canvas) =====
-function init2to3dSnowflakeSim() {
-    (async function() {
-        'use strict';
+async function init2to3dSnowflakeSim(sampler) {
+    'use strict';
 
-        const canvas = document.getElementById('bridge-snowflake-canvas');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
+    const canvas = document.getElementById('bridge-snowflake-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
 
-        // Wait for LozengeModule
-        if (typeof LozengeModule === 'undefined') {
-            console.error('LozengeModule not loaded');
-            return;
+    const region = await sampler.load('big_snoflake');
+    let currentDimers = [];
+    const IPAM = ColorSchemes.find(s => s.name === 'IPAM').colors;  // green, blue, black, light gray
+    const colors = [IPAM[1], IPAM[2], IPAM[0]];
+
+    const slope = 1 / Math.sqrt(3);
+    const deltaC = 2 / Math.sqrt(3);
+    function getVertex(n, j) { return { x: n, y: slope * n + j * deltaC }; }
+
+    function getLozengeVerts(dimer) {
+        const { bn, bj, t } = dimer;
+        if (t === 0) {
+            return [getVertex(bn, bj), getVertex(bn+1, bj), getVertex(bn+1, bj-1), getVertex(bn, bj-1)];
+        } else if (t === 1) {
+            return [getVertex(bn, bj), getVertex(bn+1, bj-1), getVertex(bn+1, bj-2), getVertex(bn, bj-1)];
+        } else {
+            return [getVertex(bn-1, bj), getVertex(bn, bj), getVertex(bn+1, bj-1), getVertex(bn, bj-1)];
         }
+    }
 
-        // Create separate WASM instance for snowflake
-        const wasm = await LozengeModule();
-        const initFromTriangles = wasm.cwrap('initFromTriangles', 'number', ['number', 'number']);
-        const runCFTP = wasm.cwrap('runCFTP', 'number', []);
-        const exportDimersWasm = wasm.cwrap('exportDimers', 'number', []);
-        const freeString = wasm.cwrap('freeString', null, ['number']);
+    function toCanvas(x, y, centerX, centerY, scale) {
+        return [centerX + x * scale, centerY - y * scale];
+    }
 
-        // Load snowflake triangles
-        let snowflakeTriangles = null;
-        try {
-            const resp = await fetch('/letters/big_snoflake.json');
-            const data = await resp.json();
-            snowflakeTriangles = data.triangles;
-        } catch (e) {
-            return;
-        }
-
-        let currentDimers = [];
-        const IPAM = ColorSchemes.find(s => s.name === 'IPAM').colors;  // green, blue, black, light gray
-        const colors = [IPAM[1], IPAM[2], IPAM[0]];
-
-        const slope = 1 / Math.sqrt(3);
-        const deltaC = 2 / Math.sqrt(3);
-        function getVertex(n, j) { return { x: n, y: slope * n + j * deltaC }; }
-
-        function getLozengeVerts(dimer) {
-            const { bn, bj, t } = dimer;
-            if (t === 0) {
-                return [getVertex(bn, bj), getVertex(bn+1, bj), getVertex(bn+1, bj-1), getVertex(bn, bj-1)];
-            } else if (t === 1) {
-                return [getVertex(bn, bj), getVertex(bn+1, bj-1), getVertex(bn+1, bj-2), getVertex(bn, bj-1)];
-            } else {
-                return [getVertex(bn-1, bj), getVertex(bn, bj), getVertex(bn+1, bj-1), getVertex(bn, bj-1)];
+    function computeBounds() {
+        if (currentDimers.length === 0) return { minX: -50, maxX: 50, minY: -50, maxY: 50 };
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const d of currentDimers) {
+            const verts = getLozengeVerts(d);
+            for (const v of verts) {
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
             }
         }
+        return { minX, maxX, minY, maxY };
+    }
 
-        function toCanvas(x, y, centerX, centerY, scale) {
-            return [centerX + x * scale, centerY - y * scale];
-        }
+    function resize() {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (w === 0 || h === 0) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    window.addEventListener('resize', () => { resize(); draw(); });
 
-        function computeBounds() {
-            if (currentDimers.length === 0) return { minX: -50, maxX: 50, minY: -50, maxY: 50 };
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            for (const d of currentDimers) {
-                const verts = getLozengeVerts(d);
-                for (const v of verts) {
-                    if (v.x < minX) minX = v.x;
-                    if (v.x > maxX) maxX = v.x;
-                    if (v.y < minY) minY = v.y;
-                    if (v.y > maxY) maxY = v.y;
-                }
+    function draw() {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+
+        if (currentDimers.length === 0) return;
+
+        const bounds = computeBounds();
+        const worldW = bounds.maxX - bounds.minX;
+        const worldH = bounds.maxY - bounds.minY;
+        const padding = 0.1;
+        const scale = Math.min(w / (worldW * (1 + padding)), h / (worldH * (1 + padding)));
+        const centerX = w / 2 - (bounds.minX + bounds.maxX) / 2 * scale;
+        const centerY = h / 2 + (bounds.minY + bounds.maxY) / 2 * scale;
+
+        for (const d of currentDimers) {
+            const verts = getLozengeVerts(d);
+            const canvasVerts = verts.map(v => toCanvas(v.x, v.y, centerX, centerY, scale));
+
+            ctx.fillStyle = colors[d.t];
+            ctx.beginPath();
+            ctx.moveTo(canvasVerts[0][0], canvasVerts[0][1]);
+            for (let i = 1; i < canvasVerts.length; i++) {
+                ctx.lineTo(canvasVerts[i][0], canvasVerts[i][1]);
             }
-            return { minX, maxX, minY, maxY };
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = '#222222';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
         }
+    }
 
-        function resize() {
-            const w = canvas.clientWidth, h = canvas.clientHeight;
-            if (w === 0 || h === 0) return;
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            canvas.width = w * dpr;
-            canvas.height = h * dpr;
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        }
-        resize();
-        window.addEventListener('resize', () => { resize(); draw(); });
-
-        function draw() {
-            const w = canvas.clientWidth, h = canvas.clientHeight;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, w, h);
-
-            if (currentDimers.length === 0) return;
-
-            const bounds = computeBounds();
-            const worldW = bounds.maxX - bounds.minX;
-            const worldH = bounds.maxY - bounds.minY;
-            const padding = 0.1;
-            const scale = Math.min(w / (worldW * (1 + padding)), h / (worldH * (1 + padding)));
-            const centerX = w / 2 - (bounds.minX + bounds.maxX) / 2 * scale;
-            const centerY = h / 2 + (bounds.minY + bounds.maxY) / 2 * scale;
-
-            for (const d of currentDimers) {
-                const verts = getLozengeVerts(d);
-                const canvasVerts = verts.map(v => toCanvas(v.x, v.y, centerX, centerY, scale));
-
-                ctx.fillStyle = colors[d.t];
-                ctx.beginPath();
-                ctx.moveTo(canvasVerts[0][0], canvasVerts[0][1]);
-                for (let i = 1; i < canvasVerts.length; i++) {
-                    ctx.lineTo(canvasVerts[i][0], canvasVerts[i][1]);
-                }
-                ctx.closePath();
-                ctx.fill();
-
-                ctx.strokeStyle = '#222222';
-                ctx.lineWidth = 0.5;
-                ctx.stroke();
-            }
-        }
-
-        function getMinimalTiling() {
-            if (!snowflakeTriangles) {
-                currentDimers = [];
-                return;
-            }
-
-            const triArr = [];
-            for (const tri of snowflakeTriangles) {
-                triArr.push(tri.n, tri.j, tri.type);
-            }
-
-            const ptr = wasm._malloc(triArr.length * 4);
-            for (let i = 0; i < triArr.length; i++) {
-                wasm.setValue(ptr + i * 4, triArr[i], 'i32');
-            }
-
-            initFromTriangles(ptr, triArr.length);
-            wasm._free(ptr);
-
-            const strPtr = exportDimersWasm();
-            const jsonStr = wasm.UTF8ToString(strPtr);
-            freeString(strPtr);
-
-            try {
-                const parsed = JSON.parse(jsonStr);
-                currentDimers = Array.isArray(parsed.dimers) ? parsed.dimers : [];
-            } catch (e) {
-                currentDimers = [];
-            }
-        }
-
-        function sampleSnowflake() {
-            if (!snowflakeTriangles) {
-                currentDimers = [];
-                return;
-            }
-
-            runCFTP();
-
-            const strPtr = exportDimersWasm();
-            const jsonStr = wasm.UTF8ToString(strPtr);
-            freeString(strPtr);
-
-            try {
-                const parsed = JSON.parse(jsonStr);
-                currentDimers = Array.isArray(parsed.dimers) ? parsed.dimers : [];
-            } catch (e) {
-                currentDimers = [];
-            }
-        }
-
-        let hasSampled = false;
-
-        function showRegion() {
-            getMinimalTiling();
-            draw();
-        }
-
-        function regenerate() {
-            sampleSnowflake();
-            draw();
-            hasSampled = true;
-        }
-
-        function clear() {
-            currentDimers = [];
-            hasSampled = false;
-            const w = canvas.clientWidth, h = canvas.clientHeight;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, w, h);
-        }
-
-        // Expose for step control
-        window.bridgeSnowflake = {
-            showRegion,
-            regenerate,
-            resize,
-            clear,
-            render: draw,
-            hasSampled: () => hasSampled
-        };
-    })();
+    function show(step) {
+        if (step < 4) currentDimers = [];
+        else currentDimers = region.dimers(step === 4 ? region.minGrid : region.draw());
+        draw();
+    }
+    return { resize, show };
 }
 
-// Initialize when WASM is loaded
-if (typeof LozengeModule !== 'undefined') {
-    init2to3dHexagonSim();
-    init2to3dSnowflakeSim();
-} else {
-    window.addEventListener('wasm-loaded', () => {
-        init2to3dHexagonSim();
-        init2to3dSnowflakeSim();
-    }, { once: true });
-}
+init2to3dHexagonSim();

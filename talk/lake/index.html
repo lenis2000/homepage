@@ -10,29 +10,10 @@ description: "Joint talk by Greta Panova and Leonid Petrov (IPAM reunion confere
 <!-- Simulation dependencies (colorschemes.js is loaded by the slides layout) -->
 <script src="/js/three.min.js"></script>
 <script src="/js/OrbitControls.js"></script>
-<script src="js/OBJLoader.js"></script>
-
-<!-- The lozenge sampler: the threaded build if SharedArrayBuffer is available -->
-<script>
-window.VISUAL_THREADED = typeof SharedArrayBuffer !== 'undefined';
-window.VISUAL_WEBGPU = !!navigator.gpu;
-
-function loadScript(src) {
-    return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = src;
-        script.onload = resolve;
-        script.onerror = reject;
-        document.head.appendChild(script);
-    });
-}
-
-loadScript('/talk/visual/sim/visual-lozenge' + (window.VISUAL_THREADED ? '-threaded' : '') + '.js').then(() => {
-    loadScript('/js/webgpu-lozenge-engine.js')
-        .catch(e => console.log('WebGPU lozenge engine not available'))
-        .finally(() => window.dispatchEvent(new Event('wasm-loaded')));
-});
-</script>
+<!-- WASM prepares the extremal matchings. The uniform draws use lozenge-cftp.js. -->
+<script src="/talk/visual/sim/visual-lozenge.js" defer></script>
+<script src="js/lozenge-sampler.js?v={{ site.time | date: '%s' }}" defer></script>
+<script src="js/lozenge-surface.js?v={{ site.time | date: '%s' }}" defer></script>
 
 <!-- ==================== SLIDES ==================== -->
 <link rel="stylesheet" href="{{ site.url }}/css/lake-slides.css?v={{ site.time | date: '%s' }}">

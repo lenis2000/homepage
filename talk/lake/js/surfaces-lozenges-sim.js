@@ -10,88 +10,11 @@ function initLozIntroSim() {
         const hexCanvas = document.getElementById('li-hex-canvas');
         if (!cubeCanvas || !hexCanvas) return;
 
-        // Wait for LozengeModule
-        if (typeof LozengeModule === 'undefined') {
-            console.error('[lozenges-intro] LozengeModule not loaded');
-            return;
-        }
-
-        const wasm = await LozengeModule();
-        const initFromTriangles = wasm.cwrap('initFromTriangles', 'number', ['number', 'number']);
-        const runCFTP = wasm.cwrap('runCFTP', 'number', []);
-        const exportDimersWasm = wasm.cwrap('exportDimers', 'number', []);
-        const freeString = wasm.cwrap('freeString', null, ['number']);
+        const sampler = await lakeLozenges;
 
         // IPAM colors
         const IPAM = ColorSchemes.find(s => s.name === 'IPAM').colors;  // green, blue, black, light gray
         const LOZENGE_COLORS = [IPAM[1], IPAM[2], IPAM[0]];
-
-        // ===== Shared geometry helpers (from 2to3d-sim) =====
-        const slope = 1 / Math.sqrt(3);
-        const deltaC = 2 / Math.sqrt(3);
-        function getVertex(n, j) { return { x: n, y: slope * n + j * deltaC }; }
-        function getRightTriangleCentroid(n, j) {
-            const v1 = getVertex(n, j), v2 = getVertex(n, j - 1), v3 = getVertex(n + 1, j - 1);
-            return { x: (v1.x + v2.x + v3.x) / 3, y: (v1.y + v2.y + v3.y) / 3 };
-        }
-        function getLeftTriangleCentroid(n, j) {
-            const v1 = getVertex(n, j), v2 = getVertex(n + 1, j), v3 = getVertex(n + 1, j - 1);
-            return { x: (v1.x + v2.x + v3.x) / 3, y: (v1.y + v2.y + v3.y) / 3 };
-        }
-        function pointInPolygon(x, y, polygon) {
-            let inside = false;
-            for (let i = 0, pj = polygon.length - 1; i < polygon.length; pj = i++) {
-                const xi = polygon[i].x, yi = polygon[i].y;
-                const xj = polygon[pj].x, yj = polygon[pj].y;
-                if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi))
-                    inside = !inside;
-            }
-            return inside;
-        }
-
-        function generateHexagonTriangles(a, b, c) {
-            const dirs = [[1,-1],[1,0],[0,1],[-1,1],[-1,0],[0,-1]];
-            const sides = [a, b, c, a, b, c];
-            const boundary = [];
-            let bn = 0, bj = 0;
-            for (let d = 0; d < 6; d++) {
-                for (let s = 0; s < sides[d]; s++) {
-                    boundary.push(getVertex(bn, bj));
-                    bn += dirs[d][0]; bj += dirs[d][1];
-                }
-            }
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-            for (const v of boundary) { minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x); minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y); }
-            const searchMinN = Math.floor(minX) - 2, searchMaxN = Math.ceil(maxX) + 2;
-            const nRange = searchMaxN - searchMinN;
-            const searchMinJ = Math.floor(minY / deltaC) - nRange - 5;
-            const searchMaxJ = Math.ceil(maxY / deltaC) + nRange + 5;
-            const arr = [];
-            for (let n = searchMinN; n <= searchMaxN; n++) {
-                for (let j = searchMinJ; j <= searchMaxJ; j++) {
-                    const rc = getRightTriangleCentroid(n, j);
-                    if (pointInPolygon(rc.x, rc.y, boundary)) arr.push(n, j, 1);
-                    const lc = getLeftTriangleCentroid(n, j);
-                    if (pointInPolygon(lc.x, lc.y, boundary)) arr.push(n, j, 2);
-                }
-            }
-            return arr;
-        }
-
-        function sampleHexagon(a, b, c) {
-            const triArr = generateHexagonTriangles(a, b, c);
-            const dataPtr = wasm._malloc(triArr.length * 4);
-            for (let i = 0; i < triArr.length; i++) wasm.setValue(dataPtr + i * 4, triArr[i], 'i32');
-            const initPtr = initFromTriangles(dataPtr, triArr.length);
-            freeString(initPtr);
-            wasm._free(dataPtr);
-            const cftpPtr = runCFTP();
-            freeString(cftpPtr);
-            const dimersPtr = exportDimersWasm();
-            const json = wasm.UTF8ToString(dimersPtr);
-            freeString(dimersPtr);
-            return (JSON.parse(json).dimers || []);
-        }
 
         function getVertexKeys(d) {
             const { bn, bj, t } = d;
@@ -148,7 +71,7 @@ function initLozIntroSim() {
         function createScene(canvas, frustumSize) {
             const scene = new THREE.Scene();
             scene.background = new THREE.Color(0xffffff);
-            const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: window.slideEngine.mode === 'print' });
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
             const aspect = canvas.clientWidth / canvas.clientHeight || 1;
             const camera = new THREE.OrthographicCamera(
@@ -565,6 +488,7 @@ function initLozIntroSim() {
             if (dimerOverlay) dimerOverlay.visible = step >= 3;
             hexRockStart = step >= 4 ? performance.now() : null;
             if (step < 4) resetHexView();
+            if (hexScene) hexScene.renderer.render(hexScene.scene, hexScene.camera);
             const heightCard = document.getElementById('li-height-card');
             if (heightCard) heightCard.style.opacity = step >= 2 ? '1' : '0';
             const dimerCard = document.getElementById('li-dimer-card');
@@ -580,7 +504,7 @@ function initLozIntroSim() {
             cubeScene = createScene(cubeCanvas, 1.9);
 
             // 1×1×1 hexagon = 3 lozenges (one of each type)
-            const cubeDimers = sampleHexagon(1, 1, 1);
+            const cubeDimers = sampler.hexagon(1, 1, 1);
             const cubeHeights = computeHeights(cubeDimers);
             buildMesh(cubeDimers, cubeHeights, cubeScene.meshGroup);
 
@@ -597,7 +521,7 @@ function initLozIntroSim() {
                 if (!cubeScene || !cubeScene.renderer) return;
                 cubeScene.controls.update();
                 cubeScene.renderer.render(cubeScene.scene, cubeScene.camera);
-                cubeRenderId = requestAnimationFrame(renderLoop);
+                if (window.slideEngine.mode !== 'print') cubeRenderId = requestAnimationFrame(renderLoop);
             }
             renderLoop();
         }
@@ -647,7 +571,7 @@ function initLozIntroSim() {
             hexScene = createScene(hexCanvas, 30);
 
             if (!sampled) {
-                const hexDimers = sampleHexagon(9, 12, 9);
+                const hexDimers = sampler.hexagon(9, 12, 9);
                 const hexHeights = computeHeights(hexDimers);
                 flatGroup = new THREE.Group();
                 buildMesh(hexDimers, hexHeights, flatGroup, true);
@@ -670,7 +594,7 @@ function initLozIntroSim() {
                 rockHexView();
                 hexScene.controls.update();
                 hexScene.renderer.render(hexScene.scene, hexScene.camera);
-                hexRenderId = requestAnimationFrame(renderLoop);
+                if (window.slideEngine.mode !== 'print') hexRenderId = requestAnimationFrame(renderLoop);
             }
             renderLoop();
         }
@@ -706,6 +630,7 @@ function initLozIntroSim() {
                     onStepBack(step) { setBuildStep(step); },
                     reset() { setBuildStep(0); },
                     onSlideEnter() {
+                        lakeSurfaces.then(surface => surface.warm());
                         setBuildStep(0);
                         const tryInit = () => {
                             if (typeof THREE !== 'undefined' && typeof THREE.OrbitControls !== 'undefined') {
@@ -728,9 +653,4 @@ function initLozIntroSim() {
     })();
 }
 
-// Initialize when WASM is loaded
-if (typeof LozengeModule !== 'undefined') {
-    initLozIntroSim();
-} else {
-    window.addEventListener('wasm-loaded', initLozIntroSim, { once: true });
-}
+initLozIntroSim();

@@ -1,41 +1,39 @@
 <section class="slide lk lk-px" id="schur-generating" data-title="The Schur generating function" data-time="12.41667">
     <h2 class="slide-title">The Schur generating function</h2>
-    <div class="lk-box lk-key lk-l" style="--x:4.7;--y:8.1;--w:90.7;--h:3.3;--fs:2.0">The Schur polynomial of a partition \(\lambda\) with \(N\) parts</div>
+    <div class="lk-box lk-key lk-l" style="--x:4.7;--y:8.1;--w:90.7;--h:3.3;--fs:2.0">The Schur polynomial of a partition \(\lambda\), padded with zeros to \(N\) parts</div>
     <div class="lk-box lk-math" style="--x:4.7;--y:11.5;--w:90.7;--h:7.6;--fs:1.72">
         \[s_\lambda(x_1,\ldots,x_N)=\frac{\det\big[x_i^{\lambda_j+N-j}\big]_{i,j=1}^N}{\det\big[x_i^{N-j}\big]_{i,j=1}^N}
         =\sum_{\text{tilings}}\ \prod_{j=1}^N x_j^{(\text{heights in column }j)-(\text{heights in column }j-1)-(j-1)}\]
     </div>
     <div class="lk-box lk-l" style="--x:4.7;--y:19.2;--w:90.7;--h:3.2;--fs:1.85">
-        Heights in a column are summed. At \(x_1=\cdots=x_N=1\) every tiling counts once. Now change only \(x_1\):
+        Sum the heights in each column (column \(0\) is empty). At all \(x_j=1\) each tiling counts once. Now change \(x_1\):
     </div>
     <div class="lk-box lk-math" style="--x:4.7;--y:22.6;--w:90.7;--h:6.2;--fs:1.85">
         \[\frac{s_\lambda(e^{u/\sqrt N},1^{N-1})}{s_\lambda(1^N)}
         =\mathbb E\Big[e^{\,u\cdot(\text{height in column }1)/\sqrt N}\Big]\]
     </div>
     <div class="fragment lk-layer">
-        <div class="lk-box lk-pane" style="--x:4.69;--y:29.2;--w:90.78;--h:8.9"></div>
-        <div class="lk-box lk-l" style="--x:6.1;--y:29.5;--w:37;--h:8.3;--fs:1.8">
+        <div class="lk-box lk-pane" style="--x:4.69;--y:29.1;--w:90.78;--h:9.2"></div>
+        <div class="lk-box lk-l" style="--x:6.1;--y:29.3;--w:88.5;--h:8.9;--fs:1.75">
             <span class="lk-h">A Gaussian limit</span><br>
-            If \(\lambda/N\) has a limiting profile, the height, centered and divided by \(\sqrt N\), is Gaussian.
-        </div>
-        <div class="lk-box lk-math" style="--x:43;--y:29.5;--w:52;--h:8.3;--fs:1.85">
-            \[\frac{s_\lambda(e^{u/\sqrt N},1^{N-1})}{s_\lambda(1^N)}\approx e^{\,\text{center}\cdot u\sqrt N\,+\,\text{variance}\cdot u^2/2}\]
+            For boxes growing in proportion, (height in column \(1\) \(-\) its mean)\(/\sqrt N\) tends to a Gaussian.<br>
+            Mean: the average part of \(\lambda\), zeros included. Standard deviation: a constant times \(\sqrt N\).
         </div>
     </div>
     <div class="fragment lk-layer">
-        <div class="lk-box lk-key lk-l" style="--x:4.7;--y:38.6;--w:90.7;--h:3.3;--fs:1.95">Several columns: for fixed \(k\), the transform factors</div>
+        <div class="lk-box lk-key lk-l" style="--x:4.7;--y:38.6;--w:90.7;--h:3.3;--fs:1.95">Several columns: for fixed \(k\), the transform factors asymptotically</div>
         <div class="lk-box lk-math" style="--x:4.7;--y:42;--w:90.7;--h:6.9;--fs:1.8">
             \[\frac{s_\lambda(e^{u_1/\sqrt N},\ldots,e^{u_k/\sqrt N},1^{N-k})}{s_\lambda(1^N)}
             \approx\prod_{i=1}^k\frac{s_\lambda(e^{u_i/\sqrt N},1^{N-1})}{s_\lambda(1^N)}\]
         </div>
-        <div class="lk-box lk-l" style="--x:4.7;--y:49;--w:90.7;--h:3;--fs:1.8">This determines the joint law of the first \(k\) columns.</div>
+        <div class="lk-box lk-l" style="--x:4.7;--y:49;--w:90.7;--h:3;--fs:1.8">The heights still interlace. What does that suggest?</div>
     </div>
     <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials, Eq. (1.1), Cor. 3.12 and Props. 4.3, 4.8, 5.5.</div>
     <aside class="notes">
         <p>Greta Panova, 12:25&ndash;14:10 (01:45)</p>
-        <p>The Schur polynomial of a partition \(\lambda\) has two descriptions: a ratio of determinants, and a sum over the tilings with teeth \(\lambda\). In the sum, variable \(x_j\) carries the total height in column \(j\) minus the total in column \(j-1\), minus \(j-1\). At all ones every tiling counts once: \(s_\lambda(1^N)\) is the number of tilings. For the box this is MacMahon&rsquo;s number.</p>
+        <p>The Schur polynomial of a partition \(\lambda\) has two descriptions: a ratio of determinants, and a sum over the tilings with teeth \(\lambda\), with \(\lambda\) padded by zeros to \(N\) parts. In the sum, variable \(x_j\) carries the total height in column \(j\) minus the total in column \(j-1\), minus \(j-1\); column zero is empty. At all ones every tiling counts once: \(s_\lambda(1^N)\) is the number of tilings. For the box this is MacMahon&rsquo;s number.</p>
         <p>Now change only the first variable. Column one has a single lozenge, and \(x_1\) carries its height. Setting \(x_1=e^{u/\sqrt N}\) and dividing by the count gives the moment generating function of that height, divided by \(\sqrt N\), for a uniform tiling.</p>
-        <p>Click. Suppose \(\lambda/N\) has a limiting profile, as for a box growing in proportion. A saddle point calculation shows that the transform is asymptotically Gaussian: a deterministic center times \(u\sqrt N\), plus a variance term.</p>
-        <p>Click. With \(k\) variables changed, the transform factors into one-variable transforms. This determines the joint law of the first \(k\) columns. The positions still interlace. What random object does that suggest?</p>
+        <p>Click. Let the box grow in fixed proportions. A saddle point calculation shows that the transform is asymptotically Gaussian. The mean of the height is the average part of \(\lambda\), zeros included; the standard deviation is a constant times \(\sqrt N\).</p>
+        <p>Click. With \(k\) variables changed, the transform factors asymptotically into one-variable transforms. It sees only column totals, not individual heights. The heights still interlace. What random object does that suggest?</p>
     </aside>
 </section>

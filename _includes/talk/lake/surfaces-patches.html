@@ -8,7 +8,7 @@
                     <li>Approximate the surface by piecewise-planar patches</li>
                     <li>Each patch is a <strong>flat random surface</strong> with a given slope \((s_1, s_2)\): the proportions of two lozenge types; the third is \(1-s_1-s_2\)</li>
                     <li>For a large \(n\times n\) patch with this slope, \(\log(\#\,\text{surfaces}) = n^2\,\sigma(s_1,s_2) + o(n^2)\)</li>
-                    <li><strong>Not IID Bernoulli!</strong> Unlike 1D coin flips, the 2D patches are <strong>determinantal point processes</strong>: joint occupation probabilities have determinantal form</li>
+                    <li>Tile positions are <strong>dependent</strong>: the probability of seeing given tiles together is a <strong>determinant</strong></li>
                 </ul>
             </div>
             <div class="lk-card">
@@ -38,7 +38,7 @@
     <aside class="notes">
         <p>Leonid Petrov, 07:30&ndash;09:30 (02:00)</p>
         <p>To understand the shape, fix a macroscopic height profile and count how many surfaces look like it. On a small patch the surface is close to a plane. The slope of the plane is the pair of proportions of two lozenge types; the third proportion is what is left. Clicks 1 to 4: patches of different slopes. A slope with all three lozenges admits many more microscopic choices than a frozen slope with one.</p>
-        <p>For a large n by n patch with a given slope, the logarithm of the number of surfaces is n squared times sigma. Sigma is explicit, through the Lobachevsky function. The patches are not independent coin flips: they are determinantal.</p>
+        <p>For a large n by n patch with a given slope, the logarithm of the number of surfaces is n squared times sigma. Sigma is explicit, through the Lobachevsky function. The tiles are not independent: the probability of seeing given tiles together is a determinant.</p>
         <p>The boundary constrains which slopes can occur together. The height profile with the most surfaces wins: the limit shape maximizes the integral of sigma. Click 5: the patches seen on the large surface. Click 6: zoom out.</p>
     </aside>
 </section>

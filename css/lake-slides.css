@@ -574,3 +574,8 @@
   outline: calc(0.15 * var(--u)) solid var(--slide-accent);
   outline-offset: calc(0.15 * var(--u));
 }
+
+#ac-frozen-pane strong,
+#ac-liquid-pane strong {
+  display: block;
+}

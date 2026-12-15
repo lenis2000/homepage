@@ -52,12 +52,12 @@
     <div class="lk-box lk-math" style="--x:70.975;--y:11.75;--w:8.6;--h:4.6;--fs:2.08;color:#282d33">\(\bullet\)</div>
     <div class="lk-box lk-math" style="--x:82.325;--y:11.75;--w:8.6;--h:4.6;--fs:2.08;color:#282d33">\(\bullet\)</div>
     <div class="fragment lk-layer">
-        <div class="lk-box lk-pane" style="--x:4.69;--y:31.95;--w:90.78;--h:8.35"></div>
-        <div class="lk-box lk-l" style="--x:6.1;--y:32.4;--w:88.6;--h:7.4;--fs:2.05">
-            Center each height and divide by \(\sqrt N\). The \(k(k+1)/2\) heights in the first \(k\) columns converge <span class="lk-h">jointly</span> to the eigenvalues of the nested top-left corners of one \(k\times k\) GUE matrix.
+        <div class="lk-box lk-pane" style="--x:4.69;--y:31.95;--w:90.78;--h:9.1"></div>
+        <div class="lk-box lk-l" style="--x:6.1;--y:32.2;--w:88.6;--h:8.6;--fs:1.9">
+            Subtract the mean of the column-\(1\) height and divide by its standard deviation. Then the \(k(k+1)/2\) heights in the first \(k\) columns converge <span class="lk-h">jointly</span> to the eigenvalues of the nested top-left corners of one \(k\times k\) GUE matrix.
         </div>
-        <div class="lk-box lk-l" style="--x:4.7;--y:41.2;--w:90.65;--h:6.5;--fs:1.95">
-            Fix \(k\). The assumption: \(\lambda/N\) has a limiting profile, for example the \(a\times b\times c\) box with \(a\), \(b\), \(c\) growing in proportion to \(N\).
+        <div class="lk-box lk-l" style="--x:4.7;--y:41.7;--w:90.65;--h:6.5;--fs:1.95">
+            Fix \(k\). For example, the \(a\times b\times c\) box with \(a\), \(b\), \(c\) growing in proportion to \(N\).
         </div>
     </div>
     <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials, Thm. 1.7 and Cor. 1.8.</div>
@@ -65,7 +65,7 @@
         <p>Greta Panova, 14:10&ndash;15:50 (01:40)</p>
         <p>Take a four by four Hermitian matrix from the Gaussian unitary ensemble, or GUE. The diagonal entries are standard real Gaussians. Above the diagonal the real and imaginary parts are centered Gaussians of variance one half. All these variables are independent. Below the diagonal take complex conjugates.</p>
         <p>Start at the bottom of the triangle. The red square is one entry, its own eigenvalue. The green square has two eigenvalues, one on either side of it. Enlarge to the blue square and then the full matrix. Read each row from largest to smallest. All ten numbers interlace, and they come from the same matrix.</p>
-        <p>Click. Keep \(k\) fixed as \(N\) grows, and let \(\lambda/N\) approach a limiting profile. Center each height and divide by \(\sqrt N\). The center and the scale come from the profile, through the generating function.</p>
-        <p>The Schur generating function identifies the limit of row \(k\) of this triangle. Given that row, the smaller rows are uniform on interlacing arrays. For GUE corners this uniformity is exact. Passing from discrete to continuous arrays gives joint convergence. Leonid will take us along the boundary.</p>
+        <p>Click. Keep \(k\) fixed as the box grows in proportion. Subtract the mean of the column-one height and divide by its standard deviation, from the previous slide; dividing by \(\sqrt N\) alone would give a GUE scaled by a constant. Row sums of eigenvalues are traces, and their successive differences are the independent Gaussian diagonal entries.</p>
+        <p>Gorin and Panova show that the limiting transform identifies row \(k\) of this triangle. Given that row, the smaller rows are uniform over interlacing arrays, discrete for tilings and continuous for GUE. For GUE corners this uniformity is exact. Passing from discrete to continuous arrays gives joint convergence. Leonid will take us along the boundary.</p>
     </aside>
 </section>

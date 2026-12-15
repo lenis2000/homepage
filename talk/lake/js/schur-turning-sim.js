@@ -22,44 +22,6 @@
     const x = n => 7 + n * dx;
     const y = (n, j) => 37.95 - side * (j + n / 2);
 
-    // In a vertical strip the right-facing triangles use its left edge,
-    // the left-facing triangles its right edge. Indices agree with Part II.
-    function hexagon() {
-        const data = [];
-        for (let n = 0; n < N; n++) {
-            for (const type of [1, 2]) {
-                const column = n + type - 1;
-                const bottom = -Math.min(column, a);
-                const top = c - Math.max(0, column - b);
-                for (let j = bottom + 1; j <= top; j++) data.push(n, j, type);
-            }
-        }
-        return data;
-    }
-
-    function makeSampler(wasm) {
-        const init = wasm.cwrap('initFromTriangles', 'number', ['number', 'number']);
-        const run = wasm.cwrap('runCFTP', 'number', []);
-        const exportDimers = wasm.cwrap('exportDimers', 'number', []);
-        const free = wasm.cwrap('freeString', null, ['number']);
-        function read(ptr) {
-            try { return JSON.parse(wasm.UTF8ToString(ptr)); }
-            finally { free(ptr); }
-        }
-        const data = hexagon();
-        const ptr = wasm._malloc(4 * data.length);
-        try {
-            data.forEach((v, i) => wasm.setValue(ptr + 4 * i, v, 'i32'));
-            if (read(init(ptr, data.length)).status !== 'valid') throw Error('Invalid hexagon');
-        } finally {
-            wasm._free(ptr);
-        }
-        return function sample() {
-            if (read(run()).status !== 'cftp_complete') throw Error('Sampling did not finish');
-            return read(exportDimers()).dimers;
-        };
-    }
-
     function tilePath({ bn: n, bj: j, t }) {
         const vertices = t === 0 ? [[n,j], [n+1,j], [n+1,j-1], [n,j-1]]
             : t === 1 ? [[n,j], [n+1,j-1], [n+1,j-2], [n,j-1]]
@@ -117,24 +79,24 @@
         });
     }
 
-    // One CFTP draw from this sampler. Use the same example on the projector,
-    // in the presenter preview and in print, even before the WASM has loaded.
-    // Each string gives the orientations of one strip's black triangles,
-    // in order from bottom to top, as in hexagon().
-    const opening = [
-        '111100000', '1100211110', '10211110020',
-        '121100020020', '0210211021120', '21121102000220',
-        '211210202100221', '2002020200210212', '22102020200020022',
-        '220212120210020022', '221020221020021022', '202021202121002122',
-        '212002211212110222', '02211210202102122', '0200202121121122',
-        '021020020021122', '00202002111022', '0020211000212',
-        '002110200002', '00002021111', '0000211111'
-    ].flatMap((strip, bn) => Array.from(strip, (t, i) => ({
-        bn, bj: i + 1 - Math.min(bn, a), t: Number(t)
-    })));
-
-    function register() {
-        let dimers = opening;
+    lakeLozenges.then(sampler => {
+        // Retain the numbered example for reloads and print views opened
+        // from this tab. “Sample again” replaces the matching and its rows.
+        const key = 'lake-schur-turning-' + [a, b, c].join('x');
+        function sample() {
+            const tiles = sampler.hexagon(a, b, c);
+            try { sessionStorage.setItem(key, JSON.stringify(tiles)); }
+            catch { /* Storage is optional. */ }
+            return tiles;
+        }
+        function openingSample() {
+            try {
+                const saved = JSON.parse(sessionStorage.getItem(key));
+                if (Array.isArray(saved) && saved.length === a*b + a*c + b*c) return saved;
+            } catch { /* Draw afresh if the example is unavailable. */ }
+            return sample();
+        }
+        let dimers = openingSample();
         let step = 0;
 
         function draw(stepNumber) {
@@ -169,23 +131,12 @@
             onStepBack: draw
         });
 
-        // Only the talk window needs a sampler. Every click runs CFTP anew.
-        if (window.slideEngine.mode !== 'main') return;
-        button.disabled = true;
-        function enableSampling() {
-            LozengeModule().then(wasm => {
-                const sample = makeSampler(wasm);
-                button.addEventListener('click', event => {
-                    event.stopPropagation();
-                    dimers = sample();
-                    paint();
-                });
-                button.disabled = false;
-            }).catch(error => console.error('[schur-turning]', error));
+        if (window.slideEngine.mode === 'main') {
+            button.addEventListener('click', event => {
+                event.stopPropagation();
+                dimers = sample();
+                paint();
+            });
         }
-        if (typeof LozengeModule !== 'undefined') enableSampling();
-        else window.addEventListener('wasm-loaded', enableSampling, { once: true });
-    }
-    if (window.slideEngine) register();
-    else document.addEventListener('DOMContentLoaded', register, { once: true });
+    });
 })();
