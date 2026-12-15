@@ -1,3 +1,4 @@
+<!-- APPROVED: Do not modify without explicit user request -->
 <section class="slide lk lk-px" id="surfaces-patches" data-title="The limit shape maximizes entropy" data-time="7.5">
     <h2 class="slide-title">The limit shape maximizes entropy</h2>
     <div class="lk-live" style="--x:4.69;--y:9.4;--w:90.62;--h:44.8;--fs:1.55; display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 47fr); gap: calc(2 * var(--u));">
@@ -6,24 +7,28 @@
                 <span class="lk-h">Local patches</span>
                 <ul>
                     <li>Approximate the surface by piecewise-planar patches</li>
-                    <li>Each patch is a <strong>flat random surface</strong> with a given slope \((s_1, s_2)\): the proportions of two lozenge types; the third is \(1-s_1-s_2\)</li>
-                    <li>A large \(n\times n\) patch with boundary heights near a plane of this slope: \(\log(\#\,\text{fillings}) = n^2\,\sigma(s_1,s_2) + o(n^2)\)</li>
-                    <li>Neighbouring patches fill <strong>independently</strong>: counts multiply, logarithms add, giving the integral below</li>
+                    <li data-patch-step="1" hidden>Each patch is a <strong>flat random surface</strong>. Its slope \((s_1,s_2)\) gives the proportions of two lozenge types. The third is \(1-s_1-s_2\)</li>
+                    <li data-patch-step="2" hidden>For an \(n\times n\) patch with boundary heights near a plane of this slope, \(\log(\#\,\text{fillings}) = n^2\,\sigma(s_1,s_2) + o(n^2)\)</li>
                 </ul>
             </div>
-            <div class="lk-card">
-                <span class="lk-h">Variational principle</span> <span class="cite">[Cohn–Kenyon–Propp 2000]</span><br>
-                The limit shape \(z=h(x,y)\) maximizes
-                \[\displaystyle\iint \sigma(\nabla h)\, dx\,dy\]
-                subject to the boundary conditions on \(h(x,y)\)
-            </div>
-            <div class="lk-mute" style="font-size: calc(1.5 * var(--u));">
+            <div class="lk-mute" data-patch-step="3" hidden style="font-size: calc(1.5 * var(--u));">
                 \(\sigma(s_1,s_2) = \tfrac{1}{\pi}\bigl[\Lambda(\pi s_1) + \Lambda(\pi s_2) + \Lambda(\pi (1\!-\!s_1\!-\!s_2))\bigr]\)
-                <div style="height: 0.9em;"></div>
-                \(\Lambda(\theta)=-\!\int_0^\theta \ln|2\sin t|\,dt\) &ensp; <strong>(Lobachevsky function)</strong>
+                <div data-patch-step="4" hidden style="margin-top: 0.6em;">
+                    \(\Lambda(\theta)=-\!\int_0^\theta \ln|2\sin t|\,dt\) &ensp; <strong>(Lobachevsky function)</strong>
+                </div>
+            </div>
+            <div class="lk-card" data-patch-step="5" hidden>
+                <span class="lk-h">Variational principle</span> <span class="cite">[Cohn–Kenyon–Propp 2000]</span><br>
+                Fix the heights along the shared boundaries. Patches fill <strong>independently</strong>, so counts multiply and logarithms add.
+                <div data-patch-step="6" hidden style="margin-top: 0.3em;">
+                    The limit shape \(z=h(x,y)\) maximizes
+                    \[\displaystyle\iint \sigma(\nabla h)\, dx\,dy\]
+                    subject to the boundary conditions on \(h(x,y)\)
+                </div>
             </div>
         </div>
         <div class="lk-col" style="gap: calc(0.8 * var(--u));">
+            <div id="patch-examples" class="lk-h" style="text-align: center; margin-top: calc(0.6 * var(--u));">Examples of local patches:</div>
             <div class="lk-stage" style="flex: 1;">
                 <canvas id="energy-tiling-canvas" width="1200" height="1000"></canvas>
             </div>
@@ -37,8 +42,12 @@
     </div>
     <aside class="notes">
         <p>Leonid Petrov, 07:30&ndash;09:30 (02:00)</p>
-        <p>To understand the shape, fix a macroscopic height profile and count how many surfaces look like it. On a small patch the surface is close to a plane. The slope of the plane is the pair of proportions of two lozenge types; the third proportion is what is left. Clicks 1 to 4: patches of different slopes. A slope with all three lozenges admits many more microscopic choices than a frozen slope with one.</p>
-        <p>For a large n by n patch whose boundary heights are close to a plane, the logarithm of the number of fillings is n squared times sigma, the local entropy. Sigma is explicit, through the Lobachevsky function. Neighbouring patches fill independently, so the counts multiply and their logarithms add: that is why we integrate sigma. The most numerous height profiles dominate the uniform sample. The tiles themselves are not independent: the probability of seeing given tiles together is a determinant, which Part III uses.</p>
-        <p>The boundary constrains which slopes can occur together. The height profile with the most surfaces wins: the limit shape maximizes the integral of sigma. Click 5: here is a close-up of our large sample. Click 6: now zoom out.</p>
+        <p>Fix a macroscopic height profile. How many surfaces look like it? On a small patch the profile is close to a plane.</p>
+        <p>Click 1. As the slope changes, watch the proportions of the three colours. Two proportions determine the third.</p>
+        <p>Click 2. How many ways can we fill this patch? For a large n by n patch the logarithm of the count grows like n squared times sigma, the entropy per unit area.</p>
+        <p>Click 3. Almost all the green has gone. Each of the three proportions contributes one term to sigma. We can compute this entropy explicitly because we can count tilings using determinants. In Part III we&rsquo;ll see determinants again when we ask which lozenges occur together.</p>
+        <p>Click 4. Lambda is the Lobachevsky function. Here the patch is completely blue. There is only one filling, so the entropy is zero.</p>
+        <p>Click 5. Here is a close-up of our large sample. Once we fix the heights along the boundaries between patches, we can fill the patches independently. The counts multiply, so their logarithms add.</p>
+        <p>Click 6. Zoom out. Adding the local entropies gives this integral. Among profiles with our boundary heights, the one with the most fillings wins.</p>
     </aside>
 </section>

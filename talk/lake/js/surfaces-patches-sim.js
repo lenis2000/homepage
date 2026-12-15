@@ -1,8 +1,11 @@
+// APPROVED: Do not modify without explicit user request
 // Sample a plane with each of five boundary slopes, then inspect the same
 // random surface that appeared on the previous slide.
 Promise.all([lakeLozenges, lakeSurfaces]).then(([sampler, surface]) => {
     const canvas = document.getElementById('energy-tiling-canvas');
     if (!canvas) return;
+    const layers = document.querySelectorAll('#surfaces-patches [data-patch-step]');
+    const heading = document.getElementById('patch-examples');
     const N = 50;
     // Slope parameters and view height. The first patch is much steeper.
     const presets = [[-2, 0.3, 130], [-0.05, 0.4, 58], [-0.2, 0.3, 63], [-0.2, 0, 86], [0, 0, 70]];
@@ -132,6 +135,8 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(([sampler, surface]) => {
     function build(next) {
         const previous = step;
         step = next;
+        layers.forEach(layer => { layer.hidden = step < Number(layer.dataset.patchStep); });
+        heading.style.visibility = step < presets.length ? '' : 'hidden';
         button.disabled = step >= presets.length;
         if (step >= presets.length) {
             view.stop();

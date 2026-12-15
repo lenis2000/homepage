@@ -1,3 +1,4 @@
+// APPROVED: Do not modify without explicit user request
 // Compare two mesh sizes on the same polygon. Returning to a build keeps its draw.
 lakeSurfaces.then(surface => {
     const canvas = document.getElementById('limit-shape-3d-canvas');

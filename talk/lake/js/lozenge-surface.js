@@ -1,3 +1,4 @@
+// APPROVED: Do not modify without explicit user request
 // The limit-shape and entropy slides look at the very same live draw.
 const lakeSurfaces = lakeLozenges.then(async sampler => {
     const small = await sampler.load('shape_for_arctic_small');

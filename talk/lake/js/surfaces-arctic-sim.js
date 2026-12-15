@@ -1,3 +1,4 @@
+// APPROVED: Do not modify without explicit user request
 // Sample the ellipse, cardioid and general polygon in parallel. Each worker
 // receives copies of its own WASM extremal grids, never shared sampler state.
 async function initArcticCircleSim() {
