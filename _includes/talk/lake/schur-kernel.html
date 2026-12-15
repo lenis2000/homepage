@@ -1,7 +1,7 @@
 <section class="slide lk lk-px" id="schur-kernel" data-title="The double contour kernel at equal levels" data-time="15.83334">
     <h2 class="slide-title">The double contour kernel at equal levels</h2>
     <div class="lk-box" style="--x:4.7;--y:8.2;--w:90.6;--h:6.4;--fs:2.0">
-        Fix a column \(1\le n\lt N\). Put a particle on each horizontal lozenge, at its height minus \(n\).<br>In the same coordinate the teeth sit at \(\lambda_i-i\).
+        Fix a column \(1\le n\lt N\). Put a particle on the \(i\)-th horizontal lozenge from the top, at its height minus \(i\).<br>The teeth then sit at \(\lambda_i-i\).
     </div>
     <div class="lk-box lk-math" style="--x:4.7;--y:14.7;--w:90.6;--h:4.6;--fs:2.2">
         \[\mathbb P(\text{particles at distinct sites }x_1,\ldots,x_r)=\det[K(x_i,x_j)]_{i,j=1}^r\]
@@ -59,7 +59,7 @@
     <div class="lk-src">Petrov, Asymptotics of Random Lozenge Tilings, Thm. 1, Eqs. (2.5)&ndash;(2.6) and Fig. 11.</div>
     <aside class="notes">
         <p>Leonid Petrov, 15:50&ndash;17:35 (01:45)</p>
-        <p>Put a particle at each horizontal lozenge, in Greta&rsquo;s columns. In column \(n\) I subtract \(n\) from the heights. The teeth then sit at \(\lambda_i-i\), and this is the coordinate of the kernel.</p>
+        <p>Put a particle at each horizontal lozenge, in Greta&rsquo;s columns. From the height of the \(i\)-th lozenge from the top I subtract \(i\). The teeth then sit at \(\lambda_i-i\), and this is the coordinate of the kernel.</p>
         <p>In one column the probability of occupying distinct sites is a determinant. Here \(x\) and \(y\) are integer sites in that column; \(z\) and \(w\) are complex variables. One diagonal entry gives a single-site probability. A two by two determinant relates two occupancies.</p>
         <p>Click. Within one column the kernel is this double contour integral. The parentheses with subscripts are rising factorials. Focus on the red product. Each particle of the last column supplies one factor. That is how the boundary enters.</p>
         <p>Click. The blue loop surrounds the integers from \(y\) up to the largest particle of the last column. The outer loop surrounds it and the \(N-n+1\) sites ending at \(x\). On the right the contours are deformed for a point inside the liquid region. Crossing the contours picks up a residue at \(w=z\).</p>

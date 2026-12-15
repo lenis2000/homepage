@@ -27,8 +27,8 @@
         </div>
         <div class="lk-box lk-pane" style="--x:48.5;--y:21.5;--w:46.95;--h:8.1"></div>
         <div class="lk-box" style="--x:48.9;--y:21.75;--w:46.1;--h:7.5;--fs:1.99">
-            Height: slot number from the bottom, starting at \(0\).<br>
-            Each lies between the two above it; it can equal only the right one.
+            Height: the number of cubes under it, as in Part II.<br>
+            Each lies between the two above it; ties allowed.
         </div>
         <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="Interlacing rows from the first four columns of the tiling, with four entries at the top and one at the bottom.">
             <g data-schur-rows></g>
@@ -36,7 +36,7 @@
     </div>
     <div class="lk-layer" data-schur-step="2">
         <!-- The six rows, including the empty row, are the example in the proof of Gorin–Panova, Prop. 5.3. -->
-        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A five-column lozenge tiling. The horizontal tiles protruding on the right have positions 8, 6, 5, 1 and 0.">
+        <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="A five-column lozenge tiling. The horizontal tiles protruding on the right have heights 4, 3, 3, 0 and 0.">
             <g stroke="#526880" stroke-width="0.105" stroke-linejoin="round">
                 <path data-schur-type="0" d="M7.6 25.1L11.324 22.95L11.324 27.25L7.6 29.4Z
                     M7.6 20.8L11.324 18.65L11.324 22.95L7.6 25.1Z
@@ -76,15 +76,15 @@
             </g>
             <path d="M11.324 40.15L7.6 38M7.6 38L7.6 33.7M7.6 33.7L7.6 29.4M7.6 29.4L7.6 25.1M7.6 20.8L11.324 18.65M7.6 25.1L7.6 20.8M11.324 18.65L15.048 16.5M15.048 42.3L11.324 40.15M15.048 16.5L18.772 14.35M18.772 44.45L15.048 42.3M18.772 14.35L22.496 12.2M22.496 46.6L18.772 44.45M26.22 35.85L26.22 40.15M26.22 31.55L26.22 35.85M26.22 27.25L26.22 31.55M26.22 14.35L26.22 18.65M22.496 12.2L26.22 10.05M26.22 10.05L29.943 12.2M29.943 12.2L26.22 14.35M26.22 18.65L29.943 20.8M29.943 20.8L26.22 22.95M26.22 22.95L29.943 25.1M29.943 25.1L26.22 27.25M26.22 40.15L29.943 42.3M29.943 42.3L26.22 44.45M26.22 44.45L29.943 46.6M29.943 46.6L26.22 48.75M26.22 48.75L22.496 46.6" fill="none" stroke="#3777bb" stroke-width="0.24" stroke-linecap="round"/>
         </svg>
-        <div class="lk-box lk-l" style="--x:31.2;--y:10.40;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_1+4=8\)</div>
-        <div class="lk-box lk-l" style="--x:31.2;--y:19.00;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_2+3=6\)</div>
-        <div class="lk-box lk-l" style="--x:31.2;--y:23.30;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_3+2=5\)</div>
-        <div class="lk-box lk-l" style="--x:31.2;--y:40.50;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_4+1=1\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:10.40;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_1=4\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:19.00;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_2=3\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:23.30;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_3=3\)</div>
+        <div class="lk-box lk-l" style="--x:31.2;--y:40.50;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_4=0\)</div>
         <div class="lk-box lk-l" style="--x:31.2;--y:44.80;--w:15.5;--h:3.6;--fs:1.88">\(\lambda_5=0\)</div>
         <div class="lk-box lk-key lk-l" style="--x:48.55;--y:9.75;--w:46.9;--h:4.1;--fs:2.28">The far boundary fixes the top row</div>
         <div class="lk-box lk-l" style="--x:48.55;--y:13.9;--w:46.8;--h:8.6;--fs:1.8">
             Teeth: the \(N\) lozenges sticking out on the right.<br>
-            Their heights, top to bottom, are \(\lambda_i+N-i\).<br>
+            Their heights, top to bottom, are \(\lambda_1\ge\dots\ge\lambda_N\).<br>
             This defines the partition \(\lambda\).
         </div>
         <div class="lk-box lk-math" style="--x:48.55;--y:22.6;--w:46.9;--h:4.7;--fs:2.11">
@@ -103,8 +103,8 @@
     <aside class="notes">
         <p>Greta Panova, 11:00&ndash;12:25 (01:25)</p>
         <p>Here is another uniform tiling of the same box. The limiting ellipse touches the left side at the red dot. That is a turning point. Look for the horizontal lozenges near it.</p>
-        <p>Click. One, two, three, four. The counts are fixed. The positions move. Number the slots of each column from the bottom, starting at zero, and read the heights of the red lozenges. Column one gives the bottom row, column four the top row. Each number lies between the two directly above it, and can equal only the right one. Near this side column \(j\) has \(j\) of them. This interlacing array is a Gelfand&ndash;Tsetlin pattern. Sample again.</p>
-        <p>Click. In this smaller example the five lozenges sticking out on the right, the teeth, fix the top row. Their heights are \(\lambda_i+N-i\): this defines the partition \(\lambda\). Tilings correspond to whole patterns with that top row.</p>
+        <p>Click. One, two, three, four. The counts are fixed. The positions move. Read the height of each red lozenge: the number of cubes under it, as in Part II. Column one gives the bottom row, column four the top row. Each number lies between the two directly above it; ties are allowed. Near this side column \(j\) has \(j\) of them. This interlacing array is a Gelfand&ndash;Tsetlin pattern. Sample again.</p>
+        <p>Click. In this smaller example the five lozenges sticking out on the right, the teeth, fix the top row. Their heights, top to bottom, are the parts of \(\lambda\). Tilings correspond to whole patterns with that top row.</p>
         <p>The Part II hexagon is the case \(\lambda=(c^a,0^b)\), \(N=a+b\). The two packed groups of teeth leave a hexagon once we strip off the forced tiles. As the box grows, where are the lozenges in the first few columns?</p>
     </aside>
 </section>

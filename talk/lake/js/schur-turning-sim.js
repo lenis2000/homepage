@@ -63,9 +63,9 @@
             column.sort((p, q) => q.bj - p.bj);
             column.forEach((tile, i) => {
                 add(overlay, 'path', { d: tilePath(tile), fill: '#bf2634', stroke: 'white', 'stroke-width': 0.11 });
-                // The height of the lozenge in its column: slots counted from the bottom, from 0.
-                // Column n starts at bj = 1 - n, so the height is bj + n - 1.
-                const value = tile.bj + n - 1;
+                // The stack height, as on the Part II slide: the slot bj + n - 1 counted from the
+                // bottom, minus the n - 1 - i horizontal lozenges below it in this column.
+                const value = tile.bj + i;
                 const cx = rowX(r, i), cy = rowY(r);
                 if (n < k) {
                     for (const next of [i, i + 1]) {

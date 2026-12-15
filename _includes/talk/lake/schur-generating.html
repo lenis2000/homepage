@@ -3,7 +3,7 @@
     <div class="lk-box lk-key lk-l" style="--x:4.7;--y:8.1;--w:90.7;--h:3.3;--fs:2.0">The Schur polynomial of a partition \(\lambda\), padded with zeros to \(N\) parts</div>
     <div class="lk-box lk-math" style="--x:4.7;--y:11.5;--w:90.7;--h:7.6;--fs:1.72">
         \[s_\lambda(x_1,\ldots,x_N)=\frac{\det\big[x_i^{\lambda_j+N-j}\big]_{i,j=1}^N}{\det\big[x_i^{N-j}\big]_{i,j=1}^N}
-        =\sum_{\text{tilings}}\ \prod_{j=1}^N x_j^{(\text{heights in column }j)-(\text{heights in column }j-1)-(j-1)}\]
+        =\sum_{\text{tilings}}\ \prod_{j=1}^N x_j^{(\text{heights in column }j)-(\text{heights in column }j-1)}\]
     </div>
     <div class="lk-box lk-l" style="--x:4.7;--y:19.2;--w:90.7;--h:3.2;--fs:1.85">
         Sum the heights in each column (column \(0\) is empty). At all \(x_j=1\) each tiling counts once. Now change \(x_1\):
@@ -31,7 +31,7 @@
     <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials, Eq. (1.1), Cor. 3.12 and Props. 4.3, 4.8, 5.5.</div>
     <aside class="notes">
         <p>Greta Panova, 12:25&ndash;14:10 (01:45)</p>
-        <p>The Schur polynomial of a partition \(\lambda\) has two descriptions: a ratio of determinants, and a sum over the tilings with teeth \(\lambda\), with \(\lambda\) padded by zeros to \(N\) parts. In the sum, variable \(x_j\) carries the total height in column \(j\) minus the total in column \(j-1\), minus \(j-1\); column zero is empty. At all ones every tiling counts once: \(s_\lambda(1^N)\) is the number of tilings. For the box this is MacMahon&rsquo;s number.</p>
+        <p>The Schur polynomial of a partition \(\lambda\) has two descriptions: a ratio of determinants, and a sum over the tilings with teeth \(\lambda\), with \(\lambda\) padded by zeros to \(N\) parts. In the sum, variable \(x_j\) carries the total height in column \(j\) minus the total in column \(j-1\); column zero is empty. At all ones every tiling counts once: \(s_\lambda(1^N)\) is the number of tilings. For the box this is MacMahon&rsquo;s number.</p>
         <p>Now change only the first variable. Column one has a single lozenge, and \(x_1\) carries its height. Setting \(x_1=e^{u/\sqrt N}\) and dividing by the count gives the moment generating function of that height, divided by \(\sqrt N\), for a uniform tiling.</p>
         <p>Click. Let the box grow in fixed proportions. A saddle point calculation shows that the transform is asymptotically Gaussian. The mean of the height is the average part of \(\lambda\), zeros included; the standard deviation is a constant times \(\sqrt N\).</p>
         <p>Click. With \(k\) variables changed, the transform factors asymptotically into one-variable transforms. It sees only column totals, not individual heights. The heights still interlace. What random object does that suggest?</p>
