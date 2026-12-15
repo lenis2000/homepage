@@ -199,6 +199,9 @@ function measureSlide(slide) {
       const r = el.getBoundingClientRect();
       const laidOut = el.getClientRects().length > 0;
       const style = getComputedStyle(el);
+      // The font size of svg text is in the units of the viewBox, which the svg scales to the screen
+      const ctm = el instanceof SVGTextContentElement ? el.getScreenCTM() : null;
+      const fontScale = ctm ? Math.hypot(ctm.a, ctm.b) : 1;
       opacity.set(el, parseFloat(style.opacity) * (opacity.get(el.parentElement) ?? 1));
       const cls = typeof el.className === "string" && el.className ? `.${el.className.trim().split(/\s+/).join(".")}` : "";
       const visible = laidOut && style.visibility !== "hidden" && opacity.get(el) > 0.01;
@@ -215,7 +218,7 @@ function measureSlide(slide) {
         shown: visible && r.width > 0 && r.height > 0 && !el.closest(".sr-only"),
         text: el.children.length ? "" : el.textContent.trim().slice(0, 30),
         look,
-        box: laidOut ? [r.left - origin.left, r.top - origin.top, r.width, r.height, parseFloat(style.fontSize)] : [0, 0, 0, 0, 0]
+        box: laidOut ? [r.left - origin.left, r.top - origin.top, r.width, r.height, parseFloat(style.fontSize) * fontScale] : [0, 0, 0, 0, 0]
       };
     });
   return {
