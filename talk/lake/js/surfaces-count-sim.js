@@ -636,14 +636,13 @@ function init2to3dHexagonSim() {
             9: '1,340,992,301,315,806,672,824,460,528,012,500'
         };
 
-        // Establishes the whole state of a build; forward marks a click, which may draw anew
-        function setBuild(step, forward) {
+        // Establishes the whole state of a build
+        function setBuild(step) {
             const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.opacity = on ? '1' : '0'; };
             stopAutoRotate();
             renderMode = 'standard';
             const a = step >= 2 ? 9 : 4;
             if (currentA !== a || currentDimers.length === 0) setLayerCount(a);
-            else if (forward && step === 3) regenerate();
             else { buildGeometry(); if (renderer) renderer.render(scene, camera); }
             descEl.innerHTML = `surface in <span id="bridge-box-size">${a} × 12 × 9</span> box`;
 
@@ -657,7 +656,7 @@ function init2to3dHexagonSim() {
 
             show('snowflake-title', step >= 4);
             const snowflakeDescEl = document.getElementById('snowflake-description');
-            if (snowflakeDescEl) snowflakeDescEl.textContent = step === 5 ? 'A uniform random tiling' : '';
+            if (snowflakeDescEl) snowflakeDescEl.textContent = step === 5 ? 'A uniformly random tiling' : '';
             snowflake.show(step);
         }
 
@@ -675,7 +674,7 @@ function init2to3dHexagonSim() {
                         needsCenterCamera = true;
                         resize();
                         snowflake.resize();
-                        setBuild(0, false);
+                        setBuild(0);
                         if (window.slideEngine.mode !== 'print') start();
                     },
                     onSlideLeave() {
@@ -684,10 +683,10 @@ function init2to3dHexagonSim() {
                         disposeThreeJS();
                     },
                     // Builds, all with a fixed camera: 0 = 4x12x9 box, 1 = MacMahon and its count,
-                    // 2 = widen to 9x12x9 and its count, 3 = another uniform draw and Z,
+                    // 2 = widen to 9x12x9 and its count, 3 = Z,
                     // 4 = snowflake region, 5 = snowflake sample
-                    onStep(step) { setBuild(step, true); },
-                    onStepBack(step) { setBuild(step, false); }
+                    onStep(step) { setBuild(step); },
+                    onStepBack(step) { setBuild(step); }
                 }, 0);
             } else {
                 setTimeout(waitForSlideEngine, 50);
@@ -705,25 +704,41 @@ async function init2to3dSnowflakeSim(sampler) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
-    const region = await sampler.load('big_snoflake');
+    const region = await sampler.load('christmas-tree-big');
     let currentDimers = [];
-    const IPAM = ColorSchemes.find(s => s.name === 'IPAM').colors;  // green, blue, black, light gray
-    const colors = [IPAM[1], IPAM[2], IPAM[0]];
+    const NEW_YEAR = ColorSchemes.find(s => s.name === 'New Year').colors;  // red, green, snow white, gold
+    const colors = [NEW_YEAR[0], NEW_YEAR[1], NEW_YEAR[2]];
 
     const slope = 1 / Math.sqrt(3);
     const deltaC = 2 / Math.sqrt(3);
     function getVertex(n, j) { return { x: n, y: slope * n + j * deltaC }; }
 
-    function getLozengeVerts(dimer) {
+    function getLatticeVerts(dimer) {
         const { bn, bj, t } = dimer;
-        if (t === 0) {
-            return [getVertex(bn, bj), getVertex(bn+1, bj), getVertex(bn+1, bj-1), getVertex(bn, bj-1)];
-        } else if (t === 1) {
-            return [getVertex(bn, bj), getVertex(bn+1, bj-1), getVertex(bn+1, bj-2), getVertex(bn, bj-1)];
-        } else {
-            return [getVertex(bn-1, bj), getVertex(bn, bj), getVertex(bn+1, bj-1), getVertex(bn, bj-1)];
-        }
+        if (t === 0) return [[bn, bj], [bn+1, bj], [bn+1, bj-1], [bn, bj-1]];
+        if (t === 1) return [[bn, bj], [bn+1, bj-1], [bn+1, bj-2], [bn, bj-1]];
+        return [[bn-1, bj], [bn, bj], [bn+1, bj-1], [bn, bj-1]];
     }
+    function getLozengeVerts(dimer) {
+        return getLatticeVerts(dimer).map(([n, j]) => getVertex(n, j));
+    }
+
+    // The outline of the region: the lozenge edges that lie in one lozenge only, the same for
+    // every tiling
+    const outline = (() => {
+        const count = new Map();
+        for (const d of region.dimers(region.minGrid)) {
+            const v = getLatticeVerts(d);
+            for (let e = 0; e < 4; e++) {
+                const a = v[e], b = v[(e + 1) % 4];
+                const key = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? `${a}|${b}` : `${b}|${a}`;
+                const entry = count.get(key);
+                if (entry) entry.n++;
+                else count.set(key, { n: 1, a, b });
+            }
+        }
+        return [...count.values()].filter(e => e.n === 1).map(({ a, b }) => [getVertex(...a), getVertex(...b)]);
+    })();
 
     function toCanvas(x, y, centerX, centerY, scale) {
         return [centerX + x * scale, centerY - y * scale];
@@ -765,7 +780,7 @@ async function init2to3dSnowflakeSim(sampler) {
         const bounds = computeBounds();
         const worldW = bounds.maxX - bounds.minX;
         const worldH = bounds.maxY - bounds.minY;
-        const padding = 0.1;
+        const padding = 0.02;
         const scale = Math.min(w / (worldW * (1 + padding)), h / (worldH * (1 + padding)));
         const centerX = w / 2 - (bounds.minX + bounds.maxX) / 2 * scale;
         const centerY = h / 2 + (bounds.minY + bounds.maxY) / 2 * scale;
@@ -783,15 +798,53 @@ async function init2to3dSnowflakeSim(sampler) {
             ctx.closePath();
             ctx.fill();
 
-            ctx.strokeStyle = '#222222';
+            ctx.strokeStyle = colors[d.t];
             ctx.lineWidth = 0.5;
             ctx.stroke();
         }
+
+        ctx.beginPath();
+        for (const [a, b] of outline) {
+            ctx.moveTo(...toCanvas(a.x, a.y, centerX, centerY, scale));
+            ctx.lineTo(...toCanvas(b.x, b.y, centerX, centerY, scale));
+        }
+        ctx.strokeStyle = '#222222';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    // A tree sample takes a few seconds, so every earlier build starts the next one in a worker. Build 5
+    // shows it when it is there, and until then the region with "Sampling..." under it.
+    // Print has no worker and draws on the spot.
+    const descEl = document.getElementById('snowflake-description');
+    let nextGrid = null, pending = null, shownStep = 0;
+    function prefetch() {
+        if (nextGrid || pending || !sampler.canRunWorker) return pending;
+        pending = region.drawInWorker()
+            .then(grid => { nextGrid = grid; })
+            .catch(() => {})
+            .finally(() => { pending = null; });
+        return pending;
+    }
+
+    function showSample() {
+        currentDimers = region.dimers(nextGrid);
+        nextGrid = null;
+        if (descEl) descEl.textContent = 'A uniformly random tiling';
+        draw();
     }
 
     function show(step) {
-        if (step < 4) currentDimers = [];
-        else currentDimers = region.dimers(step === 4 ? region.minGrid : region.draw());
+        shownStep = step;
+        if (step < 4) { currentDimers = []; prefetch(); }
+        else if (step === 4) { currentDimers = region.dimers(region.minGrid); prefetch(); }
+        else if (nextGrid) return showSample();
+        else if (!sampler.canRunWorker) currentDimers = region.dimers(region.draw());
+        else {
+            currentDimers = region.dimers(region.minGrid);
+            if (descEl) descEl.textContent = 'Sampling\u2026';
+            prefetch().then(() => { if (shownStep === 5 && nextGrid) showSample(); });
+        }
         draw();
     }
     return { resize, show };
