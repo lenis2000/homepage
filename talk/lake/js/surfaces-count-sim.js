@@ -813,37 +813,26 @@ async function init2to3dSnowflakeSim(sampler) {
         ctx.stroke();
     }
 
-    // A tree sample takes a few seconds, so every earlier build starts the next one in a worker. Build 5
-    // shows it when it is there, and until then the region with "Sampling..." under it.
-    // Print has no worker and draws on the spot.
+    // Build 5 samples live in a worker, with "Sampling..." under the region until the sample
+    // arrives; leaving the build stops that run. Print has no worker and draws on the spot.
     const descEl = document.getElementById('snowflake-description');
-    let nextGrid = null, pending = null, shownStep = 0;
-    function prefetch() {
-        if (nextGrid || pending || !sampler.canRunWorker) return pending;
-        pending = region.drawInWorker()
-            .then(grid => { nextGrid = grid; })
-            .catch(() => {})
-            .finally(() => { pending = null; });
-        return pending;
-    }
-
-    function showSample() {
-        currentDimers = region.dimers(nextGrid);
-        nextGrid = null;
-        if (descEl) descEl.textContent = 'A uniformly random tiling';
-        draw();
-    }
-
+    let sampling = null;
     function show(step) {
-        shownStep = step;
-        if (step < 4) { currentDimers = []; prefetch(); }
-        else if (step === 4) { currentDimers = region.dimers(region.minGrid); prefetch(); }
-        else if (nextGrid) return showSample();
+        if (sampling) { sampling.abort(); sampling = null; }
+        if (step < 4) currentDimers = [];
+        else if (step === 4) currentDimers = region.dimers(region.minGrid);
         else if (!sampler.canRunWorker) currentDimers = region.dimers(region.draw());
         else {
             currentDimers = region.dimers(region.minGrid);
             if (descEl) descEl.textContent = 'Sampling\u2026';
-            prefetch().then(() => { if (shownStep === 5 && nextGrid) showSample(); });
+            const run = sampling = new AbortController();
+            region.drawInWorker(run.signal).then(grid => {
+                if (run.signal.aborted) return;
+                sampling = null;
+                currentDimers = region.dimers(grid);
+                if (descEl) descEl.textContent = 'A uniformly random tiling';
+                draw();
+            }).catch(() => {});
         }
         draw();
     }
