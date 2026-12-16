@@ -64,10 +64,9 @@
     <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials.</div>
     <aside class="notes">
         <p>Leonid Petrov, 14:10&ndash;15:50 (01:40)</p>
-        <p>Here is how to draw a random matrix from the Gaussian unitary ensemble. Put independent standard real Gaussians on the diagonal. For each entry above it, draw two more, one for the real part and one for the imaginary part. Divide both by the square root of two. Reflect across the diagonal and take complex conjugates. This makes the matrix Hermitian.</p>
-        <p>Start at the bottom of the triangle. The red square is one entry, its own eigenvalue. The green square has two eigenvalues, one on either side of it. Enlarge to the blue square and then the full matrix. Read each row from largest to smallest. All ten numbers interlace, and they come from the same matrix.</p>
-        <p>Add the two green eigenvalues. Their sum is the trace of the green corner, \(d_1+d_2\). Subtract the red entry \(d_1\) and you get \(d_2\). Each new row adds one independent Gaussian to the sum, just as the Schur transform predicts.</p>
-        <p>Click. Keep \(k\) fixed as the box grows in proportion. Subtract the mean of the column-one height and divide by its standard deviation. Dividing by \(\sqrt N\) alone would give a GUE scaled by a constant.</p>
-        <p>Gorin and Panova show that the limiting transform identifies row \(k\) of this triangle. Given that row, the smaller rows are uniform over interlacing arrays, discrete for tilings and continuous for GUE. For GUE corners this uniformity is exact. Passing from discrete to continuous arrays gives joint convergence. Next we look along the boundary.</p>
+        <p>Take one matrix from the Gaussian unitary ensemble. Its diagonal entries are independent standard Gaussians. For each entry above the diagonal combine two fresh standard Gaussians into a complex number and divide by the square root of two. Reflect and conjugate.</p>
+        <p>The red entry is its own eigenvalue. The two eigenvalues of the green corner bracket it. Blue gives three, and the full matrix gives four. All ten interlace.</p>
+        <p>Add the two green eigenvalues. Their sum is the trace, \(d_1+d_2\). Subtract the red entry and we&rsquo;re left with \(d_2\). Each new row adds one independent Gaussian, just as the Schur transform predicts.</p>
+        <p><strong>&rarr; 1</strong> Fix \(k\) and grow the hexagon proportionally. Center every height by the mean of the first column and divide by its standard deviation. Gorin and Panova identify the limit of row \(k\). Given that row, the smaller rows are uniform over interlacing arrays. Passing from discrete to continuous arrays gives joint convergence to the corners of one matrix.</p>
     </aside>
 </section>

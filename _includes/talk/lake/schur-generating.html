@@ -38,10 +38,8 @@
     <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials.</div>
     <aside class="notes">
         <p>Leonid Petrov, 12:45&ndash;14:10 (01:25)</p>
-        <p>Go back to \(\lambda=(2,1)\). Interlacing gives \(1\le H\le 2\), so there are two equally likely patterns. Set the second variable to one. The two monomials become \(x^2\) and \(x\). Their average is \(\mathbb E[x^H]\).</p>
-        <p>For any top row \(\lambda\), set \(x=e^{u/\sqrt N}\) and all other variables to one. The ratio on the right gives the moment generating function of \(H/\sqrt N\).</p>
-        <p>Click. Now use the full pattern of the box. Its fixed top row has \(a\) copies of \(c\) and \(b\) zeros. By symmetry and homogeneity the mean of \(H\) is the average entry of that row. This locates the turning point.</p>
-        <p>Compare the two limits. On the right we add independent variables. On the left we track a single lozenge in a random tiling. A saddle point calculation gives the same square-root scale and a Gaussian limit. The variance on the left depends on the box proportions.</p>
-        <p>Click. Vary the first \(k\) variables. Each one tracks the difference between two consecutive row sums, starting with the empty row. After centering and scaling, these differences become independent Gaussians in the limit. What could give us those Gaussians and the interlacing at the same time?</p>
+        <p>Take \(\lambda=(2,1)\). The bottom entry is equally likely to be one or two. Set the second variable to one and average the two monomials. That gives the generating function of \(H\). For any top row, the substitution on the right gives the moment generating function of \(H/\sqrt N\).</p>
+        <p><strong>&rarr; 1</strong> For a box with sides \(a,b,c\), the top row has \(a\) copies of \(c\) and \(b\) zeros. Its length is \(N=a+b\). Its average is the mean of \(H\), locating the tangency. A saddle point calculation gives Gaussian fluctuations on the same square-root scale as the classical central limit theorem.</p>
+        <p><strong>&rarr; 2</strong> Vary the first \(k\) variables. Each tracks the difference between consecutive row sums. After centering and scaling, these differences become independent Gaussians in the limit. What gives us both Gaussians and interlacing?</p>
     </aside>
 </section>
