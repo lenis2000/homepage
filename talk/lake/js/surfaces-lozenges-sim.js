@@ -655,22 +655,22 @@ function initLozIntroSim() {
         let buildStep = 0;
 
         // Build 0: the tiled hexagon. Build 1: the same tiling as plastic bricks. Build 2: as blocks.
-        // Build 3: the heights on the horizontal faces. Build 4: the dimers in their place.
-        // Build 5: one swing of the hexagon.
+        // Build 3: the heights on the horizontal faces. Build 4: a turn to the view from above and back.
+        // Build 5: the dimers in their place.
         function setBuildStep(step) {
             buildStep = step;
             if (flatGroup) flatGroup.visible = step !== 1 && step !== 2;
             if (legoGroup) legoGroup.visible = step === 1;
             if (minecraftGroup) minecraftGroup.visible = step === 2;
-            if (heightLabels) heightLabels.visible = step === 3;
-            if (dimerOverlay) dimerOverlay.visible = step >= 4;
-            hexRockStart = step >= 5 ? performance.now() : null;
-            if (step < 5) resetHexView();
+            if (heightLabels) heightLabels.visible = step === 3 || step === 4;
+            if (dimerOverlay) dimerOverlay.visible = step >= 5;
+            hexTopStart = step === 4 ? performance.now() : null;
+            resetHexView();
             if (hexScene) hexScene.renderer.render(hexScene.scene, hexScene.camera);
             const heightCard = document.getElementById('li-height-card');
             if (heightCard) heightCard.style.opacity = step >= 3 ? '1' : '0';
             const dimerCard = document.getElementById('li-dimer-card');
-            if (dimerCard) dimerCard.style.opacity = step >= 4 ? '1' : '0';
+            if (dimerCard) dimerCard.style.opacity = step >= 5 ? '1' : '0';
         }
 
         let cubeScene = null, hexScene = null;
@@ -715,26 +715,40 @@ function initLozIntroSim() {
             cubeScene.controls.autoRotate = false;
         }
 
-        // In the last build the camera swings once, 35 degrees each way about the vertical axis
-        // through the target, and stops where it started: the stack shows its depth without
-        // turning its hollow back to the room
-        let hexRockStart = null;
         const HEX_VIEW_OFFSET = new THREE.Vector3(-32.0 + 3.1, 21.5 + 7.3, 30.5 - 1.6);
-        function rockHexView() {
-            if (hexRockStart === null || !hexScene || !hexScene.controls) return;
-            const phase = (performance.now() - hexRockStart) / 1000 * 0.9;
-            if (phase >= 2 * Math.PI) {
-                hexRockStart = null;
+
+        // In the build after the heights the camera turns to look straight down, where the numbered
+        // top faces form the plane partition, and turns straight back. The elevation stops short of 90
+        // degrees: straight down, camera.up = z leaves the in-plane orientation undetermined.
+        let hexTopStart = null;
+        const TOP_AZIMUTH = 152.7 * Math.PI / 180, TOP_ELEVATION = 89.5 * Math.PI / 180;
+        const TOP_TURN = 2.0;
+        function topHexView() {
+            if (hexTopStart === null || !hexScene || !hexScene.controls || !flatGroup) return;
+            const t = (performance.now() - hexTopStart) / 1000;
+            const total = 2 * TOP_TURN;
+            if (t >= total) {
+                hexTopStart = null;
                 resetHexView();
                 return;
             }
-            const angle = (35 * Math.PI / 180) * Math.sin(phase);
-            const offset = HEX_VIEW_OFFSET.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), angle);
-            hexScene.camera.position.copy(hexScene.controls.target).add(offset);
-            hexScene.camera.lookAt(hexScene.controls.target);
+            const s = Math.min(t, total - t) / TOP_TURN;
+            const e = s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2;
+            const o = HEX_VIEW_OFFSET;
+            const az0 = Math.atan2(o.y, o.x), el0 = Math.atan2(o.z, Math.hypot(o.x, o.y));
+            const az = az0 + (TOP_AZIMUTH - az0) * e, el = el0 + (TOP_ELEVATION - el0) * e;
+            const len = o.length();
+            const target = HEX_VIEW_TARGET.clone().lerp(new THREE.Box3().setFromObject(flatGroup).getCenter(new THREE.Vector3()), e);
+            hexScene.controls.target.copy(target);
+            hexScene.camera.position.set(
+                target.x + len * Math.cos(el) * Math.cos(az),
+                target.y + len * Math.cos(el) * Math.sin(az),
+                target.z + len * Math.sin(el));
+            hexScene.camera.lookAt(target);
         }
 
         // Camera along (-1,1,1), the "height" direction in to3D coords
+        const HEX_VIEW_TARGET = new THREE.Vector3(-3.1, -7.3, 1.6);
         function resetHexView() {
             if (!hexScene || !hexScene.controls) return;
             hexScene.camera.position.set(-32.0, 21.5, 30.5);
@@ -771,7 +785,7 @@ function initLozIntroSim() {
             // Render loop for interactivity (damping)
             function renderLoop() {
                 if (!hexScene || !hexScene.renderer) return;
-                rockHexView();
+                topHexView();
                 hexScene.controls.update();
                 hexScene.renderer.render(hexScene.scene, hexScene.camera);
                 if (window.slideEngine.mode !== 'print') hexRenderId = requestAnimationFrame(renderLoop);
