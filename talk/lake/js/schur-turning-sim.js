@@ -8,6 +8,8 @@
     const live = slide.querySelector('[data-schur-hex]');
     const tiles = live.querySelector('[data-schur-tiles]');
     const overlay = live.querySelector('[data-schur-overlay]');
+    const strip = live.querySelector('[data-schur-strip]');
+    const heights = live.querySelector('[data-schur-heights]');
     const rows = slide.querySelector('[data-schur-rows]');
     const button = live.querySelector('button');
     const layers = slide.querySelectorAll('[data-schur-step]');
@@ -53,13 +55,16 @@
         const rowY = r => 28 + 5.55 * (k - 1 - r);
         columns.forEach((column, r) => {
             const n = r + 1;
-            add(overlay, 'text', { x: x(n), y: y(n, c) - 1.38, 'font-size': 1.55, class: 'lk-d' }, n);
+            add(heights, 'text', { x: x(n), y: y(n, c) - 1.22, 'font-size': 1.33, class: 'lk-d' }, n);
             column.sort((p, q) => q.bj - p.bj);
             column.forEach((tile, i) => {
-                add(overlay, 'path', { d: tilePath(tile), fill: '#bf2634', stroke: 'white', 'stroke-width': 0.11 });
+                const red = { d: tilePath(tile), fill: '#bf2634', stroke: 'white', 'stroke-width': 0.09 };
+                add(overlay, 'path', red);
+                add(heights, 'path', red);
                 // The stack height, as on the Part I slide: the slot bj + n - 1 counted from the
                 // bottom, minus the n - 1 - i horizontal lozenges below it in this column.
                 const value = tile.bj + i;
+                add(heights, 'text', { x: x(n), y: y(n, tile.bj - 0.5), 'font-size': 1.28, class: 'lk-on' }, value);
                 const cx = rowX(r, i), cy = rowY(r);
                 if (n < k) {
                     for (const next of [i, i + 1]) {
@@ -99,9 +104,16 @@
 
         function paint(dimers) {
             tiles.replaceChildren();
+            strip.replaceChildren();
+            heights.replaceChildren();
             fills.forEach((fill, t) => {
-                const d = dimers.filter(tile => tile.t === t).map(tilePath).join('');
-                add(tiles, 'path', { fill, d });
+                const group = dimers.filter(tile => tile.t === t);
+                add(tiles, 'path', { fill, d: group.map(tilePath).join('') });
+                // Sloping faces start at bn. The horizontal ones are centered
+                // at bn and drawn together with their labels in drawPattern.
+                if (t !== 2) add(strip, 'path', {
+                    fill, d: group.filter(tile => tile.bn < k).map(tilePath).join('')
+                });
             });
             overlay.replaceChildren();
             rows.replaceChildren();

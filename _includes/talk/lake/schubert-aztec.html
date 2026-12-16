@@ -3,12 +3,15 @@
     <canvas class="lk-box" style="--x:4.7;--y:8.35;--w:40.3;--h:40.3" width="1600" height="1600" aria-label="A uniform random domino tiling of the Aztec diamond of order 64, grown by domino shuffling. Four frozen regions surround the disordered center."></canvas>
     <div class="lk-box lk-l" style="--x:4.7;--y:48.7;--w:24.5;--h:3.7;--fs:1.86">Uniform random tiling</div>
     <button type="button" class="lk-box schur-sample" style="--x:29.7;--y:48.6;--w:15.3;--h:3.9;--fs:1.75">Sample again</button>
-    <div class="lk-box lk-key lk-l" style="--x:48;--y:9.1;--w:47.3;--h:4;--fs:2.22">From Schubert to Grothendieck</div>
-    <div class="lk-box lk-l" style="--x:48;--y:13.4;--w:47.3;--h:4.2;--fs:2.15">
+    <div class="lk-box lk-key lk-l" style="--x:48;--y:8.25;--w:47.3;--h:3.6;--fs:2.22">From Schubert to Grothendieck</div>
+    <div class="lk-box lk-l" style="--x:48;--y:11.85;--w:47.3;--h:3.4;--fs:2.05">
         \(\text{Cohomology}\ \longrightarrow\ K\text{-theory}\)
     </div>
-    <div class="lk-box lk-l" style="--x:48;--y:17.7;--w:47.3;--h:6.2;--fs:2.1">
-        In K-theory the model is simpler. It is linked to domino tilings of the Aztec diamond.
+    <div class="lk-box lk-l" style="--x:48;--y:15.25;--w:47.3;--h:3.55;--fs:1.91">
+        Aztec tilings give weights \(G_w=\mathfrak G_w^{(1)}(1^n)\).
+    </div>
+    <div class="lk-box lk-math" style="--x:48;--y:18.8;--w:47.3;--h:5.1;--fs:1.9">
+        \(\text{average} = 2^{\binom n2}/n! \le \max_w G_w \le 2^{\binom n2} = \text{total}\)
     </div>
     <img class="lk-pic" style="--x:53;--y:24.4;--w:11.5;--h:11.5;transform:matrix(0,1,1,0,0,0);outline:1px solid #b6c7d8" src="images/schubert-permutation.png" alt="Average of random Schubert-weighted permutations at n=100: a cone of dots with a dark curved band in the lower right.">
     <img class="lk-pic" style="--x:76;--y:24.4;--w:11.5;--h:11.5;transform:matrix(0,1,1,0,0,0);outline:1px solid #b6c7d8" src="images/groth-permutation.png" alt="Average of random Grothendieck-weighted permutations at n=100: the band in the lower right follows a quarter circle.">
@@ -22,7 +25,7 @@
         <div class="lk-box lk-pane" style="--x:47.6;--y:39.4;--w:47.7;--h:12.6"></div>
         <div class="lk-box lk-l" style="--x:49.2;--y:39.6;--w:44.6;--h:12.2;--fs:1.9">
             <span class="lk-h">Theorem</span> &ensp; A quarter circle carries mass \(1-\pi/4\) in the limiting Grothendieck permuton.<br>
-            The asymptotic maximum of \(\mathfrak G_w^{(1)}(1^n)\) over \(w\in S_n\) is attained on layered permutations.
+            Layered permutations attain the asymptotic maximum \(2^{(1/2+o(1))n^2}\) of \(G_w\).
         </div>
     </div>
     <div class="lk-src">Morales, Panova, Petrov and Yeliussizov (2025). Jockusch, Propp and Shor, Random domino tilings and the arctic circle theorem.</div>

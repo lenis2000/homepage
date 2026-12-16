@@ -4,7 +4,7 @@
         Choose uniformly from <span class="lk-h">all RBPDs</span> of size \(n\). Read the boundary permutation \(w\).
     </div>
     <div class="lk-box lk-math" style="--x:4.7;--y:12.6;--w:90.6;--h:8.7;--fs:2.1">
-        \[\Upsilon_w=\mathfrak S_w(1^n)=\#\mathrm{RBPD}(w),\qquad \mathbb P_n(w)=\frac{\Upsilon_w}{\sum_{v\in S_n}\Upsilon_v}\]
+        \[\Upsilon_w=\mathfrak S_w(1^n)=\#\mathrm{RBPD}(w),\qquad \mathbb P_n(w)=\frac{\Upsilon_w}{\sum_{v\in S_n}\Upsilon_v}=\frac{\Upsilon_w}{\#\mathrm{RBPD}_n}\]
     </div>
     <svg class="lk-fig" viewBox="0 0 100 56.25" role="img" aria-label="The 41 reduced bumpless pipe dreams of size four grouped by their 24 exit permutations. The five diagrams for 1432 make the tallest column.">
         <g data-counts="1234=1 1243=3 1324=2 1342=3 1423=3 1432=5 2134=1 2143=3 2314=1 2341=1 2413=2 2431=2 3124=1 3142=2 3214=1 3241=1 3412=1 3421=1 4123=1 4132=2 4213=1 4231=1 4312=1 4321=1"></g>
@@ -18,7 +18,7 @@
             <span class="lk-h">Typical</span><br>What does a random \(w\) drawn<br>from \(\mathbb P_n\) look like for large \(n\)?
         </div>
         <div class="lk-box" style="--x:51.5;--y:41.6;--w:43;--h:9.9;--fs:2.08">
-            <span class="lk-h">Maximum</span><br>Which \(w\) maximizes \(\Upsilon_w\)?<br>How fast does this maximum grow?
+            <span class="lk-h">Maximum</span><br><span style="display:inline-block;margin-bottom:.35em">\(\max_w\Upsilon_w\le\#\mathrm{RBPD}_n\le n!\,\max_w\Upsilon_w\)</span><br>Both should grow as \(2^{cn^2}\). Does \(c\) exist? Value?
         </div>
     </div>
     <div class="lk-src">Stanley, Some Schubert shenanigans. Anderson, Panova and Petrov, Computation and sampling for Schubert specializations.</div>
