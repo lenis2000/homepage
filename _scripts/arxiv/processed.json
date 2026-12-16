@@ -63859,6 +63859,11 @@
     "decision": "REJECT",
     "source": "fetch"
   },
+  "2612.05902": {
+    "date": "2026-12-03",
+    "decision": "ACCEPT",
+    "source": "manual"
+  },
   "2612.05950": {
     "date": "2026-12-03",
     "decision": "REJECT",
@@ -64000,6 +64005,11 @@
     "decision": "ACCEPT",
     "source": "fetch"
   },
+  "2612.13690": {
+    "date": "2026-12-08",
+    "decision": "ACCEPT",
+    "source": "manual"
+  },
   "2612.14042": {
     "date": "2026-12-08",
     "decision": "REJECT",
@@ -64073,6 +64083,116 @@
   "2612.17279": {
     "date": "2026-12-10",
     "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.20322": {
+    "date": "2026-12-13",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.20350": {
+    "date": "2026-12-13",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.20692": {
+    "date": "2026-12-13",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.20705": {
+    "date": "2026-12-13",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.20715": {
+    "date": "2026-12-13",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.20911": {
+    "date": "2026-12-13",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.21115": {
+    "date": "2026-12-13",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.21324": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.21341": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.21398": {
+    "date": "2026-12-14",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.21438": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.21535": {
+    "date": "2026-12-14",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.21734": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.21993": {
+    "date": "2026-12-14",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.22005": {
+    "date": "2026-12-14",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.22187": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.22418": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.22570": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.22599": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.22774": {
+    "date": "2026-12-14",
+    "decision": "ACCEPT",
+    "source": "fetch"
+  },
+  "2612.22798": {
+    "date": "2026-12-14",
+    "decision": "REJECT",
+    "source": "fetch"
+  },
+  "2612.22858": {
+    "date": "2026-12-14",
+    "decision": "ACCEPT",
     "source": "fetch"
   },
   "alg-geom/9712009": {
