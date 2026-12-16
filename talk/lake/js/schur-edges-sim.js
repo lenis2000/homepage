@@ -5,7 +5,7 @@ function redirectLakeKernel() {
 redirectLakeKernel();
 window.addEventListener('hashchange', redirectLakeKernel);
 
-// Both panels use the same notched polygon from Part II. The field compares
+// Both panels use the same notched polygon from Part I. The field compares
 // two independent tilings of a finer mesh of that polygon.
 Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     const slide = document.getElementById('schur-edges');

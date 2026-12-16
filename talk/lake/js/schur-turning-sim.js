@@ -11,7 +11,7 @@
     const rows = slide.querySelector('[data-schur-rows]');
     const button = live.querySelector('button');
     const layers = slide.querySelectorAll('[data-schur-step]');
-    // Match Part II's dimer types.
+    // Match Part I's dimer types.
     const [green, blue, black] = ColorSchemes.find(s => s.name === 'IPAM').colors;
     const fills = [blue, black, green];
     const side = 1.9, dx = side * Math.sqrt(3) / 2;
@@ -57,7 +57,7 @@
             column.sort((p, q) => q.bj - p.bj);
             column.forEach((tile, i) => {
                 add(overlay, 'path', { d: tilePath(tile), fill: '#bf2634', stroke: 'white', 'stroke-width': 0.11 });
-                // The stack height, as on the Part II slide: the slot bj + n - 1 counted from the
+                // The stack height, as on the Part I slide: the slot bj + n - 1 counted from the
                 // bottom, minus the n - 1 - i horizontal lozenges below it in this column.
                 const value = tile.bj + i;
                 const cx = rowX(r, i), cy = rowY(r);
