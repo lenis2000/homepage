@@ -1,7 +1,7 @@
 // APPROVED: Do not modify without explicit user request
 /**
  * From Paths to 3D: Asymmetric hexagon a×12×9 with uniform CFTP sampling
- * Two simulations: 3D hexagon (Three.js) + Snowflake (2D Canvas)
+ * Two simulations: 3D hexagon (Three.js) + Tree (2D Canvas)
  */
 
 // ===== Hexagon 3D Simulation =====
@@ -14,7 +14,7 @@ function init2to3dHexagonSim() {
         if (!canvas) return;
 
         const sampler = await lakeLozenges;
-        const snowflake = await init2to3dSnowflakeSim(sampler);
+        const tree = await init2to3dTreeSim(sampler);
 
         // Parameters: a x B x C hexagon (a varies 1-9)
         const B = 12, C = 9;
@@ -654,10 +654,10 @@ function init2to3dHexagonSim() {
             const numberEl = document.getElementById('macmahon-number');
             if (numberEl) numberEl.textContent = BOX_COUNTS[a];
 
-            show('snowflake-title', step >= 4);
-            const snowflakeDescEl = document.getElementById('snowflake-description');
-            if (snowflakeDescEl) snowflakeDescEl.textContent = step === 5 ? 'A uniformly random tiling' : '';
-            snowflake.show(step);
+            show('tree-title', step >= 4);
+            const treeDescEl = document.getElementById('tree-description');
+            if (treeDescEl) treeDescEl.textContent = step === 5 ? 'A uniformly random tiling' : '';
+            tree.show(step);
         }
 
         // Register with slide engine
@@ -673,7 +673,7 @@ function init2to3dHexagonSim() {
                         currentDimers = [];
                         needsCenterCamera = true;
                         resize();
-                        snowflake.resize();
+                        tree.resize();
                         setBuild(0);
                         if (window.slideEngine.mode !== 'print') start();
                     },
@@ -684,7 +684,7 @@ function init2to3dHexagonSim() {
                     },
                     // Builds, all with a fixed camera: 0 = 4x12x9 box, 1 = MacMahon and its count,
                     // 2 = widen to 9x12x9 and its count, 3 = Z,
-                    // 4 = snowflake region, 5 = snowflake sample
+                    // 4 = tree region, 5 = tree sample
                     onStep(step) { setBuild(step); },
                     onStepBack(step) { setBuild(step); }
                 }, 0);
@@ -696,11 +696,11 @@ function init2to3dHexagonSim() {
     })();
 }
 
-// ===== Snowflake Visualization (2D Canvas) =====
-async function init2to3dSnowflakeSim(sampler) {
+// ===== Tree Visualization (2D Canvas) =====
+async function init2to3dTreeSim(sampler) {
     'use strict';
 
-    const canvas = document.getElementById('bridge-snowflake-canvas');
+    const canvas = document.getElementById('bridge-tree-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
@@ -814,14 +814,16 @@ async function init2to3dSnowflakeSim(sampler) {
     }
 
     // Build 5 samples live in a worker, with "Sampling..." under the region until the sample
-    // arrives; leaving the build stops that run. Print has no worker and draws on the spot.
-    const descEl = document.getElementById('snowflake-description');
-    let sampling = null;
+    // arrives; leaving the build stops that run. The first sample is kept for later visits.
+    // Print has no worker and draws on the spot.
+    const descEl = document.getElementById('tree-description');
+    let sampling = null, sampled = null;
     function show(step) {
         if (sampling) { sampling.abort(); sampling = null; }
         if (step < 4) currentDimers = [];
         else if (step === 4) currentDimers = region.dimers(region.minGrid);
-        else if (!sampler.canRunWorker) currentDimers = region.dimers(region.draw());
+        else if (sampled) currentDimers = sampled;
+        else if (!sampler.canRunWorker) currentDimers = sampled = region.dimers(region.draw());
         else {
             currentDimers = region.dimers(region.minGrid);
             if (descEl) descEl.textContent = 'Sampling\u2026';
@@ -829,7 +831,7 @@ async function init2to3dSnowflakeSim(sampler) {
             region.drawInWorker(run.signal).then(grid => {
                 if (run.signal.aborted) return;
                 sampling = null;
-                currentDimers = region.dimers(grid);
+                currentDimers = sampled = region.dimers(grid);
                 if (descEl) descEl.textContent = 'A uniformly random tiling';
                 draw();
             }).catch(() => {});
