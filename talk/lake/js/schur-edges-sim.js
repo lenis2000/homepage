@@ -5,8 +5,8 @@ function redirectLakeKernel() {
 redirectLakeKernel();
 window.addEventListener('hashchange', redirectLakeKernel);
 
-// One notched polygon supplies both the paths and their close-up. The other picture
-// uses two independent samples of the fine polygon from Part II.
+// Both panels use the same notched polygon from Part II. The field compares
+// two independent tilings of a finer mesh of that polygon.
 Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     const slide = document.getElementById('schur-edges');
     if (!slide) return;
@@ -18,6 +18,10 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     const [green, blue, black, gray] = ColorSchemes.find(s => s.name === 'IPAM').colors;
     const dx = Math.sqrt(3) / 2;
     const notched = await sampler.load('cardio');
+    // Match the vertical foreshortening of the field's opening view.
+    const camera = [-70, 127, 0];
+    const tilt = camera[1] / Math.hypot(...camera);
+    const initialSize = 35;
     const noMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let overview, detail, crop, frame, step, entering, view;
 
@@ -58,7 +62,7 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
             }
             tile.closePath();
         }
-        crop = { x: xAt(32) - 16, y: top - 1.6, w: 32, h: 10 };
+        crop = { x: xAt(32) - 16, y: top - 1.6, w: 32, h: 10 / tilt };
 
         // Rasterize each scale once, from the same vector paths. The zoom
         // only has to move the two images, even on a large projector.
@@ -102,22 +106,24 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     }
 
     function paint(t) {
-        const size = 35 - 15 * t, unit = size / 120;
-        const cy = 35.5 - size / 2;
+        const unit = (initialSize * (1 - t) + 20 * t / tilt) / 120;
+        const vertical = unit * tilt;
+        const cy = 18 + 7.5 * t;
         ctx.setTransform(40, 0, 0, 40, 0, 0);
         ctx.clearRect(0, 0, 44, 36);
-        ctx.drawImage(overview, 22 - 64 * unit, cy - size / 2, 128 * unit, size);
-        const x = 22 + crop.x * unit, y = cy + crop.y * unit;
+        ctx.drawImage(overview, 22 - 64 * unit, cy - 60 * vertical, 128 * unit, 120 * vertical);
+        const x = 22 + crop.x * unit, y = cy + crop.y * vertical;
         ctx.lineWidth = 0.24;
         ctx.strokeStyle = 'white';
-        ctx.strokeRect(x, y, crop.w * unit, crop.h * unit);
+        ctx.strokeRect(x, y, crop.w * unit, crop.h * vertical);
         ctx.lineWidth = 0.12;
         ctx.strokeStyle = black;
-        ctx.strokeRect(x, y, crop.w * unit, crop.h * unit);
+        ctx.strokeRect(x, y, crop.w * unit, crop.h * vertical);
         if (t === 0) return;
         const margin = 1.27; // Align the outer stroke with the slide title.
         const left = x + (margin - x) * t, upper = y + (0.4 - y) * t;
-        const width = crop.w * unit * (1 - t) + (44 - 2 * margin) * t, height = width * crop.h / crop.w;
+        const width = crop.w * unit * (1 - t) + (44 - 2 * margin) * t;
+        const height = width * crop.h * tilt / crop.w;
         ctx.strokeStyle = '#7991a9';
         ctx.lineWidth = 0.14;
         ctx.beginPath();
@@ -146,7 +152,7 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
         frame = requestAnimationFrame(tick);
     }
 
-    const factor = 8;
+    const factor = 3;  // 10,752 lozenges in the preview, 96,768 in the fine mesh.
     let region, difference, matching, scale, started = false;
 
     function heightDifference(a, b, stride) {
@@ -168,7 +174,7 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
         const positions = new Float32Array(3 * minGrid.length);
         const colors = new Float32Array(positions.length);
         const indices = new Uint32Array(6 * minGrid.reduce((n, t) => n + (t >= 0), 0));
-        const degree = new Uint8Array(minGrid.length);
+        const used = new Uint8Array(minGrid.length);
         let p = 0;
         // Use the actual triangular domain, including its reentrant corners.
         // Every black triangle has one of three possible white partners.
@@ -182,22 +188,21 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
             indices[p++] = j + s - 1;
             indices[p++] = j + s;
         });
-        for (const v of indices) degree[v]++;
-        const zero = new THREE.Color(gray);
-        // A boundary vertex shades a wider band on the coarse lattice.
-        const rim = zero.clone().lerp(new THREE.Color(black), Math.sqrt(refinement / factor));
+        for (const v of indices) used[v] = 1;
+        // Keep the flat facets light gray under the scene lights, right up to the boundary.
+        const zero = new THREE.Color(gray).multiplyScalar(0.88);
         const high = new THREE.Color(green), low = new THREE.Color(blue);
         const color = new THREE.Color();
         const box = new THREE.Box3();
         const point = new THREE.Vector3();
-        degree.forEach((count, v) => {
-            if (!count) return;
+        used.forEach((present, v) => {
+            if (!present) return;
             const n = Math.floor(v / s), j = v % s, h = delta[v] / Math.SQRT2;
             // Exaggerate the vertical scale to see individual fluctuations.
-            point.set((j + n / 2) / refinement, 1.25 * h, n * dx / refinement);
+            point.set((j + n / 2) / refinement, 2.5 * h, n * dx / refinement);
             box.expandByPoint(point);
             point.toArray(positions, 3 * v);
-            color.copy(count < 6 ? rim : zero);
+            color.copy(zero);
             if (h) color.lerp(h > 0 ? high : low, Math.tanh(1.95 * Math.abs(h)));
             color.toArray(colors, 3 * v);
         });
@@ -218,7 +223,8 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
         }
         if (!view) {
             view = surfaces.createView(field);
-            view.move([-28, 127, 64], [0, 0, 0], 58);
+            // The polygon spans 120 lattice units in a panel 36 slide units high.
+            view.move(camera, [0, 0, 0], 120 * 36 / initialSize);
         }
         view.show(fieldGeometry(region, difference, scale));
         status.textContent = scale === factor ? '' : 'Sampling finer mesh…';
@@ -234,17 +240,16 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
     // unchanged through the zoom and reverse navigation in this run.
     async function sample() {
         started = true;
-        const fine = surfaces.small.refine(factor);
+        const fine = notched.refine(factor);
         let pair;
         if (sampler.canRunWorker) {
             // Even the small draws can stall a slide change on the main thread.
-            const small = surfaces.small;
             const draw = shape => shape.drawInWorker().catch(() => shape.draw());
-            const [paths, a, b] = await Promise.all([draw(notched), draw(small), draw(small)]);
-            matching = paths;
-            region = small;
+            const [a, b] = await Promise.all([draw(notched), draw(notched)]);
+            matching = a;
+            region = notched;
             scale = 1;
-            difference = heightDifference(a, b, small.strideJ);
+            difference = heightDifference(a, b, notched.strideJ);
             sendSamples();
             showSamples();
             try {
@@ -271,7 +276,7 @@ Promise.all([lakeLozenges, lakeSurfaces]).then(async ([sampler, surfaces]) => {
         if (data.type === 'lake-edge-request') sendSamples();
         if (engine.mode !== 'mirror' || data.type !== 'lake-edge-samples') return;
         ({ matching, difference, scale } = data);
-        region = scale === 1 ? surfaces.small : surfaces.small.refine(scale);
+        region = scale === 1 ? notched : notched.refine(scale);
         showSamples();
     });
     engine.registerSimulation(slide.id, {

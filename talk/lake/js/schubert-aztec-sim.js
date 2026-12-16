@@ -13,10 +13,8 @@
     const STEP_MS = 35;
     const N = 0, S = 1, E = 2, W = 3;
     const COLORS = ['#3777bb', '#d85b41', '#68b99b', '#f4bd4b'];
-    const printing = new URLSearchParams(location.search).has('print');
 
     let frames = [];
-    let shown = 0;
     let timer = null;
 
     function snapshot(k, xs, ys, ts) {
@@ -118,33 +116,69 @@
         if (timer) { clearTimeout(timer); timer = null; }
     }
 
-    function play() {
-        stop();
-        frames = sample(ORDER);
-        if (printing) {
-            draw(frames[frames.length - 1]);
+    function register() {
+        const engine = window.slideEngine;
+        const { mode, channel } = engine;
+        let final = null;
+
+        // The talk window owns the sample; mirrors draw its final frame.
+        function send() {
+            if (mode === 'main' && final) channel?.postMessage({ type: 'lake-aztec-sample', frame: final });
+        }
+
+        function play(animate) {
+            stop();
+            frames = sample(ORDER);
+            final = frames[frames.length - 1];
+            send();
+            if (!animate) {
+                draw(final);
+                return;
+            }
+            // Coming back to the revealed build shows the finished tiling under the circle.
+            const revealed = () => slide.querySelector('.fragment.visible');
+            let shown = 0;
+            const tick = () => {
+                if (revealed()) {
+                    draw(final);
+                    timer = null;
+                    return;
+                }
+                draw(frames[shown++]);
+                timer = shown < frames.length ? setTimeout(tick, STEP_MS) : null;
+            };
+            timer = setTimeout(tick, 0);
+        }
+
+        if (mode === 'presenter') return;
+
+        if (mode === 'mirror') {
+            channel?.addEventListener('message', ({ data }) => {
+                if (data.type === 'lake-aztec-sample') {
+                    final = data.frame;
+                    draw(final);
+                }
+            });
+            channel?.postMessage({ type: 'lake-aztec-request' });
             return;
         }
-        shown = 0;
-        const tick = () => {
-            draw(frames[shown]);
-            shown++;
-            timer = shown < frames.length ? setTimeout(tick, STEP_MS) : null;
-        };
-        tick();
-    }
+        play(false);
+        if (mode === 'main') {
+            channel?.addEventListener('message', ({ data }) => {
+                if (data.type === 'lake-aztec-request') send();
+            });
+        }
 
-    slide.querySelector('button').addEventListener('click', event => {
-        event.stopPropagation();
-        play();
-    });
+        slide.querySelector('button').addEventListener('click', event => {
+            event.stopPropagation();
+            play(mode === 'main');
+        });
 
-    function register() {
-        window.slideEngine.registerSimulation(slide.id, {
-            onSlideEnter() { play(); },
+        engine.registerSimulation(slide.id, {
+            onSlideEnter() { if (mode === 'main') play(true); },
             onSlideLeave() {
                 stop();
-                if (frames.length) draw(frames[frames.length - 1]);
+                if (final) draw(final);
             }
         });
     }
