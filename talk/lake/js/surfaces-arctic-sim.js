@@ -153,10 +153,19 @@ async function initArcticCircleSim() {
         }
     }
 
+    function curves(k) {
+        for (const el of document.querySelectorAll('#surfaces-arctic .ac-curve')) {
+            el.style.opacity = k >= 1 ? 1 : 0;
+        }
+    }
+
     window.addEventListener('resize', () => { if (visit) show(); });
     window.slideEngine.registerSimulation('surfaces-arctic', {
-        onSlideEnter: show,
-        reset: show,
+        steps: 1,
+        onSlideEnter() { show(); curves(0); },
+        reset() { show(); curves(0); },
+        onStep: curves,
+        onStepBack: curves,
         onSlideLeave() {
             visit?.abort();
             visit = null;

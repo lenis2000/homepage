@@ -26,10 +26,12 @@
         <circle cx="72" cy="42.9" r="2" stroke-width="0.21"/><text x="72" y="42.9" font-size="2.1">a</text>
         <circle class="lk-on" cx="72" cy="48.5" r="2" stroke-width="0.21"/><text class="lk-on" x="72" y="48.5" font-size="2.1">b</text>
     </svg>
-    <div class="lk-box" style="--x:4.45;--y:7.97;--w:91.09;--h:4.14;--fs:2.14">Choose a uniformly random linear extension \(f\) of a finite poset \(P\) that is not a chain.</div>
-    <div class="lk-box lk-math" style="--x:10.16;--y:12.79;--w:79.69;--h:4.57;--fs:2.28">\(f\colon P \xrightarrow{\ \text{bijection}\ } [|P|]=\{1,\ldots,|P|\},\qquad x&lt;_P y \implies f(x)&lt;f(y)\)</div>
-    <div class="lk-box lk-key" style="--x:4.53;--y:17.6;--w:91.02;--h:5.6;--fs:2.1"><strong class="lk-strong">Conjecture</strong> <span class="cite">[Kislitsyn 1968, Fredman 1975, Linial 1984]</span>:<br>In every nonchain poset there exist elements \(x\) and \(y\) with</div>
-    <div class="lk-box lk-math" style="--x:31.9;--y:23.5;--w:36.2;--h:6.41;--fs:2.42">\[\frac13\ \le\ \mathbb{P}\{f(x)&lt;f(y)\}\ \le\ \frac23\]</div>
+    <div class="lk-box" style="--x:4.45;--y:8.4;--w:91.09;--h:3.6;--fs:2.0">Choose a uniformly random linear extension \(f\) of a finite poset \(P\) that is not a chain.</div>
+    <div class="lk-box lk-math" style="--x:10.16;--y:12.3;--w:79.69;--h:4.6;--fs:2.2">\(f\colon P \xrightarrow{\ \text{bijection}\ } [|P|]=\{1,\ldots,|P|\},\qquad x&lt;_P y \implies f(x)&lt;f(y)\)</div>
+    <div class="lk-box lk-pane" style="--x:4.69;--y:18.3;--w:90.78;--h:11.1"></div>
+    <div class="lk-box lk-key" style="--x:4.69;--y:18.9;--w:90.78;--h:3;--fs:2.0"><strong class="lk-strong">Conjecture</strong> <span class="cite">[Kislitsyn 1968, Fredman 1975, Linial 1984]</span>:</div>
+    <div class="lk-box lk-key lk-r" style="--x:8;--y:22.4;--w:49.85;--h:6.4;--fs:1.9">In every nonchain poset there exist elements \(x\) and \(y\) with</div>
+    <div class="lk-box lk-math lk-l" style="--x:59.05;--y:22.4;--w:34;--h:6.4;--fs:2.1">\(\displaystyle\frac13\ \le\ \mathbb{P}\{f(x)&lt;f(y)\}\ \le\ \frac23\)</div>
     <div class="lk-box lk-l" style="--x:6.2;--y:31.3;--w:36;--h:3;--fs:1.8"><strong class="lk-strong">Example:</strong>&ensp;\(a&lt;_P c\),&ensp; \(b\) incomparable to both</div>
     <div class="lk-box lk-key" style="--x:44;--y:31.3;--w:34;--h:3;--fs:2.19">Three linear extensions</div>
     <div class="lk-box lk-mute lk-r" style="--x:37.5;--y:36;--w:8.5;--h:2.6;--fs:1.55">\(f=3\)</div>
@@ -37,11 +39,4 @@
     <div class="lk-box lk-mute lk-r" style="--x:37.5;--y:47.2;--w:8.5;--h:2.6;--fs:1.55">\(f=1\)</div>
     <div class="lk-box lk-key" style="--x:76.2;--y:38.4;--w:18.4;--h:9;--fs:1.8">Only one of the three<br>puts \(b\) before \(a\).</div>
     <div class="lk-src">Aires, Chan, Pak and Panova, Breaking the Infinite Barrier in the 1/3&ndash;2/3 Conjecture (2026).</div>
-    <aside class="notes">
-        <p>Greta Panova, 37:00&ndash;38:35 (01:35)</p>
-        <p>Think back to the stacks of cubes. Build a pile one cube at a time, keeping a valid pile at every step. Each building order is a linear extension of the cube poset.</p>
-        <p>Take any finite poset that isn&rsquo;t a chain. A linear extension assigns distinct ranks and respects all comparisons. Pick one uniformly. Can we ask a yes-or-no question about a pair that leaves at least a third of the orders either way?</p>
-        <p>The arrows point toward smaller elements. Here \(a\) must precede \(c\), while \(b\) is incomparable with both. Read the three orders from the bottom up. Only the last has \(b\) before \(a\). Comparing \(b\) with \(c\) also gives a one-to-two split.</p>
-        <p>The smaller of the two probabilities is the balance of the pair. We want some pair with balance at least one third. This example shows that one third is sharp.</p>
-    </aside>
 </section>
