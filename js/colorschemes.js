@@ -19,6 +19,7 @@
  * - factorial/index.html
  * - s/domino.md
  * - talk/lake/js/surfaces-*-sim.js (the IPAM scheme)
+ * - talk/lake/js/schubert-aztec-sim.js (the IPAM scheme)
  */
 
 const ColorSchemes = [

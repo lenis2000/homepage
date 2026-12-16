@@ -12,7 +12,7 @@
     const ORDER = 64;
     const STEP_MS = 35;
     const N = 0, S = 1, E = 2, W = 3;
-    const COLORS = ['#3777bb', '#d85b41', '#68b99b', '#f4bd4b'];
+    const COLORS = ColorSchemes.find(scheme => scheme.name === 'IPAM').colors;
 
     let frames = [];
     let timer = null;

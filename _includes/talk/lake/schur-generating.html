@@ -14,7 +14,7 @@
     <div class="fragment lk-layer">
         <div class="lk-box lk-pane" style="--x:4.7;--y:21.4;--w:44.6;--h:17.4"></div>
         <div class="lk-box lk-key" style="--x:5.2;--y:21.7;--w:43.6;--h:3.1;--fs:2.02">Height in the first column</div>
-        <div class="lk-box" style="--x:5.2;--y:24.8;--w:43.6;--h:3.1;--fs:1.83">Grow the sides of the hexagon proportionally.</div>
+        <div class="lk-box" style="--x:5.2;--y:24.8;--w:43.6;--h:3.1;--fs:1.83">Grow the sides of the hexagon proportionally to \(N\).</div>
         <div class="lk-box lk-math" style="--x:5.2;--y:27.8;--w:43.6;--h:10.6;--fs:1.98">
             \[\frac{H-\mathbb E H}{\sqrt N}\ \Longrightarrow\ \mathcal N(0,\sigma_{\rm box}^2)\]
         </div>
@@ -29,7 +29,7 @@
         </div>
     </div>
     <div class="fragment lk-layer">
-        <div class="lk-box lk-key lk-l" style="--x:4.7;--y:39.4;--w:90.7;--h:3.3;--fs:1.95">For fixed \(k\), the joint transform of successive differences of row sums factors asymptotically</div>
+        <div class="lk-box lk-key lk-l" style="--x:4.7;--y:39.4;--w:90.7;--h:3.3;--fs:1.95">Now set the first \(k\) variables to \(e^{u_1/\sqrt N},\ldots,e^{u_k/\sqrt N}\). Asymptotic factorization</div>
         <div class="lk-box lk-math" style="--x:4.7;--y:43;--w:90.7;--h:6.9;--fs:1.8">
             \[\frac{s_\lambda(e^{u_1/\sqrt N},\ldots,e^{u_k/\sqrt N},1^{N-k})}{s_\lambda(1^N)}
             \approx\prod_{i=1}^k\frac{s_\lambda(e^{u_i/\sqrt N},1^{N-1})}{s_\lambda(1^N)}\]
@@ -37,7 +37,7 @@
     </div>
     <div class="lk-src">Gorin and Panova, Asymptotics of Symmetric Polynomials.</div>
     <aside class="notes">
-        <p>Greta Panova, 12:45&ndash;14:10 (01:25)</p>
+        <p>Leonid Petrov, 12:45&ndash;14:10 (01:25)</p>
         <p>Go back to \(\lambda=(2,1)\). Interlacing gives \(1\le H\le 2\), so there are two equally likely patterns. Set the second variable to one. The two monomials become \(x^2\) and \(x\). Their average is \(\mathbb E[x^H]\).</p>
         <p>For any top row \(\lambda\), set \(x=e^{u/\sqrt N}\) and all other variables to one. The ratio on the right gives the moment generating function of \(H/\sqrt N\).</p>
         <p>Click. Now use the full pattern of the box. Its fixed top row has \(a\) copies of \(c\) and \(b\) zeros. By symmetry and homogeneity the mean of \(H\) is the average entry of that row. This locates the turning point.</p>

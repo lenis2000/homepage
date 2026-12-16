@@ -16,20 +16,20 @@
     </div>
     <div class="fragment lk-layer">
         <div class="lk-box lk-l" style="--x:4.7;--y:32.5;--w:90.6;--h:4.3;--fs:2.06">
-            <span class="lk-h">Definition by divided differences</span> &ensp; Let \(s_i\) swap positions \(i\) and \(i+1\), or variables \(x_i\) and \(x_{i+1}\).
+            <span class="lk-h">Definition by divided differences</span> &ensp; Let \(s_i\) swap variables \(x_i\) and \(x_{i+1}\).
         </div>
         <div class="lk-box lk-math" style="--x:4.7;--y:37.1;--w:90.6;--h:5.1;--fs:2.23">
             \(w_0=n\cdots 21\ \text{(the full reversal)},\qquad \mathfrak S_{w_0}=x_1^{n-1}x_2^{n-2}\cdots x_{n-1}\)
         </div>
         <div class="lk-box lk-math" style="--x:4.7;--y:42.5;--w:90.6;--h:8.7;--fs:2.17">
-            \[\mathfrak S_{ws_i}=\frac{\mathfrak S_w-s_i\mathfrak S_w}{x_i-x_{i+1}}\qquad\text{if } w(i)>w(i+1).\]
+            \[\mathfrak S_{w\mid_{i\leftrightarrow i+1}}=\frac{\mathfrak S_w-s_i\mathfrak S_w}{x_i-x_{i+1}}\qquad\text{if } w(i)>w(i+1).\]
         </div>
     </div>
     <div class="lk-src">Lascoux and Schützenberger, Polynômes de Schubert (1982).</div>
     <aside class="notes">
-        <p>Leonid Petrov, 19:00&ndash;20:45 (01:45)</p>
+        <p>Greta Panova, 19:00&ndash;20:45 (01:45)</p>
         <p>In the tilings the boundary fixed the endpoints of our paths. Here paths can cross. Their order on the way out is what we want to study.</p>
-        <p>Schur polynomials belong to a larger family. Write a permutation as a list of its values. When the list has just one descent, we get a Schur polynomial in the variables up to that descent. In two, four, one, three, the only drop is after the four. We recover Greta&rsquo;s two-variable example exactly. One, four, three, two has two descents, and its polynomial is not symmetric: x one squared x two appears, x three squared x two does not.</p>
+        <p>Schur polynomials belong to a larger family. Write a permutation as a list of its values. When the list has just one descent, we get a Schur polynomial in the variables up to that descent. In two, four, one, three, the only drop is after the four. We recover Leonid&rsquo;s two-variable example exactly. One, four, three, two has two descents, and its polynomial is not symmetric: x one squared x two appears, x three squared x two does not.</p>
         <p>Click. Start with the reverse permutation and its single monomial. Wherever two neighbors are out of order, interchange them. On the polynomial side, subtract the polynomial with the corresponding variables interchanged and divide by their difference. Any sequence of these swaps reaching the same permutation gives the same answer.</p>
         <p>In general the result need not be symmetric. Even positivity of the coefficients is hard to see from the subtraction. Let&rsquo;s find the two terms in our example by drawing pipes.</p>
     </aside>

@@ -85,7 +85,8 @@
             for (let k = 0; k < Number(count); k++) {
                 add(g, 'circle', { cx: x, cy: 35.65 - 2.85*k, r: 1.14, style: 'stroke:none;fill:' + color });
             }
-            number(g, x, 38.65, word, 1.49, word === '1432' ? green : ink);
+            // Alternate two label rows; adjacent four-digit words would touch on one row.
+            number(g, x, 38.65 + (i % 2) * 1.75, word, 1.49, word === '1432' ? green : ink);
         });
     }
 
