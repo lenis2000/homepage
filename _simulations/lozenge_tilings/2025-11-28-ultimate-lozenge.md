@@ -2940,9 +2940,6 @@ Graphics3D[{EdgeForm[Black],
 function initLozengeApp() {
     const slope = 1 / Math.sqrt(3);
     const deltaC = 2 / Math.sqrt(3);
-    const DEFAULT_PALETTE_NAME = 'IPAM';
-    const RANDOM_PALETTE_ON_LOAD = false;
-    const defaultPaletteIndex = palettes => Math.max(0, palettes.findIndex(p => p.name === DEFAULT_PALETTE_NAME));
 
     function getVertex(n, j) {
         return { x: n, y: slope * n + j * deltaC };
@@ -4293,7 +4290,7 @@ function initLozengeApp() {
             this.customColors = ['#E57200', '#232D4B', '#F9DCBF'];
             this.holeColor = '#FFFFFF';
             this.colorPalettes = window.ColorSchemes || [{ name: 'UVA', colors: ['#E57200', '#232D4B', '#F9DCBF', '#002D62'] }];
-            this.currentPaletteIndex = defaultPaletteIndex(this.colorPalettes);
+            this.currentPaletteIndex = 0;
             this.gridSize = 100;
             // Pan and zoom state
             this.zoom = 1;
@@ -5117,7 +5114,7 @@ function initLozengeApp() {
         constructor(container) {
             this.container = container;
             this.colorPalettes = window.ColorSchemes || [{ name: 'UVA', colors: ['#E57200', '#232D4B', '#F9DCBF', '#002D62'] }];
-            this.currentPaletteIndex = defaultPaletteIndex(this.colorPalettes);
+            this.currentPaletteIndex = 0;
             this.colorPermutation = 0;
             this.useCustomColors = false;
             this.customColors = ['#E57200', '#232D4B', '#F9DCBF'];
@@ -7348,14 +7345,12 @@ function initLozengeApp() {
             opt.textContent = p.name;
             el.paletteSelect.appendChild(opt);
         });
-        // Random palette on load, excluding "No Colors" (index 2)
-        if (RANDOM_PALETTE_ON_LOAD) {
-            let randomIndex;
-            do {
-                randomIndex = Math.floor(Math.random() * renderer.colorPalettes.length);
-            } while (renderer.colorPalettes[randomIndex].name === 'No Colors');
-            renderer.setPalette(randomIndex);
-        }
+        // Start with a random visible palette. A shared URL can override it.
+        let randomIndex;
+        do {
+            randomIndex = Math.floor(Math.random() * renderer.colorPalettes.length);
+        } while (renderer.colorPalettes[randomIndex].name === 'No Colors');
+        renderer.setPalette(randomIndex);
         el.paletteSelect.value = renderer.currentPaletteIndex;
         renderer.updateLegend();
     }
@@ -8519,44 +8514,28 @@ function initLozengeApp() {
 
     // Shape of the Month button
     el.shapeOfMonthBtn.addEventListener('click', async () => {
-        saveState();
-        activeTriangles = await loadLetterTriangles('SHAPE');
-        if (activeTriangles.size === 0) {
+        const [triangles, themeName] = await Promise.all([
+            loadLetterTriangles('SHAPE'),
+            fetch(`/letters/THEME.txt?v=${Date.now()}`)
+                .then(response => response.ok ? response.text() : '')
+                .catch(() => '')
+        ]);
+        if (triangles.size === 0) {
             console.warn('Shape of the month not found');
+            return;
         }
+        saveState();
+        activeTriangles = triangles;
         renderer.resetView();
         renderer.fitToRegion(activeTriangles);
-        if (renderer3D) {
-            renderer3D.resetCamera();
-        }
-        // Load and apply theme from THEME.txt
-        try {
-            const themeResponse = await fetch(`/letters/THEME.txt?v=${Date.now()}`);
-            if (themeResponse.ok) {
-                const themeName = (await themeResponse.text()).trim();
-                const paletteIndex = renderer.colorPalettes.findIndex(p => p.name === themeName);
-                if (paletteIndex !== -1) {
-                    renderer.setPalette(paletteIndex);
-                    if (renderer3D) {
-                        renderer3D.setPalette(paletteIndex);
-                    }
-                    el.paletteSelect.value = paletteIndex;
-                }
-            }
-        } catch (e) {
-            console.warn('Could not load theme:', e);
-        }
-        // Force dark mode
-        document.documentElement.setAttribute('data-theme', 'dark');
-        localStorage.setItem('theme-preference', 'dark');
-        const themeSwitch = document.getElementById('theme-switch');
-        if (themeSwitch) themeSwitch.checked = true;
 
-        // Set hole color to black
-        renderer.holeColor = '#000000';
-        if (renderer3D) renderer3D.holeColor = '#000000';
-        const hcp = document.getElementById('holeColorPicker');
-        if (hcp) hcp.value = '#000000';
+        // The monthly palette only affects the tiling, leaving the site theme alone.
+        const paletteIndex = renderer.colorPalettes.findIndex(p => p.name === themeName.trim());
+        if (paletteIndex !== -1) {
+            renderer.setPalette(paletteIndex);
+            renderer3D?.setPalette(paletteIndex);
+            el.paletteSelect.value = paletteIndex;
+        }
 
         // Hide grid and hole labels for shape of the month
         renderer.showGrid = false;
@@ -8565,6 +8544,7 @@ function initLozengeApp() {
         document.getElementById('showHoleLengthsCheckbox').checked = false;
 
         reinitialize();
+        if (is3DView && renderer3D) renderer3D.resetCamera();
     });
 
     // View toggle
@@ -11211,8 +11191,8 @@ function initLozengeApp() {
             params.set('t', toUrlSafeBase64(triStr));
         }
 
-        // Add settings (only if non-default)
-        if (renderer.currentPaletteIndex !== defaultPaletteIndex(renderer.colorPalettes)) params.set('p', renderer.currentPaletteIndex);
+        // A fresh visit picks a random palette, so always include it in a share link.
+        params.set('p', renderer.currentPaletteIndex);
         if (Math.abs(renderer.zoom - 1.0) > 0.01) params.set('z', Math.round(renderer.zoom * 100));
         if (!renderer.showGrid) params.set('g', '0');
 
