@@ -4,17 +4,18 @@
   T-embedding of Aztec diamond using Berggren-Russkikh Proposition recurrence.
   Uses arbitrary coefficients α_n, β_{j,n}, γ_{j,k,n} for the recurrence formulas.
 
-  Two-phase algorithm:
-  1. Going DOWN (n → 1): Compute coefficients from edge weights (TODO - for now all 1s)
-  2. Going UP (1 → n): Build T-embedding using recurrence formulas
+  The interactive reduction keeps the full graph for the step-by-step view.
+  Bulk computation uses the same local moves on a rotated grid of black faces.
 
-  Compile command (AI agent: use single line for auto-approval):
-    emcc 2025-12-11-t-embedding-arbitrary-weights.cpp -o 2025-12-11-t-embedding-arbitrary-weights.js -O3 -ffast-math -flto -DNDEBUG -s WASM=1 -s "EXPORTED_FUNCTIONS=['_setN','_clearTembLevels','_clearStoredWeightsExport','_initCoefficients','_computeTembedding','_generateAztecGraph','_getAztecGraphJSON','_getFirstReductionJSON','_getAztecFacesJSON','_getStoredFaceWeightsJSON','_getBetaRatiosJSON','_getTembeddingLevelJSON','_getOrigamiLevelJSON','_applyExternalWeights','_resetAztecGraphPreservingWeights','_setAztecGraphLevel','_aztecGraphStepDown','_aztecGraphStepUp','_getAztecReductionStep','_getAztecLevel','_canAztecStepUp','_canAztecStepDown','_getComputeTimeMs','_freeString','_malloc','_free']" -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","setValue"]' -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=64MB -s ENVIRONMENT=web -s SINGLE_FILE=1 -s DISABLE_EXCEPTION_CATCHING=1 -s MALLOC=emmalloc && mv 2025-12-11-t-embedding-arbitrary-weights.js ../../js/
+  Build from _simulations/domino_tilings (EMSCRIPTEN_KEEPALIVE exports the API):
+    em++ 2025-12-11-t-embedding-arbitrary-weights.cpp -o ../../js/2025-12-11-t-embedding-arbitrary-weights.js -O3 -flto -DNDEBUG -s EXPORTED_FUNCTIONS=_malloc,_free -s EXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,setValue,HEAPF64 -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=16MB -s ENVIRONMENT=web,worker -s SINGLE_FILE=1 -s MALLOC=emmalloc
 */
 
 #include <emscripten.h>
 #include <cmath>
-#include <complex>
+#include <limits>
+#include <array>
+#include <cstdint>
 #include <vector>
 #include <string>
 #include <sstream>
@@ -30,7 +31,14 @@
 
 // Use standard double precision
 using mp_real = double;
-using mp_complex = std::complex<double>;
+
+// Keep graph labels and ratios finite even if their logarithms lie outside
+// double range. The reductions themselves keep the original logarithms.
+static double weightRatio(double difference) {
+    const double ratio = std::exp(difference);
+    if (ratio == 0) return std::numeric_limits<double>::denorm_min();
+    return std::min(ratio, std::numeric_limits<double>::max());
+}
 
 // Hash function for std::pair<int,int> to use with unordered_map
 struct PairHash {
@@ -57,21 +65,6 @@ static const int MAX_N = 1500;  // Maximum supported n value
 static double g_totalComputeTimeMs = 0.0;  // Cumulative computation time in milliseconds
 
 static int g_n = 6;           // Diamond size parameter (default n=6)
-static double g_a = 1.0;      // Boundary parameter (computed or set)
-
-// Coefficients for T-embedding recurrence (Proposition from paper)
-// α_n for n = 1..N (axis boundary formula)
-static std::vector<double> g_alpha;  // g_alpha[n] = α_n
-
-// β_{j,n} for diagonal boundary formula
-// g_beta[n][j] = β_{j,n}
-static std::vector<std::map<int, double>> g_beta;
-
-// γ_{j,k,n} for interior recurrence formula
-// g_gamma[n]["j,k"] = γ_{j,k,n}
-static std::vector<std::map<std::string, double>> g_gamma;
-
-
 // =============================================================================
 // AZTEC DIAMOND GRAPH STRUCTURE
 // =============================================================================
@@ -92,13 +85,13 @@ struct AztecVertex {
 // Aztec diamond graph edge with weight stored in LOG SPACE for numerical stability
 struct AztecEdge {
     int v1, v2;       // Indices into vertex array
-    mp_real logWeight;   // LOG of edge weight (100-digit precision) - use exp() to get actual weight
+    mp_real logWeight;   // Natural logarithm of the edge weight
     bool isHorizontal; // True if horizontal edge, false if vertical
     bool gaugeTransformed; // True if this edge was modified by gauge transform
     bool active = true;  // Soft deletion: false means edge is logically removed
 
     // Helper to get actual weight
-    mp_real weight() const { return exp(logWeight); }
+    mp_real weight() const { return weightRatio(logWeight); }
     // Helper to set weight from actual value
     void setWeight(const mp_real& w) { logWeight = log(w); }
     // Helper for gauge transform: multiply by lambda
@@ -197,41 +190,28 @@ struct BetaEdgeRatios {
 static std::vector<BetaEdgeRatios> g_betaEdgeRatios;
 
 
-// Alpha position swap flags for T-embedding recurrence (hardcoded)
-static const bool g_alphaSwapR = true;   // Right (swapped)
-static const bool g_alphaSwapL = false;  // Left
-static const bool g_alphaSwapT = false;  // Top
-static const bool g_alphaSwapB = false;  // Bottom
-
-// Beta position swap flags for T-embedding recurrence (hardcoded)
-static const bool g_betaSwapUR = false;  // Upper-right quadrant
-static const bool g_betaSwapLR = false;  // Lower-right quadrant
-static const bool g_betaSwapUL = true;   // Upper-left quadrant (swapped)
-static const bool g_betaSwapLL = true;   // Lower-left quadrant (swapped)
-
 // =============================================================================
 // HELPER FUNCTIONS
 // =============================================================================
 
-// Optimization: Flat 2D grid for O(1) vertex lookups
-// Grid size based on MAX_N (coordinates roughly [-MAX_N-5, MAX_N+5]).
+// Only the active diamond and a one-cell neighbor halo need to be addressed.
 struct FastGrid {
     std::vector<int> grid;
-    int offset;
-    int dim;
+    int offset = 0;
+    int dim = 0;
 
-    FastGrid(int maxCoord = MAX_N + 20) {
-        dim = 2 * maxCoord + 1;
-        offset = maxCoord;
+    void reset(int n) {
+        offset = n + 2;
+        dim = 2 * offset + 1;
         grid.assign(dim * dim, -1);
-    }
-
-    void clear() {
-        std::fill(grid.begin(), grid.end(), -1);
     }
 
     // Map integer coords (i,j) to index
     inline int& at(int i, int j) {
+        return grid[(i + offset) * dim + (j + offset)];
+    }
+
+    inline int at(int i, int j) const {
         return grid[(i + offset) * dim + (j + offset)];
     }
 
@@ -241,21 +221,7 @@ struct FastGrid {
     }
 };
 
-// Persistent FastGrid for vertex lookups - avoids repeated allocations in step functions
-// Initialized lazily on first use, then reused with clear()
-static FastGrid* g_vertexGrid = nullptr;
-static FastGrid& getVertexGrid() {
-    if (!g_vertexGrid) {
-        g_vertexGrid = new FastGrid(MAX_N + 20);
-    }
-    return *g_vertexGrid;
-}
-
-static std::string makeKey(int j, int k) {
-    std::ostringstream ss;
-    ss << j << "," << k;
-    return ss.str();
-}
+static FastGrid g_vertexGrid;
 
 // Rebuild the global adjacency cache from current vertices and edges
 // Only includes active edges connecting active vertices
@@ -294,6 +260,7 @@ inline int64_t makeIntKey64(int i, int j) {
 
 // Forward declarations for face detection and weight storage (defined later)
 static void clearStoredWeights();
+static void resetLevels();
 static void computeFaces();
 static void tryCaptureFaceWeights();
 
@@ -306,9 +273,10 @@ static void generateAztecGraphInternal(int k) {
     g_cachedBlackQuadsLevel = -1;  // Invalidate quad cache
     clearStoredWeights();  // Clear stored face weights when graph changes
 
-    // Use persistent FastGrid for O(1) vertex lookup (avoids std::map allocations)
-    FastGrid& vertexGrid = getVertexGrid();
-    vertexGrid.clear();
+    auto& vertexGrid = g_vertexGrid;
+    vertexGrid.reset(k);
+    g_aztecVertices.reserve(2 * k * (k + 1));
+    g_aztecEdges.reserve(4 * k * k);
 
     // Generate vertices
     for (int i = -k; i <= k; i++) {
@@ -395,17 +363,17 @@ static void pushAztecState() {
     state.blackQuadCenters = g_blackQuadCenters;
     state.step = g_aztecReductionStep;
     state.level = g_aztecLevel;
-    g_aztecHistory.push_back(state);
+    g_aztecHistory.push_back(std::move(state));
 }
 
 // Restore previous state from history
 static bool popAztecState() {
     if (g_aztecHistory.empty()) return false;
-    AztecGraphState state = g_aztecHistory.back();
+    AztecGraphState state = std::move(g_aztecHistory.back());
     g_aztecHistory.pop_back();
-    g_aztecVertices = state.vertices;
-    g_aztecEdges = state.edges;
-    g_blackQuadCenters = state.blackQuadCenters;
+    g_aztecVertices = std::move(state.vertices);
+    g_aztecEdges = std::move(state.edges);
+    g_blackQuadCenters = std::move(state.blackQuadCenters);
     g_aztecReductionStep = state.step;
     g_aztecLevel = state.level;
     g_cachedBlackQuadsLevel = -1;  // Invalidate quad cache on state restore
@@ -489,16 +457,8 @@ static void aztecStep1_GaugeTransform() {
 
     int n = g_aztecLevel;
 
-    // Build vertex lookup using persistent FastGrid (avoids reallocation)
-    FastGrid& vertexGrid = getVertexGrid();
-    vertexGrid.clear();
-    for (size_t idx = 0; idx < g_aztecVertices.size(); idx++) {
-        int i, j;
-        getIntCoords(g_aztecVertices[idx].x, g_aztecVertices[idx].y, i, j);
-        if (vertexGrid.inBounds(i, j)) {
-            vertexGrid.at(i, j) = (int)idx;
-        }
-    }
+    // No topology changes until step 3.
+    const auto& vertexGrid = g_vertexGrid;
 
     // Use global g_adj (TinyVec-based) instead of building local adjacency
     // g_adj is already current from generateAztecGraphInternal() or previous step's rebuildAdjacency()
@@ -657,16 +617,8 @@ static void aztecStep2_WhiteGaugeTransform() {
         v.toContract = false;
     }
 
-    // Build vertex lookup using persistent FastGrid (avoids reallocation)
-    FastGrid& vertexGrid = getVertexGrid();
-    vertexGrid.clear();
-    for (size_t idx = 0; idx < g_aztecVertices.size(); idx++) {
-        int i, j;
-        getIntCoords(g_aztecVertices[idx].x, g_aztecVertices[idx].y, i, j);
-        if (vertexGrid.inBounds(i, j)) {
-            vertexGrid.at(i, j) = (int)idx;
-        }
-    }
+    // No topology changes until step 3.
+    const auto& vertexGrid = g_vertexGrid;
 
     // Use global g_adj (TinyVec-based) instead of building local adjacency
     // g_adj is already current from previous step's rebuildAdjacency()
@@ -2007,9 +1959,9 @@ static void aztecStep11_CombineDoubleEdges() {
                     logDen = e1.logWeight;
                 }
                 // Convert back to actual values for storage (ratio is bounded)
-                mp_real numerator = exp(logNum);
-                mp_real denominator = exp(logDen);
-                mp_real ratio = exp(logNum - logDen);
+                mp_real numerator = weightRatio(logNum);
+                mp_real denominator = weightRatio(logDen);
+                mp_real ratio = weightRatio(logNum - logDen);
 
                 // Determine edge type by position (top/bottom/left/right)
                 double x1 = v1.x, y1 = v1.y;
@@ -2101,9 +2053,9 @@ static void aztecStep11_CombineDoubleEdges() {
                         logDen = e1.logWeight;
                     }
                     // Convert back to actual values for storage
-                    mp_real numerator = exp(logNum);
-                    mp_real denominator = exp(logDen);
-                    mp_real ratio = exp(logNum - logDen);
+                    mp_real numerator = weightRatio(logNum);
+                    mp_real denominator = weightRatio(logDen);
+                    mp_real ratio = weightRatio(logNum - logDen);
                     betaRatios.ratios[{i, j}] = ratio;
                     betaRatios.numerators[{i, j}] = numerator;
                     betaRatios.denominators[{i, j}] = denominator;
@@ -2290,7 +2242,8 @@ struct AztecFace {
     std::vector<int> vertexIndices;  // Vertices around face in order
     std::vector<int> edgeIndices;    // Edges around face in order
     double cx, cy;                   // Centroid
-    mp_real weight;                  // Face weight (cross-ratio, 100-digit precision)
+    mp_real weight;                  // Face cross-ratio
+    double logWeight;
 };
 
 // Global face storage
@@ -2303,6 +2256,7 @@ static std::vector<AztecFace> g_aztecFaces;
 struct StoredFaceWeights {
     int k;                                        // Level index
     mp_real root;                                 // k=0 only: single ROOT weight
+    double logRoot = 0;
     mp_real alpha_top, alpha_bottom;              // Extreme weights at (0,max), (0,-max)
     mp_real alpha_left, alpha_right;              // Extreme weights at (-max,0), (max,0)
     std::map<std::pair<int,int>, mp_real> beta;   // Diagonal weights beta(i,j), |i|+|j|=k
@@ -2363,6 +2317,7 @@ static void storeFaceWeightsForK(int k) {
         // Special case: just one ROOT face
         if (!g_aztecFaces.empty()) {
             sw.root = g_aztecFaces[0].weight;
+            sw.logRoot = g_aztecFaces[0].logWeight;
         }
     } else {
         // Build face adjacency
@@ -2389,9 +2344,8 @@ static void storeFaceWeightsForK(int k) {
         std::set<int> visited;
         visited.insert(centerFace);
 
-        while (!queue.empty()) {
-            int cur = queue.front();
-            queue.erase(queue.begin());
+        for (size_t head = 0; head < queue.size(); ++head) {
+            int cur = queue[head];
             auto [ci, cj] = faceCoords[cur];
 
             // For each neighbor, assign coordinates based on relative centroid direction
@@ -2446,12 +2400,14 @@ static void storeFaceWeightsForK(int k) {
 
     }
 
-    g_storedWeights.push_back(sw);
+    resetLevels();
+    g_storedWeights.push_back(std::move(sw));
     g_capturedKValues.insert(k);
 }
 
 // Clear stored weights (call when n changes)
 static void clearStoredWeights() {
+    resetLevels();
     g_storedWeights.clear();
     g_capturedKValues.clear();
     g_doubleEdgeRatios.clear();
@@ -2471,1035 +2427,455 @@ static void tryCaptureFaceWeights() {
 // T-EMBEDDING COMPUTATION (using stored face weights)
 // =============================================================================
 
-struct TembVertex {
-    int i, j;           // Integer indices
-    double re, im;      // Complex coordinates T(i,j) = re + i*im
+// Both maps obey exactly the same affine recurrence. Keep their four real
+// components together so each coefficient and each neighbor is read once.
+using Point = std::array<double, 4>;  // Re T, Im T, Re O, Im O
+enum Tip { Right, Left, Top, Bottom };
+enum Side { SW, NW, NE, SE };
+
+struct Coefficients {
+    std::array<double, 4> alpha;
+    std::vector<std::array<double, 4>> beta;
+    std::vector<double> gamma;
+
+    explicit Coefficients(int k) : beta(k), gamma(k * k) {}
 };
 
-struct TembLevel {
-    int k;                          // Generation level
-    std::vector<TembVertex> vertices;
-};
+// The parity classes in |x|+|y| <= k form two squares in (x+y,x-y).
+// At step k the (k+1)^2 square gets a new boundary. The k^2 square is
+// updated in place using its four neighbors in the other square. All other
+// values pass through unchanged, including the four fixed external tips.
+class Embedding {
+    const int stride;
+    std::vector<Point> grid[2];
+    Point tips[4];
+    double verticalScale = 1;
+    double* output;
+    const bool allLevels;
 
-static std::vector<TembLevel> g_tembLevels;
-
-// Storage for origami map (same structure as T-embedding)
-static std::vector<TembLevel> g_origamiLevels;
-
-// Keep every level for small/export use cases, but avoid cubic memory growth for
-// large interactive renders (e.g. n=300 on iOS).  A final T_k level has O(k^2)
-// vertices, while retaining all T_0,...,T_k levels has O(k^3) vertices.
-static const int KEEP_ALL_TEMB_LEVELS_MAX_K = 100;
-
-static void pruneLevelsToSingle(std::vector<TembLevel>& levels, int keepK) {
-    for (auto& level : levels) {
-        if (level.k == keepK) {
-            TembLevel keep = std::move(level);
-            levels.clear();
-            levels.push_back(std::move(keep));
-            return;
-        }
-    }
-    levels.clear();
-}
-
-// Compute T_0 using ROOT weight
-// T_0(0,0) = 0
-// T_0(1,0) = 1, T_0(-1,0) = -1
-// T_0(0,1) = i/sqrt(X_ROOT), T_0(0,-1) = -i/sqrt(X_ROOT)
-static void computeT0() {
-    // Find k=0 stored weights
-    mp_real rootWeight = 1;
-    for (const auto& sw : g_storedWeights) {
-        if (sw.k == 0) {
-            rootWeight = sw.root;
-            break;
-        }
+    Point& at(int x, int y) {
+        const int u = x + y + stride - 1;
+        const int v = x - y + stride - 1;
+        return grid[u & 1][(u / 2) * stride + v / 2];
     }
 
-    TembLevel t0;
-    t0.k = 0;
-
-    // Center vertex
-    t0.vertices.push_back({0, 0, 0.0, 0.0});
-
-    // Boundary vertices on real axis
-    t0.vertices.push_back({1, 0, 1.0, 0.0});
-    t0.vertices.push_back({-1, 0, -1.0, 0.0});
-
-    // Boundary vertices on imaginary axis: i/sqrt(X_ROOT)
-    double invSqrtRoot = 1.0 / std::sqrt(static_cast<double>(rootWeight));
-    t0.vertices.push_back({0, 1, 0.0, invSqrtRoot});
-    t0.vertices.push_back({0, -1, 0.0, -invSqrtRoot});
-
-    // Store or update T_0
-    bool found = false;
-    for (auto& level : g_tembLevels) {
-        if (level.k == 0) {
-            level = t0;
-            found = true;
-            break;
-        }
-    }
-    if (!found) {
-        g_tembLevels.push_back(t0);
-    }
-}
-
-// Verify T-embedding weight condition for T_0
-// Formula: X_f = (-1)^{d+1} * prod_{k=1}^{d} (T(v*) - T(v*_{2k-1})) / (T(v*_{2k}) - T(v*))
-// For ROOT face with 4 neighbors (d=2), T(0,0)=0:
-// X_ROOT = (-1)^3 * (0 - T(1,0))/(T(0,1) - 0) * (0 - T(-1,0))/(T(0,-1) - 0)
-static void verifyT0() {
-    // Find T_0 level
-    const TembLevel* t0 = nullptr;
-    for (const auto& l : g_tembLevels) {
-        if (l.k == 0) {
-            t0 = &l;
-            break;
-        }
-    }
-    if (!t0 || t0->vertices.size() < 5) {
-        std::printf("verifyT0: T_0 not computed yet\n");
-        return;
+    static Point interpolate(const Point& a, const Point& b, double ratio) {
+        if (ratio > 1e100) return interpolate(b, a, 1 / ratio);
+        Point p;
+        for (int c = 0; c < 4; ++c)
+            p[c] = (a[c] + ratio * b[c]) / (1 + ratio);
+        return p;
     }
 
-    // Find vertices by index
-    std::complex<double> T00(0, 0), T10(0, 0), Tm10(0, 0), T01(0, 0), T0m1(0, 0);
-    for (const auto& v : t0->vertices) {
-        std::complex<double> z(v.re, v.im);
-        if (v.i == 0 && v.j == 0) T00 = z;
-        else if (v.i == 1 && v.j == 0) T10 = z;
-        else if (v.i == -1 && v.j == 0) Tm10 = z;
-        else if (v.i == 0 && v.j == 1) T01 = z;
-        else if (v.i == 0 && v.j == -1) T0m1 = z;
-    }
-
-    // Compute weight from T-embedding
-    // Neighbors in CCW order: (1,0), (0,1), (-1,0), (0,-1)
-    // v*_1 = T(1,0), v*_2 = T(0,1), v*_3 = T(-1,0), v*_4 = T(0,-1)
-    // X = (-1)^3 * (T00 - T10)/(T01 - T00) * (T00 - Tm10)/(T0m1 - T00)
-    std::complex<double> term1 = (T00 - T10) / (T01 - T00);
-    std::complex<double> term2 = (T00 - Tm10) / (T0m1 - T00);
-    std::complex<double> computed = -1.0 * term1 * term2;  // (-1)^3 = -1
-
-    // Get expected ROOT weight
-    mp_real expectedWeight = 1;
-    for (const auto& sw : g_storedWeights) {
-        if (sw.k == 0) {
-            expectedWeight = sw.root;
-            break;
+    void writeLevel(int k) {
+        if (!allLevels && k + 1 != stride) return;
+        auto put = [&](const Point& p) {
+            output[0] = p[0]; output[1] = p[1] * verticalScale;
+            output[2] = p[2]; output[3] = p[3] * verticalScale;
+            output += 4;
+        };
+        for (const auto& tip : tips) put(tip);
+        for (int i = -k; i <= k; ++i) {
+            const int r = k - std::abs(i);
+            for (int j = -r; j <= r; ++j) put(at(i, j));
         }
     }
 
-}
+public:
+    Embedding(int maxK, double* out, bool all)
+        : stride(maxK + 1), output(out), allLevels(all) {
+        for (auto& plane : grid) plane.resize(stride * stride);
+    }
 
-// =============================================================================
-// T_K COMPUTATION FROM T_{K-1} USING RECURRENCE
-// =============================================================================
-//
-// T_k vertices:
-//   - 4 external corners: (±(k+1), 0), (0, ±(k+1))
-//   - 4 alpha vertices: (±k, 0), (0, ±k) — at |i|+|j| = k, on axis
-//   - Beta vertices: |i|+|j| = k, off-axis (i≠0 AND j≠0)
-//   - Interior: |i|+|j| ≤ k-1
-//
-// T_k edges:
-//   1. External corners connect to their corresponding alpha
-//   2. Beta vertices form diagonals
-//   3. Interior connects like a lattice
-//
-// Recurrence formulas (TODO: currently all weights set to 1 for testing):
-//   1. T_k(k+1,0) = T_{k-1}(k,0)  (external corners stay same)
-//   2. T_k(k,0) = 1/(α+1) * (T_{k-1}(k,0) + T_{k-1}(k-1,0))  (alpha update)
-//   3. Beta update for diagonal boundary
-//   4. Interior pass-through/recurrence
-
-// Helper to get T value from a TembLevel
-static std::complex<double> getTembValue(const TembLevel& level, int i, int j) {
-    for (const auto& v : level.vertices) {
-        if (v.i == i && v.j == j) {
-            return std::complex<double>(v.re, v.im);
+    void start(double height) {
+        // Both imaginary components are linear in the boundary height.
+        // Defer extreme scaling until output to protect the recurrence.
+        if (height > 1e100 || height < 1e-100) {
+            verticalScale = height;
+            height = 1;
         }
-    }
-    // Return 0 if not found (shouldn't happen if used correctly)
-    return std::complex<double>(0, 0);
-}
-
-// Verify that a position z satisfies the weight condition
-static double computeFaceWeight(
-    std::complex<double> z,
-    std::complex<double> n1, std::complex<double> n2,
-    std::complex<double> n3, std::complex<double> n4)
-{
-    // X = -[(z - n1)(z - n3)] / [(n2 - z)(n4 - z)]
-    std::complex<double> num = (z - n1) * (z - n3);
-    std::complex<double> den = (n2 - z) * (n4 - z);
-    std::complex<double> X = -num / den;
-    return X.real();  // Should be purely real for valid t-embedding
-}
-
-// Compute T_k from T_{k-1} using recurrence formulas
-// Requires T_{k-1} to already be computed and stored in g_tembLevels
-static void computeTk(int k) {
-    if (k < 1) return;  // T_0 is computed separately
-
-    // Clear and start debug output for this level
-    std::ostringstream dbg;
-    dbg << "=== T_" << k << " computation ===\n";
-
-    // Check if already computed
-    for (const auto& level : g_tembLevels) {
-        if (level.k == k) return;  // Already exists
+        tips[Right] = {1, 0, 1, 0};
+        tips[Left] = {-1, 0, 1, 0};
+        tips[Top] = {0, height, 0, height};
+        tips[Bottom] = {0, -height, 0, height};
+        writeLevel(0);
     }
 
-    // Find T_{k-1}
-    const TembLevel* prevLevel = nullptr;
-    for (const auto& l : g_tembLevels) {
-        if (l.k == k - 1) {
-            prevLevel = &l;
-            break;
+    void advance(int k, const Coefficients* weights) {
+        const auto alpha = weights ? weights->alpha : std::array<double, 4>{1, 1, 1, 1};
+        at(k, 0) = interpolate(at(k-1, 0), tips[Right], alpha[Right]);
+        at(-k, 0) = interpolate(tips[Left], at(1-k, 0), alpha[Left]);
+        at(0, k) = interpolate(tips[Top], at(0, k-1), alpha[Top]);
+        at(0, -k) = interpolate(tips[Bottom], at(0, 1-k), alpha[Bottom]);
+
+        for (int p = 1; p < k; ++p) {
+            const auto beta = weights ? weights->beta[p] : std::array<double, 4>{1, 1, 1, 1};
+            auto boundary = [&](int i, int j, Side side) {
+                at(i, j) = interpolate(at(i + (i < 0 ? 1 : -1), j),
+                                       at(i, j + (j < 0 ? 1 : -1)), beta[side]);
+            };
+            boundary(p-k, -p, SW);
+            boundary(p-k, p, NW);
+            boundary(p, k-p, NE);
+            boundary(p, p-k, SE);
         }
-    }
 
-    if (!prevLevel) {
-        std::printf("computeTk(%d): T_{%d} not found, computing recursively\n", k, k-1);
-        computeTk(k - 1);
-        for (const auto& l : g_tembLevels) {
-            if (l.k == k - 1) {
-                prevLevel = &l;
-                break;
-            }
-        }
-    }
-
-    if (!prevLevel) {
-        std::printf("computeTk(%d): ERROR - could not find T_{%d}\n", k, k-1);
-        return;
-    }
-
-    // Find stored face weights for level k
-    const StoredFaceWeights* storedWeights = nullptr;
-    for (const auto& sw : g_storedWeights) {
-        if (sw.k == k) {
-            storedWeights = &sw;
-            break;
-        }
-    }
-
-    // Get alpha values from double edge ratios (captured in step 11)
-    mp_real alpha_right = 1, alpha_left = 1, alpha_top = 1, alpha_bottom = 1;
-
-    for (const auto& der : g_doubleEdgeRatios) {
-        if (der.k == k) {
-            alpha_right = der.ratio_right;
-            alpha_left = der.ratio_left;
-            alpha_top = der.ratio_top;
-            alpha_bottom = der.ratio_bottom;
-            break;
-        }
-    }
-
-    TembLevel tk;
-    tk.k = k;
-
-    // Use flat arrays for O(1) lookup instead of O(log n) maps
-    // Indices range from -(k+1) to (k+1), so dimension is 2*(k+1)+3 for safety
-    int dim = 2 * k + 5;
-    int offset = k + 2;
-    auto idx = [dim, offset](int i, int j) { return (i + offset) * dim + (j + offset); };
-
-    // Flat arrays for T_{k-1} (Tprev)
-    std::vector<mp_complex> Tprev_vec(dim * dim, mp_complex(0, 0));
-    std::vector<bool> Tprev_exists(dim * dim, false);
-
-    // Populate Tprev from prevLevel
-    for (const auto& v : prevLevel->vertices) {
-        int index = idx(v.i, v.j);
-        Tprev_vec[index] = mp_complex(mp_real(v.re), mp_real(v.im));
-        Tprev_exists[index] = true;
-    }
-
-    // Flat arrays for T_k (Tcurr)
-    std::vector<mp_complex> Tcurr_vec(dim * dim, mp_complex(0, 0));
-    std::vector<bool> Tcurr_set(dim * dim, false);
-
-    // Helper lambdas for cleaner access
-    auto Tprev = [&](int i, int j) -> mp_complex { return Tprev_vec[idx(i, j)]; };
-    auto setTcurr = [&](int i, int j, const mp_complex& val) {
-        int index = idx(i, j);
-        Tcurr_vec[index] = val;
-        Tcurr_set[index] = true;
-    };
-    auto Tcurr = [&](int i, int j) -> mp_complex { return Tcurr_vec[idx(i, j)]; };
-
-    // ==========================================================================
-    // Rule 1: External corners (stay the same as previous level's corners)
-    // T_k(k+1,0) = T_{k-1}(k,0), etc.
-    // ==========================================================================
-    setTcurr(k+1, 0, Tprev(k, 0));
-    setTcurr(-(k+1), 0, Tprev(-k, 0));
-    setTcurr(0, k+1, Tprev(0, k));
-    setTcurr(0, -(k+1), Tprev(0, -k));
-
-    // ==========================================================================
-    // Rule 2: Alpha vertices (axis boundary at |i|+|j|=k, on-axis)
-    // swap=false: (outer + α·inner)/(α+1), swap=true: (α·outer + inner)/(α+1)
-    // ==========================================================================
-
-    // Right: (k, 0) uses alpha_right
-    if (g_alphaSwapR) {
-        setTcurr(k, 0, (alpha_right * Tprev(k, 0) + Tprev(k-1, 0)) / (alpha_right + mp_real(1)));
-    } else {
-        setTcurr(k, 0, (Tprev(k, 0) + alpha_right * Tprev(k-1, 0)) / (alpha_right + mp_real(1)));
-    }
-    // Left: (-k, 0) uses alpha_left
-    if (g_alphaSwapL) {
-        setTcurr(-k, 0, (alpha_left * Tprev(-k, 0) + Tprev(-(k-1), 0)) / (alpha_left + mp_real(1)));
-    } else {
-        setTcurr(-k, 0, (Tprev(-k, 0) + alpha_left * Tprev(-(k-1), 0)) / (alpha_left + mp_real(1)));
-    }
-    // Top: (0, k) uses alpha_top
-    if (g_alphaSwapT) {
-        setTcurr(0, k, (alpha_top * Tprev(0, k) + Tprev(0, k-1)) / (alpha_top + mp_real(1)));
-    } else {
-        setTcurr(0, k, (Tprev(0, k) + alpha_top * Tprev(0, k-1)) / (alpha_top + mp_real(1)));
-    }
-    // Bottom: (0, -k) uses alpha_bottom
-    if (g_alphaSwapB) {
-        setTcurr(0, -k, (alpha_bottom * Tprev(0, -k) + Tprev(0, -(k-1))) / (alpha_bottom + mp_real(1)));
-    } else {
-        setTcurr(0, -k, (Tprev(0, -k) + alpha_bottom * Tprev(0, -(k-1))) / (alpha_bottom + mp_real(1)));
-    }
-
-    // ==========================================================================
-    // Rule 3: Beta vertices (diagonal boundary at |i|+|j|=k, off-axis)
-    // T_k(j, k-j) = 1/(β+1) * (T_{k-1}(j-1, k-j) + β * T_{k-1}(j, k-j-1))
-    // For j = 1, 2, ..., k-1 (positive j quadrants)
-    // Each diagonal vertex uses its own beta weight from stored face weights
-    // ==========================================================================
-
-    // Helper lambda to get beta weight for position (i, j)
-    // First check beta edge ratios (from double edges), then fall back to stored face weights
-    auto getBetaWeight = [&](int i, int j) -> mp_real {
-        mp_real beta = mp_real(1);  // Default
-
-        // First check beta edge ratios (from double edges)
-        bool found = false;
-        for (const auto& ber : g_betaEdgeRatios) {
-            if (ber.k == k) {
-                auto it = ber.ratios.find({i, j});
-                if (it != ber.ratios.end()) {
-                    beta = it->second;
-                    found = true;
-                    break;
+        const int offset = stride - 1 - k;
+        const Point* src = grid[offset & 1].data() + (offset / 2) * (stride + 1);
+        Point* dst = grid[1 - (offset & 1)].data() + ((offset + 1) / 2) * (stride + 1);
+        for (int a = 0; a < k; ++a, src += stride, dst += stride) {
+            for (int b = 0; b < k; ++b) {
+                const double gamma = weights ? weights->gamma[a*k + b] : 1.0;
+                // Normalize a huge coefficient before multiplying coordinates.
+                const double h = gamma > 1e100 ? 1 : gamma;
+                const double v = gamma > 1e100 ? 1 / gamma : 1;
+                for (int c = 0; c < 4; ++c) {
+                    const double horizontal = src[b][c] + src[b + stride + 1][c];
+                    const double vertical = src[b + stride][c] + src[b + 1][c];
+                    dst[b][c] = (horizontal * h + vertical * v) / (h + v) - dst[b][c];
                 }
             }
         }
-        // Fall back to stored face weights
-        if (!found && storedWeights) {
-            auto it = storedWeights->beta.find({i, j});
-            if (it != storedWeights->beta.end() && it->second > 0) {
-                beta = it->second;
+        writeLevel(k);
+    }
+};
+
+// An entire fold on the reduced graph needs just k*k black squares,
+// four runs of k diagonal edges, and the four outer edges. All weights
+// below are logarithms until the ratios are consumed by the recurrence.
+struct Square {
+    double bottom, right, top, left;
+};
+
+static double logSum(double a, double b) {
+    const double d = std::abs(a - b);
+    return std::max(a, b) + (d > 36 ? 0 : std::log1p(std::exp(-d)));
+}
+
+struct Fold {
+    int k;
+    std::vector<Square> cells;
+    std::vector<std::array<double, 4>> diagonal;
+    Square outer;
+
+    Square& cell(int a, int b) { return cells[a * k + b]; }
+
+    // The input tiles the original diamond by n*n black faces. Cell (a,b)
+    // has center (a+b-n+1,a-b) and sides in counterclockwise order.
+    Fold(int n, const double* weights) : k(n), cells(n*n), diagonal(n-2) {
+        for (auto& q : cells) {
+            auto read = [&]() { return std::log(std::max(*weights++, 1e-10)); };
+            q = {read(), read(), read(), read()};
+        }
+
+        // Steps 1-2. Propagate the gauge along each side. The shared vertex
+        // of consecutive cells gets the same multiplier in both cells.
+        const int m = n - 1;
+        for (int i = 0; i < n; ++i) {
+            auto& nw = cell(m-i, 0);
+            const double d = nw.top - nw.left;
+            nw.bottom += d;
+            nw.left += d;
+            if (i < m) {
+                cell(m-i-1, 0).top += d;
+                cell(m-i-1, 0).right += d;
+            }
+            auto& se = cell(i, m);
+            const double e = se.bottom - se.right;
+            se.top += e;
+            se.right += e;
+            if (i < m) {
+                cell(i+1, m).bottom += e;
+                cell(i+1, m).left += e;
+            }
+        }
+        for (int i = 0; i < n; ++i) {
+            auto& ne = cell(m, i);
+            const double d = ne.top - ne.right;
+            ne.bottom += d;
+            ne.right += d;
+            if (i < m) {
+                cell(m, i+1).top += d;
+                cell(m, i+1).left += d;
+            }
+            auto& sw = cell(0, m-i);
+            const double e = sw.bottom - sw.left;
+            sw.top += e;
+            sw.left += e;
+            if (i < m) {
+                cell(0, m-i-1).bottom += e;
+                cell(0, m-i-1).right += e;
             }
         }
 
-        return beta;
-    };
+        // Steps 3-5. Contract the outer ring, combining parallel edges.
+        const auto& l = cell(0, 0);
+        const auto& r = cell(m, m);
+        const auto& t = cell(m, 0);
+        const auto& b = cell(0, m);
+        outer = {logSum(b.right, b.top), logSum(r.left, r.top),
+                 logSum(t.left, t.bottom), logSum(l.right, l.bottom)};
+        for (int p = 1; p < m; ++p) {
+            diagonal[p-1] = {
+                logSum(cell(0, p).top, cell(0, p).right),
+                logSum(cell(p, 0).bottom, cell(p, 0).right),
+                logSum(cell(m, p).bottom, cell(m, p).left),
+                logSum(cell(p, m).top, cell(p, m).left)
+            };
+        }
+        for (int a = 0; a < n-2; ++a)
+            for (int b = 0; b < n-2; ++b)
+                cells[a*(n-2)+b] = cell(a+1, b+1);
+        k -= 2;
+        cells.resize(k*k);
+    }
 
-    for (int j = 1; j <= k - 1; j++) {
-        int kj = k - j;  // So (j, kj) has |j| + |kj| = k
+    void down(Coefficients* save) {
+        // Capture exactly the odd-parity face weights used at level k.
+        if (save) {
+            for (int i = 0; i < k*k; ++i) {
+                const auto& q = cells[i];
+                save->gamma[i] = weightRatio((q.top - q.right) + (q.bottom - q.left));
+            }
+        }
 
-        // Upper-right quadrant: (j, k-j) where j > 0, k-j > 0
+        // Steps 6-9. Splitting creates unit edges in the interior. Only
+        // boundary vertices need a gauge before urban renewal.
+        const int m = k - 1;
+        for (int p = 0; p < k; ++p) {
+            auto gauge = [](double& a, double& b, double d) {
+                if (std::abs(d) > 1e-10) { a -= d; b -= d; }
+            };
+            const auto& d = diagonal[p];
+            gauge(cell(p, 0).left, cell(p, 0).top, d[NW]);
+            gauge(cell(0, p).left, cell(0, p).bottom, d[SW]);
+            gauge(cell(m, p).right, cell(m, p).top, d[NE]);
+            gauge(cell(p, m).right, cell(p, m).bottom, d[SE]);
+        }
+
+        // Step 10. Each renewed edge is its opposite divided by the
+        // sum of the horizontal and vertical products.
+        for (auto& q : cells) {
+            const double d = logSum(q.top + q.bottom, q.left + q.right);
+            q = {q.top - d, q.left - d, q.bottom - d, q.right - d};
+        }
+
+        // Step 11. The outer edges persist, while adjacent cells supply
+        // the two edges of each new diagonal. Preserve the ratio orientation
+        // of the interactive graph (the right axis uses the opposite order).
+        auto merge = [](double& edge, double add, double* ratio, bool reverse = false) {
+            if (ratio) *ratio = weightRatio(reverse ? add - edge : edge - add);
+            edge = logSum(edge, add);
+        };
+        merge(outer.right, cell(m, m).right, save ? &save->alpha[Right] : nullptr, true);
+        merge(outer.left, cell(0, 0).left, save ? &save->alpha[Left] : nullptr);
+        merge(outer.top, cell(m, 0).top, save ? &save->alpha[Top] : nullptr);
+        merge(outer.bottom, cell(0, m).bottom, save ? &save->alpha[Bottom] : nullptr);
+        for (int p = 1; p < k; ++p) {
+            auto pair = [&](Side side, double black, double white) {
+                if (save) save->beta[p][side] = weightRatio(black - white);
+                diagonal[p-1][side] = logSum(black, white);
+            };
+            pair(SW, cell(0, p).left, cell(0, p-1).bottom);
+            pair(NW, cell(p, 0).left, cell(p-1, 0).top);
+            pair(NE, cell(m, p-1).right, cell(m, p).top);
+            pair(SE, cell(p-1, m).right, cell(p, m).bottom);
+        }
+
+        // Step 12. The new squares are the gaps between four old ones.
+        // Row-major compaction never overwrites a cell still needed.
+        for (int a = 0; a < m; ++a) {
+            for (int b = 0; b < m; ++b) {
+                cells[a*m+b] = {cell(a, b+1).top, cell(a+1, b+1).left,
+                                cell(a+1, b).bottom, cell(a, b).right};
+            }
+        }
+        k = m;
+        cells.resize(k*k);
+        diagonal.resize(k);
+    }
+};
+
+// All coefficients at n=1500 would take ~9 GB. Keep a checkpoint and
+// replay a range when it exceeds the working budget. Split by the number
+// of cells, since the upper half of the levels accounts for 7/8 of the
+// work. Fill the lower blocks first to minimize replay near a cutoff.
+static void unfold(Fold& fold, int stop, Embedding& embedding) {
+    const int high = fold.k;
+    constexpr int64_t budget = 12 * 1024 * 1024; // 96 MiB of gamma coefficients
+    auto squares = [](int64_t k) { return k * (k+1) * (2*k+1) / 6; };
+    const int64_t work = squares(high) - squares(stop);
+    if (high - stop > 1 && work > budget) {
+        const int64_t blocks = (work + budget - 1) / budget;
+        const int64_t target = squares(stop) + ((blocks + 1) / 2) * budget;
+        int mid = stop + 1, end = high;
+        while (end - mid > 1) {
+            const int probe = (end + mid) / 2;
+            if (squares(probe) <= target) mid = probe;
+            else end = probe;
+        }
         {
-            mp_real beta_ij = getBetaWeight(j, kj);
-            if (g_betaSwapUR) {
-                setTcurr(j, kj, (beta_ij * Tprev(j-1, kj) + Tprev(j, kj-1)) / (beta_ij + mp_real(1)));
-            } else {
-                setTcurr(j, kj, (Tprev(j-1, kj) + beta_ij * Tprev(j, kj-1)) / (beta_ij + mp_real(1)));
-            }
+            Fold lower = fold;
+            while (lower.k > mid) lower.down(nullptr);
+            unfold(lower, stop, embedding);
         }
-
-        // Lower-right quadrant: (j, -(k-j)) where j > 0, k-j > 0
-        {
-            mp_real beta_ij = getBetaWeight(j, -kj);
-            if (g_betaSwapLR) {
-                setTcurr(j, -kj, (beta_ij * Tprev(j-1, -kj) + Tprev(j, -(kj-1))) / (beta_ij + mp_real(1)));
-            } else {
-                setTcurr(j, -kj, (Tprev(j-1, -kj) + beta_ij * Tprev(j, -(kj-1))) / (beta_ij + mp_real(1)));
-            }
-        }
-    }
-
-    for (int j = 1; j <= k - 1; j++) {
-        int kj = k - j;
-
-        // Upper-left quadrant: (-j, k-j) where j > 0, k-j > 0
-        {
-            mp_real beta_ij = getBetaWeight(-j, kj);
-            if (g_betaSwapUL) {
-                setTcurr(-j, kj, (Tprev(-(j-1), kj) + beta_ij * Tprev(-j, kj-1)) / (beta_ij + mp_real(1)));
-            } else {
-                setTcurr(-j, kj, (beta_ij * Tprev(-(j-1), kj) + Tprev(-j, kj-1)) / (beta_ij + mp_real(1)));
-            }
-        }
-
-        // Lower-left quadrant: (-j, -(k-j)) where j > 0, k-j > 0
-        {
-            mp_real beta_ij = getBetaWeight(-j, -kj);
-            if (g_betaSwapLL) {
-                setTcurr(-j, -kj, (beta_ij * Tprev(-j, -(kj-1)) + Tprev(-(j-1), -kj)) / (beta_ij + mp_real(1)));
-            } else {
-                setTcurr(-j, -kj, (Tprev(-j, -(kj-1)) + beta_ij * Tprev(-(j-1), -kj)) / (beta_ij + mp_real(1)));
-            }
-        }
-    }
-
-    // ==========================================================================
-    // Rule 4a: Interior pass-through (|i|+|j| < k, i+j+k even)
-    // T_k(i,j) = T_{k-1}(i,j)
-    // ==========================================================================
-    for (int i = -(k-1); i <= k-1; i++) {
-        for (int j = -(k-1); j <= k-1; j++) {
-            if (std::abs(i) + std::abs(j) >= k) continue;  // Not interior
-            if ((i + j + k) % 2 != 0) continue;  // Not even parity (handled in 4b)
-
-            // Check if exists in T_{k-1}
-            if (Tprev_exists[idx(i, j)]) {
-                setTcurr(i, j, Tprev(i, j));
-            }
-        }
-    }
-
-    // ==========================================================================
-    // Rule 4b: Interior recurrence (|i|+|j| < k, i+j+k odd)
-    // T_k(i,j) = 1/(γ+1) * (γ*(T_k(i-1,j) + T_k(i+1,j)) + (T_k(i,j+1) + T_k(i,j-1))) - T_{k-1}(i,j)
-    // Note: γ multiplies horizontal (left/right) neighbors
-    // Neighbors are already computed via 4a (even parity) or boundary rules
-    // Each interior vertex uses its own gamma weight from stored face weights
-    // ==========================================================================
-
-    // Helper lambda to get gamma weight for position (i, j)
-    auto getGammaWeight = [&](int i, int j) -> mp_real {
-        if (storedWeights) {
-            auto it = storedWeights->gamma.find({i, j});
-            if (it != storedWeights->gamma.end() && it->second > 0) {
-                return it->second;
-            }
-        }
-        return mp_real(1);  // Default
-    };
-
-    for (int i = -(k-1); i <= k-1; i++) {
-        for (int j = -(k-1); j <= k-1; j++) {
-            if (std::abs(i) + std::abs(j) >= k) continue;  // Not interior
-            if ((i + j + k) % 2 == 0) continue;  // Not odd parity (handled in 4a)
-
-            mp_real gamma = getGammaWeight(i, j);
-
-            // Get neighbors (should all exist by now from Rule 4a or boundary rules)
-            mp_complex Tl = Tcurr(i-1, j);  // left
-            mp_complex Tr = Tcurr(i+1, j);  // right
-            mp_complex Tt = Tcurr(i, j+1);  // top
-            mp_complex Tb = Tcurr(i, j-1);  // bottom
-
-            // T_{k-1}(i,j) - should exist for interior vertices
-            mp_complex Tprev_ij = Tprev_exists[idx(i, j)] ? Tprev(i, j) : mp_complex(0, 0);
-
-            // Recurrence: T_k(i,j) = (γ*(Tl + Tr) + (Tt + Tb)) / (γ + 1) - T_{k-1}(i,j)
-            setTcurr(i, j, ((Tl + Tr) * gamma + (Tt + Tb)) / (gamma + mp_real(1)) - Tprev_ij);
-        }
-    }
-
-    // ==========================================================================
-    // Convert flat array to TembLevel vertices (convert from 100-digit to double for storage)
-    // ==========================================================================
-    for (int i = -(k+1); i <= k+1; i++) {
-        for (int j = -(k+1); j <= k+1; j++) {
-            if (Tcurr_set[idx(i, j)]) {
-                TembVertex v;
-                v.i = i;
-                v.j = j;
-                v.re = static_cast<double>(Tcurr_vec[idx(i, j)].real());
-                v.im = static_cast<double>(Tcurr_vec[idx(i, j)].imag());
-                tk.vertices.push_back(v);
-            }
-        }
-    }
-
-    // Store the level
-    g_tembLevels.push_back(tk);
-
-}
-
-// =============================================================================
-// T-EMBEDDING VERIFICATION
-// =============================================================================
-// Verify T_k by checking face weight formula for all faces at level k:
-// X_f = (-1)^{d+1} * prod_{s=1}^{d} (T(center) - T(v_{2s-1})) / (T(v_{2s}) - T(center))
-// For degree-4 faces (d=2): X = -1 * (T_c - T_1)/(T_2 - T_c) * (T_c - T_3)/(T_4 - T_c)
-// IMPORTANT: Neighbors must be actual T_k graph neighbors, NOT grid neighbors!
-
-// Build T_k edge list
-static std::vector<std::pair<std::pair<int,int>, std::pair<int,int>>> buildTkEdges(int k) {
-    std::vector<std::pair<std::pair<int,int>, std::pair<int,int>>> edges;
-
-    // 1. Interior lattice edges: connect (i,j) to (i+1,j) and (i,j+1) when both have |i|+|j| <= k
-    for (int i = -k; i <= k; i++) {
-        for (int j = -k; j <= k; j++) {
-            int absSum = std::abs(i) + std::abs(j);
-            if (absSum > k) continue;
-
-            // Right neighbor
-            int ni = i + 1, nj = j;
-            int nAbsSum = std::abs(ni) + std::abs(nj);
-            if (nAbsSum <= k) {
-                edges.push_back({{i, j}, {ni, nj}});
-            }
-
-            // Top neighbor
-            ni = i; nj = j + 1;
-            nAbsSum = std::abs(ni) + std::abs(nj);
-            if (nAbsSum <= k) {
-                edges.push_back({{i, j}, {ni, nj}});
-            }
-        }
-    }
-
-    // 2. External corners to alpha vertices
-    edges.push_back({{k+1, 0}, {k, 0}});
-    edges.push_back({{-(k+1), 0}, {-k, 0}});
-    edges.push_back({{0, k+1}, {0, k}});
-    edges.push_back({{0, -(k+1)}, {0, -k}});
-
-    // 3. Boundary rhombus (connects external corners)
-    edges.push_back({{k+1, 0}, {0, k+1}});
-    edges.push_back({{0, k+1}, {-(k+1), 0}});
-    edges.push_back({{-(k+1), 0}, {0, -(k+1)}});
-    edges.push_back({{0, -(k+1)}, {k+1, 0}});
-
-    // 4. Diagonal boundary edges
-    for (int s = 0; s < k; s++) {
-        // Right-top: (k-s, s) - (k-s-1, s+1)
-        edges.push_back({{k-s, s}, {k-s-1, s+1}});
-        // Left-top: (-s, k-s) - (-(s+1), k-s-1)
-        edges.push_back({{-s, k-s}, {-(s+1), k-s-1}});
-        // Left-bottom: (-(k-s), -s) - (-(k-s-1), -(s+1))
-        edges.push_back({{-(k-s), -s}, {-(k-s-1), -(s+1)}});
-        // Right-bottom: (s, -(k-s)) - (s+1, -(k-s-1))
-        edges.push_back({{s, -(k-s)}, {s+1, -(k-s-1)}});
-    }
-
-    return edges;
-}
-
-// Get neighbors of vertex (i,j) in T_k graph, sorted CCW by angle in the T-embedded plane
-static std::vector<std::pair<int,int>> getTkNeighborsCCW(
-    int i, int j, int k,
-    const std::vector<std::pair<std::pair<int,int>, std::pair<int,int>>>& edges,
-    const std::map<std::pair<int,int>, std::complex<double>>& T
-) {
-    std::vector<std::pair<int,int>> neighbors;
-
-    // Find all neighbors from edge list
-    for (const auto& e : edges) {
-        if (e.first.first == i && e.first.second == j) {
-            neighbors.push_back(e.second);
-        } else if (e.second.first == i && e.second.second == j) {
-            neighbors.push_back(e.first);
-        }
-    }
-
-    // Sort by angle in the T-embedded plane (CCW from positive real axis)
-    std::complex<double> Tc = T.at({i, j});
-    std::sort(neighbors.begin(), neighbors.end(), [&](const std::pair<int,int>& a, const std::pair<int,int>& b) {
-        std::complex<double> Ta = T.at(a);
-        std::complex<double> Tb = T.at(b);
-        double angleA = std::arg(Ta - Tc);
-        double angleB = std::arg(Tb - Tc);
-        return angleA < angleB;
-    });
-
-    return neighbors;
-}
-
-static void verifyTk(int k) {
-    // Verification logic - no longer outputs to console
-    (void)k;  // Suppress unused parameter warning
-}
-
-// Compute all T_k levels from 0 to maxK
-static void computeAllTembLevels(int maxK) {
-    // First compute T_0
-    computeT0();
-
-    // Then compute T_1, T_2, ..., T_maxK using recurrence
-    for (int k = 1; k <= maxK; k++) {
-        computeTk(k);
-    }
-}
-
-// =============================================================================
-// ORIGAMI MAP COMPUTATION
-// =============================================================================
-// The origami map uses the SAME recurrence rules as T-embedding but with
-// DIFFERENT initial conditions (see Berggren-Russkikh Proposition):
-// O_0(0,0) = 0
-// O_0(1,0) = 1, O_0(-1,0) = 1    (note: NOT -1 like T-embedding!)
-// O_0(0,1) = i/sqrt(X_ROOT), O_0(0,-1) = i/sqrt(X_ROOT)  (note: NOT -i/sqrt!)
-
-// Compute O_0 using ROOT weight (origami map base case)
-static void computeO0() {
-    // Find k=0 stored weights
-    mp_real rootWeight = 1;
-    for (const auto& sw : g_storedWeights) {
-        if (sw.k == 0) {
-            rootWeight = sw.root;
-            break;
-        }
-    }
-
-    TembLevel o0;
-    o0.k = 0;
-
-    // Center vertex (same as T-embedding)
-    o0.vertices.push_back({0, 0, 0.0, 0.0});
-
-    // Boundary vertices on real axis: BOTH are 1 (different from T-embedding!)
-    o0.vertices.push_back({1, 0, 1.0, 0.0});
-    o0.vertices.push_back({-1, 0, 1.0, 0.0});  // Note: 1.0, not -1.0!
-
-    // Boundary vertices on imaginary axis: BOTH are +i/sqrt(X_ROOT)
-    double invSqrtRoot = 1.0 / std::sqrt(static_cast<double>(rootWeight));
-    o0.vertices.push_back({0, 1, 0.0, invSqrtRoot});
-    o0.vertices.push_back({0, -1, 0.0, invSqrtRoot});  // Note: +invSqrtRoot, not -invSqrtRoot!
-
-    // Store or update O_0
-    bool found = false;
-    for (auto& level : g_origamiLevels) {
-        if (level.k == 0) {
-            level = o0;
-            found = true;
-            break;
-        }
-    }
-    if (!found) {
-        g_origamiLevels.push_back(o0);
-    }
-}
-
-// Compute O_k from O_{k-1} using the same recurrence as T-embedding
-static void computeOk(int k) {
-    if (k < 1) return;  // O_0 is computed separately
-
-    // Check if already computed
-    for (const auto& level : g_origamiLevels) {
-        if (level.k == k) return;  // Already exists
-    }
-
-    // Find O_{k-1}
-    const TembLevel* prevLevel = nullptr;
-    for (const auto& l : g_origamiLevels) {
-        if (l.k == k - 1) {
-            prevLevel = &l;
-            break;
-        }
-    }
-
-    if (!prevLevel) {
-        computeOk(k - 1);
-        for (const auto& l : g_origamiLevels) {
-            if (l.k == k - 1) {
-                prevLevel = &l;
-                break;
-            }
-        }
-    }
-
-    if (!prevLevel) {
-        std::printf("computeOk(%d): ERROR - could not find O_{%d}\n", k, k-1);
+        unfold(fold, mid, embedding);
         return;
     }
-
-    // Find stored face weights for level k
-    const StoredFaceWeights* storedWeights = nullptr;
-    for (const auto& sw : g_storedWeights) {
-        if (sw.k == k) {
-            storedWeights = &sw;
-            break;
-        }
+    std::vector<Coefficients> levels;
+    levels.reserve(high - stop);
+    while (fold.k > stop) {
+        levels.emplace_back(fold.k);
+        fold.down(&levels.back());
     }
-
-    // Get alpha values from double edge ratios (same as T-embedding)
-    mp_real alpha_right = 1, alpha_left = 1, alpha_top = 1, alpha_bottom = 1;
-
-    for (const auto& der : g_doubleEdgeRatios) {
-        if (der.k == k) {
-            alpha_right = der.ratio_right;
-            alpha_left = der.ratio_left;
-            alpha_top = der.ratio_top;
-            alpha_bottom = der.ratio_bottom;
-            break;
-        }
+    if (stop == 0) {
+        const auto& q = fold.outer;
+        embedding.start(std::exp(0.5 * ((q.top - q.right) + (q.bottom - q.left))));
     }
-
-    TembLevel ok;
-    ok.k = k;
-
-    // Use flat arrays for O(1) lookup instead of O(log n) maps
-    int dim = 2 * k + 5;
-    int offset = k + 2;
-    auto idx = [dim, offset](int i, int j) { return (i + offset) * dim + (j + offset); };
-
-    // Flat arrays for O_{k-1}
-    std::vector<mp_complex> Oprev_vec(dim * dim, mp_complex(0, 0));
-    std::vector<bool> Oprev_exists(dim * dim, false);
-
-    // Populate Oprev from prevLevel
-    for (const auto& v : prevLevel->vertices) {
-        int index = idx(v.i, v.j);
-        Oprev_vec[index] = mp_complex(mp_real(v.re), mp_real(v.im));
-        Oprev_exists[index] = true;
-    }
-
-    // Flat arrays for O_k
-    std::vector<mp_complex> Ocurr_vec(dim * dim, mp_complex(0, 0));
-    std::vector<bool> Ocurr_set(dim * dim, false);
-
-    // Helper lambdas for cleaner access
-    auto Oprev = [&](int i, int j) -> mp_complex { return Oprev_vec[idx(i, j)]; };
-    auto setOcurr = [&](int i, int j, const mp_complex& val) {
-        int index = idx(i, j);
-        Ocurr_vec[index] = val;
-        Ocurr_set[index] = true;
-    };
-    auto Ocurr = [&](int i, int j) -> mp_complex { return Ocurr_vec[idx(i, j)]; };
-
-    // Rule 1: External corners
-    setOcurr(k+1, 0, Oprev(k, 0));
-    setOcurr(-(k+1), 0, Oprev(-k, 0));
-    setOcurr(0, k+1, Oprev(0, k));
-    setOcurr(0, -(k+1), Oprev(0, -k));
-
-    // Rule 2: Alpha vertices (same formulas as T-embedding, with swap flags)
-    // swap=false: (outer + α·inner)/(α+1), swap=true: (α·outer + inner)/(α+1)
-
-    // Right: (k, 0) uses alpha_right
-    if (g_alphaSwapR) {
-        setOcurr(k, 0, (alpha_right * Oprev(k, 0) + Oprev(k-1, 0)) / (alpha_right + mp_real(1)));
-    } else {
-        setOcurr(k, 0, (Oprev(k, 0) + alpha_right * Oprev(k-1, 0)) / (alpha_right + mp_real(1)));
-    }
-    // Left: (-k, 0) uses alpha_left
-    if (g_alphaSwapL) {
-        setOcurr(-k, 0, (alpha_left * Oprev(-k, 0) + Oprev(-(k-1), 0)) / (alpha_left + mp_real(1)));
-    } else {
-        setOcurr(-k, 0, (Oprev(-k, 0) + alpha_left * Oprev(-(k-1), 0)) / (alpha_left + mp_real(1)));
-    }
-    // Top: (0, k) uses alpha_top
-    if (g_alphaSwapT) {
-        setOcurr(0, k, (alpha_top * Oprev(0, k) + Oprev(0, k-1)) / (alpha_top + mp_real(1)));
-    } else {
-        setOcurr(0, k, (Oprev(0, k) + alpha_top * Oprev(0, k-1)) / (alpha_top + mp_real(1)));
-    }
-    // Bottom: (0, -k) uses alpha_bottom
-    if (g_alphaSwapB) {
-        setOcurr(0, -k, (alpha_bottom * Oprev(0, -k) + Oprev(0, -(k-1))) / (alpha_bottom + mp_real(1)));
-    } else {
-        setOcurr(0, -k, (Oprev(0, -k) + alpha_bottom * Oprev(0, -(k-1))) / (alpha_bottom + mp_real(1)));
-    }
-
-    // Helper lambda to get beta weight for position (i, j) - same as T-embedding
-    // First check beta edge ratios (from double edges), then fall back to stored face weights
-    auto getBetaWeight = [&](int i, int j) -> mp_real {
-        mp_real beta = mp_real(1);
-
-        // First check beta edge ratios (from double edges)
-        bool found = false;
-        for (const auto& ber : g_betaEdgeRatios) {
-            if (ber.k == k) {
-                auto it = ber.ratios.find({i, j});
-                if (it != ber.ratios.end()) {
-                    beta = it->second;
-                    found = true;
-                    break;
-                }
-            }
-        }
-        // Fall back to stored face weights
-        if (!found && storedWeights) {
-            auto it = storedWeights->beta.find({i, j});
-            if (it != storedWeights->beta.end() && it->second > 0) {
-                beta = it->second;
-            }
-        }
-
-        return beta;
-    };
-
-    // Rule 3: Beta vertices (same formulas as T-embedding)
-    for (int j = 1; j <= k - 1; j++) {
-        int kj = k - j;
-
-        // Upper-right quadrant
-        {
-            mp_real beta_ij = getBetaWeight(j, kj);
-            if (g_betaSwapUR) {
-                setOcurr(j, kj, (beta_ij * Oprev(j-1, kj) + Oprev(j, kj-1)) / (beta_ij + mp_real(1)));
-            } else {
-                setOcurr(j, kj, (Oprev(j-1, kj) + beta_ij * Oprev(j, kj-1)) / (beta_ij + mp_real(1)));
-            }
-        }
-
-        // Lower-right quadrant
-        {
-            mp_real beta_ij = getBetaWeight(j, -kj);
-            if (g_betaSwapLR) {
-                setOcurr(j, -kj, (beta_ij * Oprev(j-1, -kj) + Oprev(j, -(kj-1))) / (beta_ij + mp_real(1)));
-            } else {
-                setOcurr(j, -kj, (Oprev(j-1, -kj) + beta_ij * Oprev(j, -(kj-1))) / (beta_ij + mp_real(1)));
-            }
-        }
-    }
-
-    for (int j = 1; j <= k - 1; j++) {
-        int kj = k - j;
-
-        // Upper-left quadrant
-        {
-            mp_real beta_ij = getBetaWeight(-j, kj);
-            if (g_betaSwapUL) {
-                setOcurr(-j, kj, (Oprev(-(j-1), kj) + beta_ij * Oprev(-j, kj-1)) / (beta_ij + mp_real(1)));
-            } else {
-                setOcurr(-j, kj, (beta_ij * Oprev(-(j-1), kj) + Oprev(-j, kj-1)) / (beta_ij + mp_real(1)));
-            }
-        }
-
-        // Lower-left quadrant
-        {
-            mp_real beta_ij = getBetaWeight(-j, -kj);
-            if (g_betaSwapLL) {
-                setOcurr(-j, -kj, (beta_ij * Oprev(-j, -(kj-1)) + Oprev(-(j-1), -kj)) / (beta_ij + mp_real(1)));
-            } else {
-                setOcurr(-j, -kj, (Oprev(-j, -(kj-1)) + beta_ij * Oprev(-(j-1), -kj)) / (beta_ij + mp_real(1)));
-            }
-        }
-    }
-
-    // Rule 4a: Interior pass-through
-    for (int i = -(k-1); i <= k-1; i++) {
-        for (int j = -(k-1); j <= k-1; j++) {
-            if (std::abs(i) + std::abs(j) >= k) continue;
-            if ((i + j + k) % 2 != 0) continue;
-
-            if (Oprev_exists[idx(i, j)]) {
-                setOcurr(i, j, Oprev(i, j));
-            }
-        }
-    }
-
-    // Rule 4b: Interior recurrence
-    // Get gamma weights helper
-    auto getGammaWeight = [&](int i, int j) -> mp_real {
-        if (storedWeights) {
-            auto it = storedWeights->gamma.find({i, j});
-            if (it != storedWeights->gamma.end() && it->second > 0) {
-                return it->second;
-            }
-        }
-        return mp_real(1);
-    };
-
-    for (int i = -(k-1); i <= k-1; i++) {
-        for (int j = -(k-1); j <= k-1; j++) {
-            if (std::abs(i) + std::abs(j) >= k) continue;
-            if ((i + j + k) % 2 == 0) continue;  // Skip even parity
-
-            mp_real gamma = getGammaWeight(i, j);
-
-            // Get neighbors from O_k (already computed via pass-through or boundary)
-            mp_complex O_left = Ocurr(i-1, j);
-            mp_complex O_right = Ocurr(i+1, j);
-            mp_complex O_down = Ocurr(i, j-1);
-            mp_complex O_up = Ocurr(i, j+1);
-
-            // Get O_{k-1}(i,j) if it exists
-            mp_complex O_prev_ij = Oprev_exists[idx(i, j)] ? Oprev(i, j) : mp_complex(0, 0);
-
-            // Interior recurrence formula: (γ*(left+right) + (up+down))/(γ+1) - prev
-            setOcurr(i, j, ((O_left + O_right) * gamma + (O_up + O_down)) / (gamma + mp_real(1)) - O_prev_ij);
-        }
-    }
-
-    // Store vertices from flat array
-    for (int i = -(k+1); i <= k+1; i++) {
-        for (int j = -(k+1); j <= k+1; j++) {
-            if (Ocurr_set[idx(i, j)]) {
-                TembVertex v;
-                v.i = i;
-                v.j = j;
-                v.re = static_cast<double>(Ocurr_vec[idx(i, j)].real());
-                v.im = static_cast<double>(Ocurr_vec[idx(i, j)].imag());
-                ok.vertices.push_back(v);
-            }
-        }
-    }
-
-    g_origamiLevels.push_back(ok);
+    for (int k = stop + 1; k <= high; ++k)
+        embedding.advance(k, &levels[high-k]);
 }
 
-// Compute all O_k levels from 0 to maxK
-static void computeAllOrigamiLevels(int maxK) {
-    computeO0();
-    for (int k = 1; k <= maxK; k++) {
-        computeOk(k);
+// Packed output: R,L,T,B tips followed by the diamond in (i,j) order.
+// The optional all-levels mode is for GIFs (the page limits these to n<=100).
+static int levelSize(int k) { return 2*k*(k+1) + 5; }
+
+extern "C" EMSCRIPTEN_KEEPALIVE
+int computeEmbeddingGrid(int n, const double* weights, double* out, int allLevels) {
+    if (!out || n < 1 || n > MAX_N || (allLevels && n > 100)) return 0;
+    if (n < 3) {
+        double height = 1;
+        if (weights) {
+            // The only checkpoint is the central face. Its orientation
+            // switches between the order-one and order-two diamonds.
+            auto w = [&](int index) { return std::log(std::max(weights[index], 1e-10)); };
+            const double logRoot = n == 1 ? w(0)+w(2)-w(1)-w(3) : w(1)+w(15)-w(6)-w(8);
+            height = std::exp(-0.5 * logRoot);
+        }
+        Embedding(0, out, allLevels).start(height);
+        return 1;
     }
+    Embedding embedding(n-2, out, allLevels);
+    if (weights) {
+        Fold fold(n, weights);
+        unfold(fold, 0, embedding);
+    } else {
+        embedding.start(1);
+        for (int k = 1; k <= n-2; ++k) embedding.advance(k, nullptr);
+    }
+    return 1;
 }
 
-// Get origami map JSON for a specific level (internal function)
-static std::string getOrigamiLevelJSONInternal(int k) {
-    // Ensure O_k is computed
-    bool found = false;
-    for (const auto& l : g_origamiLevels) {
-        if (l.k == k) {
-            found = true;
-            break;
-        }
-    }
+// The stepwise graph also uses the shared recurrence, but takes its
+// coefficients from the actual faces and edge pairs shown in the UI.
+static std::vector<double> g_levels;
+static int g_lastK = -1;
+static constexpr int KEEP_ALL_TEMB_LEVELS_MAX_K = 100;
 
-    // If not found, compute from O_0 up to O_k.  For large k we keep only
-    // the rolling previous/current level to avoid O(k^3) memory usage.
-    if (!found) {
-        const bool keepAllLevels = (k <= KEEP_ALL_TEMB_LEVELS_MAX_K);
-        g_origamiLevels.clear();
-        computeO0();
-        if (!keepAllLevels && k == 0) {
-            pruneLevelsToSingle(g_origamiLevels, 0);
+static void resetLevels() {
+    g_levels.clear();
+    g_lastK = -1;
+}
+
+static int levelOffset(int k) {
+    return 4 * (2*k*(k-1)*(k+1)/3 + 5*k);
+}
+
+static const double* graphLevel(int target) {
+    if (target < 0 || target > MAX_N) return nullptr;
+    const bool all = target <= KEEP_ALL_TEMB_LEVELS_MAX_K;
+    const int offset = all ? levelOffset(target) : 0;
+    if (target == g_lastK || (g_lastK <= KEEP_ALL_TEMB_LEVELS_MAX_K && target < g_lastK))
+        return g_levels.data() + offset;
+
+    g_levels.resize(offset + 4 * levelSize(target));
+    Embedding embedding(target, g_levels.data(), all);
+    std::vector<const StoredFaceWeights*> faces(target+1);
+    std::vector<const DoubleEdgeRatios*> axes(target+1);
+    std::vector<const BetaEdgeRatios*> sides(target+1);
+    for (const auto& sw : g_storedWeights) if (sw.k <= target) faces[sw.k] = &sw;
+    for (const auto& r : g_doubleEdgeRatios) if (r.k >= 0 && r.k <= target) axes[r.k] = &r;
+    for (const auto& r : g_betaEdgeRatios) if (r.k >= 0 && r.k <= target) sides[r.k] = &r;
+    embedding.start(faces[0] ? std::exp(-0.5 * faces[0]->logRoot) : 1);
+    for (int k = 1; k <= target; ++k) {
+        if (!faces[k] && !axes[k] && !sides[k]) {
+            embedding.advance(k, nullptr);
+            continue;
         }
-        for (int level = 1; level <= k; level++) {
-            computeOk(level);
-            if (!keepAllLevels) {
-                pruneLevelsToSingle(g_origamiLevels, level);
+        Coefficients w(k);
+        const auto* r = axes[k];
+        w.alpha = r ? std::array<double, 4>{r->ratio_right, r->ratio_left, r->ratio_top, r->ratio_bottom}
+                    : std::array<double, 4>{1, 1, 1, 1};
+        auto beta = [&](int i, int j) {
+            if (sides[k]) {
+                const auto& values = sides[k]->ratios;
+                auto it = values.find({i, j});
+                if (it != values.end()) return it->second;
+            }
+            if (faces[k]) {
+                const auto& values = faces[k]->beta;
+                auto it = values.find({i, j});
+                if (it != values.end() && it->second > 0) return it->second;
+            }
+            return 1.;
+        };
+        for (int p = 1; p < k; ++p)
+            w.beta[p] = {beta(p-k,-p), beta(p-k,p), beta(p,k-p), beta(p,p-k)};
+        std::fill(w.gamma.begin(), w.gamma.end(), 1.);
+        if (faces[k]) {
+            for (const auto& [pos, value] : faces[k]->gamma) {
+                const auto [x,y] = pos;
+                const int u = x+y+k-1, v = x-y+k-1;
+                if (!(u & 1) && value > 0) w.gamma[(u/2)*k + v/2] = value;
             }
         }
+        embedding.advance(k, &w);
     }
+    g_lastK = target;
+    return g_levels.data() + offset;
+}
 
+extern "C" EMSCRIPTEN_KEEPALIVE
+const double* getGraphLevelData(int k) {
+    return graphLevel(k);
+}
+
+static std::string levelJSON(int k, bool origami) {
+    const double* data = graphLevel(k);
     std::ostringstream oss;
-    oss << std::setprecision(15);
-    oss << "{\"k\":" << k;
-
-    // Find the level
-    const TembLevel* level = nullptr;
-    for (const auto& l : g_origamiLevels) {
-        if (l.k == k) {
-            level = &l;
-            break;
+    oss << std::setprecision(15) << "{\"k\":" << k << ",\"vertices\":[";
+    if (data) {
+        bool first = true;
+        auto emit = [&](int i, int j, int index) {
+            const double* p = data + 4*index + (origami ? 2 : 0);
+            if (!first) oss << ',';
+            first = false;
+            oss << "{\"i\":" << i << ",\"j\":" << j
+                << ",\"re\":" << p[0] << ",\"im\":" << p[1] << '}';
+        };
+        // Preserve the original JSON ordering, including T_0.
+        if (k == 0) {
+            emit(0, 0, 4);
+            emit(1, 0, Right);
+            emit(-1, 0, Left);
+            emit(0, 1, Top);
+            emit(0, -1, Bottom);
+        } else {
+            emit(-k-1, 0, Left);
+            int index = 4;
+            for (int i = -k; i <= k; ++i) {
+                const int r = k - std::abs(i);
+                if (i == 0) emit(0, -k-1, Bottom);
+                for (int j = -r; j <= r; ++j) emit(i, j, index++);
+                if (i == 0) emit(0, k+1, Top);
+            }
+            emit(k+1, 0, Right);
         }
     }
-
-    if (level) {
-        oss << ",\"vertices\":[";
-        for (size_t i = 0; i < level->vertices.size(); i++) {
-            if (i > 0) oss << ",";
-            const auto& v = level->vertices[i];
-            oss << "{\"i\":" << v.i << ",\"j\":" << v.j
-                << ",\"re\":" << v.re << ",\"im\":" << v.im << "}";
-        }
-        oss << "]";
-    } else {
-        oss << ",\"vertices\":[]";
-    }
-
-    oss << "}";
+    oss << "]}";
     return oss.str();
 }
 
-// Get T-embedding JSON for a specific level
-static std::string getTembLevelJSON(int k) {
-    // Ensure T_k is computed
-    // First check if it exists
-    bool found = false;
-    for (const auto& l : g_tembLevels) {
-        if (l.k == k) {
-            found = true;
-            break;
-        }
-    }
-
-    // If not found, compute from T_0 up to T_k.  For large k we keep only
-    // the rolling previous/current level to avoid O(k^3) memory usage.
-    if (!found) {
-        const bool keepAllLevels = (k <= KEEP_ALL_TEMB_LEVELS_MAX_K);
-        g_tembLevels.clear();
-        computeT0();
-        if (!keepAllLevels && k == 0) {
-            pruneLevelsToSingle(g_tembLevels, 0);
-        }
-        for (int level = 1; level <= k; level++) {
-            computeTk(level);
-            if (!keepAllLevels) {
-                pruneLevelsToSingle(g_tembLevels, level);
-            }
-        }
-    }
-
-    // Always verify when accessing a level
-    if (k == 0) {
-        verifyT0();  // Output verification to console
-    } else {
-        verifyTk(k);  // Verify T-embedding for requested level
-    }
-
-    std::ostringstream oss;
-    oss << std::setprecision(15);
-    oss << "{\"k\":" << k;
-
-    // Find the level
-    const TembLevel* level = nullptr;
-    for (const auto& l : g_tembLevels) {
-        if (l.k == k) {
-            level = &l;
-            break;
-        }
-    }
-
-    if (level) {
-        oss << ",\"vertices\":[";
-        for (size_t i = 0; i < level->vertices.size(); i++) {
-            if (i > 0) oss << ",";
-            const auto& v = level->vertices[i];
-            oss << "{\"i\":" << v.i << ",\"j\":" << v.j
-                << ",\"re\":" << v.re << ",\"im\":" << v.im << "}";
-        }
-        oss << "]";
-    } else {
-        oss << ",\"vertices\":[]";
-    }
-
-    oss << "}";
-    return oss.str();
-}
-
-// Find the edge connecting two vertices (returns edge index or -1)
-// Uses global adjacency cache g_adj for O(degree) lookup instead of O(E)
-static int findEdge(int v1, int v2) {
-    if (v1 < 0 || v1 >= (int)g_adj.size()) return -1;
-    for (int eIdx : g_adj[v1]) {
-        const auto& e = g_aztecEdges[eIdx];
-        if ((e.v1 == v1 && e.v2 == v2) || (e.v1 == v2 && e.v2 == v1))
-            return eIdx;
-    }
-    return -1;
-}
-
-// Compute angle from vertex v1 to vertex v2
-static double edgeAngle(int v1, int v2) {
-    double dx = g_aztecVertices[v2].x - g_aztecVertices[v1].x;
-    double dy = g_aztecVertices[v2].y - g_aztecVertices[v1].y;
-    return std::atan2(dy, dx);
-}
-
-// Find all faces using half-edge traversal
 static void computeFaces() {
     g_aztecFaces.clear();
     if (g_aztecVertices.empty() || g_aztecEdges.empty()) return;
@@ -3522,51 +2898,44 @@ static void computeFaces() {
         std::sort(adj[v].begin(), adj[v].end());
     }
 
-    // For half-edge (u->v), find next half-edge (v->w) in CCW order around face
-    std::map<std::pair<int,int>, std::pair<int,int>> nextHE;
-    for (int v = 0; v < nV; v++) {
-        int deg = (int)adj[v].size();
-        for (int i = 0; i < deg; i++) {
-            int u = std::get<1>(adj[v][i]);  // outgoing edge v->u at position i
-            // Half-edge (u->v): next is (v -> adj[v][(i+1) % deg])
-            int nextNeighbor = std::get<1>(adj[v][(i + 1) % deg]);
-            nextHE[{u, v}] = {v, nextNeighbor};
+    // Two directed half-edges per edge. In a parallel pair the original
+    // endpoint walk visits the pair once, reports its first edge index and
+    // uses the last weight. Keep that convention for the intermediate display.
+    std::vector<int> next(2 * nE), first(nE), last(nE);
+    for (int v = 0; v < nV; ++v) {
+        const auto& ring = adj[v];
+        const int degree = (int)ring.size();
+        for (int i = 0; i < degree; ) {
+            const int u = std::get<1>(ring[i]);
+            int end = i + 1;
+            while (end < degree && std::get<1>(ring[end]) == u) ++end;
+            const int outgoing = std::get<2>(ring[end % degree]);
+            for (int j = i; j < end; ++j) {
+                const int edge = std::get<2>(ring[j]);
+                first[edge] = std::get<2>(ring[i]);
+                last[edge] = std::get<2>(ring[end - 1]);
+                next[2 * edge + (g_aztecEdges[edge].v1 == v)] =
+                    2 * outgoing + (g_aztecEdges[outgoing].v1 != v);
+            }
+            i = end;
         }
     }
 
-    // Edge index lookup
-    auto findEdgeIdx = [&](int u, int v) -> int {
-        for (int ei = 0; ei < nE; ei++) {
-            if ((g_aztecEdges[ei].v1 == u && g_aztecEdges[ei].v2 == v) ||
-                (g_aztecEdges[ei].v1 == v && g_aztecEdges[ei].v2 == u)) return ei;
-        }
-        return -1;
-    };
-
-    std::set<std::pair<int,int>> visited;
-
-    for (int ei = 0; ei < nE; ei++) {
-        for (int dir = 0; dir < 2; dir++) {
-            int startU = (dir == 0) ? g_aztecEdges[ei].v1 : g_aztecEdges[ei].v2;
-            int startV = (dir == 0) ? g_aztecEdges[ei].v2 : g_aztecEdges[ei].v1;
-            if (visited.count({startU, startV})) continue;
-
+    std::vector<uint8_t> visited(2 * nE);
+    for (int ei = 0; ei < nE; ++ei) {
+        if (first[ei] != ei) continue;
+        for (int dir = 0; dir < 2; ++dir) {
+            int half = 2 * ei + dir;
+            if (visited[half]) continue;
             std::vector<int> faceV, faceE;
-            int curU = startU, curV = startV;
-
-            for (int iter = 0; iter < (int)g_aztecVertices.size() + 10; iter++) {
-                if (visited.count({curU, curV})) break;
-                visited.insert({curU, curV});
-                faceV.push_back(curU);
-                int edgeIdx = findEdgeIdx(curU, curV);
-                if (edgeIdx >= 0) faceE.push_back(edgeIdx);
-
-                auto it = nextHE.find({curU, curV});
-                if (it == nextHE.end()) break;
-                curU = it->second.first;
-                curV = it->second.second;
-                if (curU == startU && curV == startV) break;
-            }
+            do {
+                visited[half] = 1;
+                const int edge = half / 2;
+                const auto& e = g_aztecEdges[edge];
+                faceV.push_back((half & 1) ? e.v2 : e.v1);
+                faceE.push_back(edge);
+                half = next[half];
+            } while (!visited[half]);
 
             if (faceV.size() >= 3 && faceE.size() >= 3) {
                 // Compute signed area to determine orientation
@@ -3606,32 +2975,16 @@ static void computeFaces() {
                     for (int i = 0; i < n; i++) {
                         if (g_aztecVertices[faceV[i]].isWhite) { startIdx = i; break; }
                     }
-                    std::vector<int> ordV(n);
-                    for (int i = 0; i < n; i++) ordV[i] = faceV[(startIdx + i) % n];
-
-                    int d = n / 2;
-                    for (int s = 0; s < d; s++) {
-                        int ws = ordV[2*s], bs = ordV[2*s+1], wnext = ordV[(2*s+2) % n];
-                        mp_real logWt1 = 0, logWt2 = 0;  // log(1) = 0 as default
-                        for (int e = 0; e < nE; e++) {
-                            int a = g_aztecEdges[e].v1, b = g_aztecEdges[e].v2;
-                            if ((a==ws && b==bs) || (a==bs && b==ws)) logWt1 = g_aztecEdges[e].logWeight;
-                            if ((a==wnext && b==bs) || (a==bs && b==wnext)) logWt2 = g_aztecEdges[e].logWeight;
-                        }
-                        // In log space: multiply by ratio = add log(ratio) = add (logWt1 - logWt2)
-                        logWeight += logWt1 - logWt2;
+                    for (int s = 0; s < n; s += 2) {
+                        const int e1 = faceE[(startIdx + s) % n];
+                        const int e2 = faceE[(startIdx + s + 1) % n];
+                        logWeight += g_aztecEdges[last[e1]].logWeight - g_aztecEdges[last[e2]].logWeight;
                     }
                 }
                 // Convert back to actual weight for storage
-                mp_real weight = exp(logWeight);
+                mp_real weight = weightRatio(logWeight);
 
-                AztecFace face;
-                face.vertexIndices = faceV;
-                face.edgeIndices = faceE;
-                face.cx = cx;
-                face.cy = cy;
-                face.weight = weight;
-                g_aztecFaces.push_back(face);
+                g_aztecFaces.push_back({std::move(faceV), std::move(faceE), cx, cy, weight, logWeight});
             }
         }
     }
@@ -3851,8 +3204,7 @@ extern "C" {
 
 EMSCRIPTEN_KEEPALIVE
 void clearTembLevels() {
-    g_tembLevels.clear();
-    g_origamiLevels.clear();
+    resetLevels();
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -3869,32 +3221,10 @@ void initCoefficients() {
 
 EMSCRIPTEN_KEEPALIVE
 void computeTembedding() {
-    // Clear previous results
-    g_tembLevels.clear();
-    g_origamiLevels.clear();
-
-    // Compute T_0 (base case)
-    computeT0();
-    // Compute O_0 (origami map base case)
-    computeO0();
-
-    // Find max K from stored weights
+    resetLevels();
     int maxK = 0;
-    for (const auto& sw : g_storedWeights) {
-        if (sw.k > maxK) maxK = sw.k;
-    }
-
-    // Compute T_1 through T_maxK based on captured face weights.  For large
-    // maxK keep only the rolling current level to avoid cubic memory growth.
-    const bool keepAllLevels = (maxK <= KEEP_ALL_TEMB_LEVELS_MAX_K);
-    for (int k = 1; k <= maxK; k++) {
-        computeTk(k);
-        computeOk(k);  // Also compute origami map
-        if (!keepAllLevels) {
-            pruneLevelsToSingle(g_tembLevels, k);
-            pruneLevelsToSingle(g_origamiLevels, k);
-        }
-    }
+    for (const auto& sw : g_storedWeights) maxK = std::max(maxK, sw.k);
+    graphLevel(maxK);
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -4079,7 +3409,7 @@ void resetAztecGraphPreservingWeights() {
     if (g_aztecEdges.empty()) return;
 
     // Clear T-embedding caches
-    g_tembLevels.clear();
+    resetLevels();
 
     // Save current weights keyed by vertex coordinate pairs
     // Key: "x1,y1,x2,y2" where coordinates are sorted
@@ -4207,7 +3537,7 @@ char* getBetaRatiosJSON() {
 
 EMSCRIPTEN_KEEPALIVE
 char* getTembeddingLevelJSON(int k) {
-    std::string result = getTembLevelJSON(k);
+    std::string result = levelJSON(k, false);
     char* out = (char*)std::malloc(result.size() + 1);
     std::strcpy(out, result.c_str());
     return out;
@@ -4215,7 +3545,7 @@ char* getTembeddingLevelJSON(int k) {
 
 EMSCRIPTEN_KEEPALIVE
 char* getOrigamiLevelJSON(int k) {
-    std::string result = getOrigamiLevelJSONInternal(k);
+    std::string result = levelJSON(k, true);
     char* out = (char*)std::malloc(result.size() + 1);
     std::strcpy(out, result.c_str());
     return out;

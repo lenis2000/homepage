@@ -5,19 +5,19 @@
 
   Build from _simulations/domino_tilings:
 
-  emcc 2025-12-11-t-embedding-shuffling.cpp -o 2025-12-11-t-embedding-shuffling.js \
+  em++ 2025-12-11-t-embedding-shuffling.cpp -o 2025-12-11-t-embedding-shuffling.js \
     -s WASM=1 \
     -s ASYNCIFY=1 \
     -s MODULARIZE=1 \
     -s 'EXPORT_NAME="createShufflingModule"' \
     -s "EXPORTED_FUNCTIONS=['_simulateAztecWithWeightMatrix','_simulateAztecGammaDirect','_simulateAztecPeriodicDirect','_simulateAztecIIDDirect','_simulateAztecDoubleDimer','_freeString','_getProgress','_malloc','_free']" \
-    -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","setValue","getValue","HEAPF64"]' \
+    -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","setValue","getValue","HEAPF64","HEAPU8"]' \
     -s ALLOW_MEMORY_GROWTH=1 \
-    -s INITIAL_MEMORY=64MB \
+    -s INITIAL_MEMORY=16MB \
     -s ENVIRONMENT=web \
     -fexceptions \
     -s SINGLE_FILE=1 \
-    -O3 && mv 2025-12-11-t-embedding-shuffling.js ../../js/
+    -O3 -flto && mv 2025-12-11-t-embedding-shuffling.js ../../js/
 */
 
 #include <emscripten.h>
@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -121,6 +122,9 @@ private:
 public:
     FlatMatrix() = default;
 
+    FlatMatrix(int dim, const T* source)
+        : data_(source, source + static_cast<size_t>(dim)*dim), rows_(dim), cols_(dim) {}
+
     FlatMatrix(int rows, int cols, const T& value = T()) {
         reset(rows, cols, value);
     }
@@ -131,12 +135,9 @@ public:
         }
 
         const size_t needed = static_cast<size_t>(rows) * static_cast<size_t>(cols);
-        if (data_.size() < needed) {
-            data_.resize(needed);
-        }
+        data_.assign(needed, value);
         rows_ = rows;
         cols_ = cols;
-        std::fill(data_.begin(), data_.begin() + needed, value);
     }
 
     T* operator[](int row) {
@@ -171,6 +172,17 @@ public:
 using MatrixDouble = FlatMatrix<double>;
 using MatrixInt = FlatMatrix<int>;
 
+// The packed page API owns a disposable WASM copy. Reduce it directly.
+// The older JSON exports still give us their own private matrix.
+struct WeightView {
+    double* data;
+    int dim;
+
+    WeightView(double* data, int dim) : data(data), dim(dim) {}
+    WeightView(MatrixDouble& matrix) : WeightView(matrix[0], matrix.size()) {}
+    double* operator[](int i) const { return data + i*dim; }
+};
+
 class PackedDecisionPyramid {
 public:
     int levels = 0;
@@ -195,25 +207,6 @@ public:
         words.assign(static_cast<size_t>(totalWords), 0U);
     }
 
-    inline uint64_t bitIndex(int rows, int i, int j) const {
-        return offsets[rows - 1] + static_cast<uint64_t>(i) * static_cast<uint64_t>(rows) + static_cast<uint64_t>(j);
-    }
-
-    inline void set(int rows, int i, int j, bool value) {
-        const uint64_t idx = bitIndex(rows, i, j);
-        const uint32_t mask = 1U << (idx & 31U);
-        uint32_t& word = words[static_cast<size_t>(idx >> 5)];
-        if (value) {
-            word |= mask;
-        } else {
-            word &= ~mask;
-        }
-    }
-
-    inline bool get(int rows, int i, int j) const {
-        const uint64_t idx = bitIndex(rows, i, j);
-        return (words[static_cast<size_t>(idx >> 5)] >> (idx & 31U)) & 1U;
-    }
 };
 
 static int checkedN(int n) {
@@ -226,320 +219,205 @@ static int checkedN(int n) {
     return n;
 }
 
-static double clampProbability(double value) {
-    if (value <= 0.0) {
-        return 0.0;
-    }
-    if (value >= 1.0) {
-        return 1.0;
-    }
-    return value;
-}
-
-static double boundedProbability(double value) {
-    if (!std::isfinite(value)) {
-        throw std::runtime_error("Invalid creation probability");
-    }
-    if (value < -1e-12 || value > 1.0 + 1e-12) {
-        throw std::runtime_error("Creation probability out of range");
-    }
-    return clampProbability(value);
-}
-
-static void normalizeMatrixIfNeeded(MatrixDouble& matrix, double maxAbs) {
-    if (maxAbs <= 0.0 || !std::isfinite(maxAbs)) {
-        return;
-    }
-
-    if (maxAbs < 1e-100 || maxAbs > 1e100) {
-        const int rows = matrix.rows();
-        const int cols = matrix.cols();
-        for (int i = 0; i < rows; ++i) {
-            for (int j = 0; j < cols; ++j) {
-                matrix[i][j] /= maxAbs;
-            }
-        }
-    }
+// A layer of finite positive values in [1e-95, 1e95] has representable
+// products, reciprocals and outputs even at the worst possible ratio.
+// Outside that interval, switch the entire remaining recurrence to logs
+// *before* multiplying. A single global rescaling loses small weights.
+static bool normalizeMatrixIfNeeded(WeightView matrix, int dim, bool useLogs) {
+    if (!useLogs) return false;
+    for (int i = 0; i < dim; ++i)
+        for (int j = 0; j < dim; ++j)
+            matrix[i][j] = std::log(matrix[i][j]);
+    return true;
 }
 
 static void setProgressInRange(int start, int end, int completed, int total) {
-    if (total <= 0) {
-        progressCounter = end;
-        return;
+    progressCounter = total ? start + (end - start) * completed / total : end;
+}
+
+// Each 2x2 cell supplies one probability AND up to four next-layer
+// weights with a common denominator. The destination rows/columns are
+// (2i,2i-1) and (2j,2j-1), so a forward scan can overwrite its inputs.
+// Zero edges are formal epsilon powers, independent of the log scale.
+// Specialize the ordinary positive case to avoid carrying exponent grids.
+template<bool LogSpace, bool WithZeros>
+static bool reduceLayer(WeightView weights, MatrixInt& powers, int rows,
+                        PackedDecisionPyramid& primary, PackedDecisionPyramid* secondary) {
+    bool extreme = false;
+    uint32_t index = primary.offsets[rows-1];
+    for (int i = 0; i < 2 * rows; i += 2) {
+        double* top = weights[i];
+        double* bottom = weights[i+1];
+        for (int j = 0; j < 2 * rows; j += 2, ++index) {
+            const double a = top[j], b = top[j+1], c = bottom[j], d = bottom[j+1];
+            double probability, aa, bb, cc, dd;
+            if constexpr (LogSpace) {
+                const double x = a + d, y = b + c;
+                int cmp = 0;
+                if constexpr (WithZeros) {
+                    const int pa = powers[i][j], pb = powers[i][j+1];
+                    const int pc = powers[i+1][j], pd = powers[i+1][j+1];
+                    const int main = pa + pd, other = pb + pc;
+                    const int power = std::min(main, other);
+                    cmp = main - other;
+                    powers[i][j] = pa - power;
+                    if (j) powers[i][j-1] = pb - power;
+                    if (i) powers[i-1][j] = pc - power;
+                    if (i && j) powers[i-1][j-1] = pd - power;
+                }
+                double logDenom;
+                if (cmp != 0) {
+                    probability = cmp < 0 ? 1 : 0;
+                    logDenom = cmp < 0 ? x : y;
+                } else {
+                    const double r = std::exp(-std::abs(x - y));
+                    probability = (x >= y ? 1 : r) / (1 + r);
+                    logDenom = std::max(x, y) + std::log1p(r);
+                }
+                aa = a - logDenom; bb = b - logDenom;
+                cc = c - logDenom; dd = d - logDenom;
+            } else {
+                const double main = a * d, denom = main + b * c;
+                if (!(denom > 0) || !std::isfinite(denom))
+                    throw std::runtime_error("Degenerate square-move denominator");
+                const double inv = 1 / denom;
+                probability = main * inv;
+                aa = a * inv; bb = b * inv;
+                cc = c * inv; dd = d * inv;
+                extreme |= std::min({aa, bb, cc, dd}) < 1e-95 ||
+                           std::max({aa, bb, cc, dd}) > 1e95;
+            }
+            const uint32_t bit = 1U << (index & 31);
+            if (shuffleRng.next_double() < probability) primary.words[index >> 5] |= bit;
+            if (secondary && shuffleRng.next_double() < probability) secondary->words[index >> 5] |= bit;
+
+            top[j] = aa;
+            if (j) top[j-1] = bb;
+            if (i) weights[i-1][j] = cc;
+            if (i && j) weights[i-1][j-1] = dd;
+        }
     }
-    const double t = completed / static_cast<double>(total);
-    progressCounter = start + static_cast<int>((end - start) * t);
+    return extreme;
 }
 
 static void computeDecisionPyramids(
-    const MatrixDouble& weights,
+    WeightView weights,
     PackedDecisionPyramid& primary,
     PackedDecisionPyramid* secondary = nullptr,
     int progressStart = 0,
     int progressEnd = 20) {
 
-    const int dim = weights.size();
-    if (dim <= 0 || (dim & 1) || weights.cols() != dim) {
-        throw std::runtime_error("Weight matrix dimension must be positive, square, and even");
-    }
-
+    const int dim = weights.dim;
     const int levels = dim / 2;
-    primary.reset(levels);
-    if (secondary) {
-        secondary->reset(levels);
-    }
-
-    MatrixDouble currentValue(dim, dim, 0.0);
-    MatrixInt currentExp(dim, dim, 0);
-    MatrixDouble nextValue;
-    MatrixInt nextExp;
-
-    double currentMaxAbs = 0.0;
+    bool uniform = true, zeros = false, extreme = false;
+    const double first = weights[0][0];
     for (int i = 0; i < dim; ++i) {
         for (int j = 0; j < dim; ++j) {
-            const double weight = weights[i][j];
-            if (!std::isfinite(weight)) {
-                throw std::runtime_error("Weight matrix contains a non-finite value");
-            }
-            if (std::fabs(weight) < 1e-12) {
-                currentValue[i][j] = 1.0;
-                currentExp[i][j] = 1;
-            } else {
-                currentValue[i][j] = weight;
-                currentExp[i][j] = 0;
-            }
-            currentMaxAbs = std::max(currentMaxAbs, std::fabs(currentValue[i][j]));
+            const double w = weights[i][j];
+            if (!std::isfinite(w)) throw std::runtime_error("Weight matrix contains a non-finite value");
+            if (w < 0) throw std::runtime_error("Weight matrix contains a negative value");
+            uniform &= w == first;
+            zeros |= w == 0;
+            extreme |= w < 1e-95 || w > 1e95;
         }
     }
-    normalizeMatrixIfNeeded(currentValue, currentMaxAbs);
+    if (uniform) {
+        // Fair creation coins can be drawn as needed during growth. This
+        // avoids allocating either cubic bit pyramid for uniform tilings.
+        primary.levels = levels;
+        if (secondary) secondary->levels = levels;
+        progressCounter = progressEnd;
+        return;
+    }
+    primary.reset(levels);
+    if (secondary) secondary->reset(levels);
 
-    for (int size = dim; size >= 2; size -= 2) {
-        const int rows = size / 2;
-
-        for (int i = 0; i < rows; ++i) {
-            for (int j = 0; j < rows; ++j) {
-                const int i0 = i << 1;
-                const int j0 = j << 1;
-                const int expMain = currentExp[i0][j0] + currentExp[i0 + 1][j0 + 1];
-                const int expOther = currentExp[i0 + 1][j0] + currentExp[i0][j0 + 1];
-
-                bool primaryDecision;
-                bool secondaryDecision;
-
-                if (expMain > expOther) {
-                    primaryDecision = false;
-                    secondaryDecision = false;
-                } else if (expMain < expOther) {
-                    primaryDecision = true;
-                    secondaryDecision = true;
-                } else {
-                    const double prodMain = currentValue[i0 + 1][j0 + 1] * currentValue[i0][j0];
-                    const double prodOther = currentValue[i0 + 1][j0] * currentValue[i0][j0 + 1];
-                    const double denom = prodMain + prodOther;
-                    if (denom == 0.0 || !std::isfinite(denom)) {
-                        throw std::runtime_error("Degenerate creation probability denominator");
-                    }
-                    const double probability = boundedProbability(prodMain / denom);
-                    primaryDecision = shuffleRng.next_double() < probability;
-                    secondaryDecision = secondary ? (shuffleRng.next_double() < probability) : primaryDecision;
-                }
-
-                primary.set(rows, i, j, primaryDecision);
-                if (secondary) {
-                    secondary->set(rows, i, j, secondaryDecision);
+    MatrixInt powers;
+    if (zeros) {
+        powers.reset(dim, dim, 0);
+        for (int i = 0; i < dim; ++i) {
+            for (int j = 0; j < dim; ++j) {
+                if (weights[i][j] == 0) {
+                    weights[i][j] = 1;
+                    powers[i][j] = 1;
                 }
             }
         }
-
-        const int nextSize = size - 2;
-        if (nextSize == 0) {
-            progressCounter = progressEnd;
+    }
+    bool logs = normalizeMatrixIfNeeded(weights, dim, extreme);
+    double lastYield = emscripten_get_now();
+    for (int r = levels; r > 0; --r) {
+        if (zeros) {
+            reduceLayer<true, true>(weights, powers, r, primary, secondary);
+        } else if (logs) {
+            reduceLayer<true, false>(weights, powers, r, primary, secondary);
+        } else if (reduceLayer<false, false>(weights, powers, r, primary, secondary)) {
+            logs = normalizeMatrixIfNeeded(weights, 2*r-2, true);
+        }
+        if (emscripten_get_now() - lastYield >= 16) {
+            setProgressInRange(progressStart, progressEnd, levels-r+1, levels);
             emscripten_sleep(0);
-            break;
-        }
-
-        nextValue.reset(nextSize, nextSize, 0.0);
-        nextExp.reset(nextSize, nextSize, 0);
-        double nextMaxAbs = 0.0;
-
-        for (int i = 0; i < nextSize; ++i) {
-            for (int j = 0; j < nextSize; ++j) {
-                const int ii = i + 2 * (i & 1);
-                const int jj = j + 2 * (j & 1);
-
-                const double current = currentValue[ii][jj];
-                const double diag = currentValue[i + 1][j + 1];
-                const double right = currentValue[ii][j + 1];
-                const double down = currentValue[i + 1][jj];
-
-                const int currentFlag = currentExp[ii][jj];
-                const int diagFlag = currentExp[i + 1][j + 1];
-                const int rightFlag = currentExp[ii][j + 1];
-                const int downFlag = currentExp[i + 1][jj];
-
-                const int expMain = currentFlag + diagFlag;
-                const int expOther = rightFlag + downFlag;
-                double denominator;
-                int denominatorExp;
-
-                if (expMain == expOther) {
-                    denominator = current * diag + right * down;
-                    denominatorExp = expMain;
-                } else if (expMain < expOther) {
-                    denominator = current * diag;
-                    denominatorExp = expMain;
-                } else {
-                    denominator = right * down;
-                    denominatorExp = expOther;
-                }
-
-                if (denominator == 0.0 || !std::isfinite(denominator)) {
-                    throw std::runtime_error("Degenerate square-move denominator");
-                }
-
-                nextValue[i][j] = current / denominator;
-                nextExp[i][j] = currentFlag - denominatorExp;
-                nextMaxAbs = std::max(nextMaxAbs, std::fabs(nextValue[i][j]));
-            }
-        }
-
-        normalizeMatrixIfNeeded(nextValue, nextMaxAbs);
-
-        std::swap(currentValue, nextValue);
-        std::swap(currentExp, nextExp);
-
-        if ((rows & 15) == 0 || rows == 1) {
-            setProgressInRange(progressStart, progressEnd, levels - rows + 1, levels);
-            emscripten_sleep(0);
+            lastYield = emscripten_get_now();
         }
     }
-}
-
-static void delslideInPlace(MatrixInt& out, const MatrixInt& in) {
-    const int n = in.size();
-    out.reset(n + 2, n + 2, 0);
-
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
-            out[i + 1][j + 1] = in[i][j];
-        }
-    }
-
-    const int half = n / 2;
-    for (int i = 0; i < half; ++i) {
-        for (int j = 0; j < half; ++j) {
-            const int i2 = i << 1;
-            const int j2 = j << 1;
-            if (out[i2][j2] == 1 && out[i2 + 1][j2 + 1] == 1) {
-                out[i2][j2] = 0;
-                out[i2 + 1][j2 + 1] = 0;
-            } else if (out[i2][j2 + 1] == 1 && out[i2 + 1][j2] == 1) {
-                out[i2 + 1][j2] = 0;
-                out[i2][j2 + 1] = 0;
-            }
-        }
-    }
-
-    for (int i = 0; i < half + 1; ++i) {
-        for (int j = 0; j < half + 1; ++j) {
-            const int i2 = i << 1;
-            const int j2 = j << 1;
-            if (out[i2 + 1][j2 + 1] == 1) {
-                out[i2][j2] = 1;
-                out[i2 + 1][j2 + 1] = 0;
-            } else if (out[i2][j2] == 1) {
-                out[i2][j2] = 0;
-                out[i2 + 1][j2 + 1] = 1;
-            } else if (out[i2 + 1][j2] == 1) {
-                out[i2][j2 + 1] = 1;
-                out[i2 + 1][j2] = 0;
-            } else if (out[i2][j2 + 1] == 1) {
-                out[i2 + 1][j2] = 1;
-                out[i2][j2 + 1] = 0;
-            }
-        }
-    }
-}
-
-static void createStepInPlace(MatrixInt& config, const PackedDecisionPyramid& decisions, int rows) {
-    const int n = config.size();
-    const int half = n / 2;
-
-    for (int i = 0; i < half; ++i) {
-        for (int j = 0; j < half; ++j) {
-            const int i2 = i << 1;
-            const int j2 = j << 1;
-
-            if (config[i2][j2] == 0 && config[i2 + 1][j2] == 0 &&
-                config[i2][j2 + 1] == 0 && config[i2 + 1][j2 + 1] == 0) {
-
-                bool leftClear = true;
-                bool rightClear = true;
-                bool topClear = true;
-                bool bottomClear = true;
-
-                if (j > 0) {
-                    leftClear = config[i2][j2 - 1] == 0 && config[i2 + 1][j2 - 1] == 0;
-                }
-                if (j < half - 1) {
-                    rightClear = config[i2][j2 + 2] == 0 && config[i2 + 1][j2 + 2] == 0;
-                }
-                if (i > 0) {
-                    topClear = config[i2 - 1][j2] == 0 && config[i2 - 1][j2 + 1] == 0;
-                }
-                if (i < half - 1) {
-                    bottomClear = config[i2 + 2][j2] == 0 && config[i2 + 2][j2 + 1] == 0;
-                }
-
-                if (leftClear && rightClear && topClear && bottomClear) {
-                    if (decisions.get(rows, i, j)) {
-                        config[i2][j2] = 1;
-                        config[i2 + 1][j2 + 1] = 1;
-                    } else {
-                        config[i2 + 1][j2] = 1;
-                        config[i2][j2 + 1] = 1;
-                    }
-                }
-            }
-        }
-    }
-}
-
-static MatrixInt aztecgen(const PackedDecisionPyramid& decisions, int progressStart = 20, int progressEnd = 95) {
-    const int levels = decisions.levels;
-    if (levels <= 0) {
-        return MatrixInt();
-    }
-
-    MatrixInt bufferA((levels << 1) + 2, (levels << 1) + 2, 0);
-    MatrixInt bufferB((levels << 1) + 2, (levels << 1) + 2, 0);
-
-    bufferA.reset(2, 2, 0);
-    if (decisions.get(1, 0, 0)) {
-        bufferA[0][0] = 1;
-        bufferA[1][1] = 1;
-    } else {
-        bufferA[0][1] = 1;
-        bufferA[1][0] = 1;
-    }
-
-    MatrixInt* current = &bufferA;
-    MatrixInt* next = &bufferB;
-    const int totalIterations = levels - 1;
-
-    for (int i = 0; i < totalIterations; ++i) {
-        delslideInPlace(*next, *current);
-        createStepInPlace(*next, decisions, i + 2);
-        std::swap(current, next);
-
-        if (((i + 1) & 15) == 0 || i + 1 == totalIterations) {
-            setProgressInRange(progressStart, progressEnd, i + 1, totalIterations);
-            emscripten_sleep(0);
-        }
-    }
-
     progressCounter = progressEnd;
-    return std::move(*current);
+}
+
+// One byte per EKLP cell. Bits 1,2,4,8 denote TL,TR,BL,BR markers.
+// The padded border stays empty as the active square grows. Each slide
+// gathers one bit from each old cell, already at its post-slide corner.
+// Opposite pairs cancel. Creation checks only the four facing edges.
+using Config = FlatMatrix<uint8_t>;
+
+static Config aztecgen(const PackedDecisionPyramid& decisions, int progressStart = 20, int progressEnd = 95) {
+    const int n = decisions.levels;
+    Config current(n+2, n+2), next(n+2, n+2);
+    const bool fair = decisions.words.empty();
+    uint64_t coins = 0;
+    int remaining = 0;
+    double lastYield = emscripten_get_now();
+    for (int r = 1; r <= n; ++r) {
+        for (int i = 1; i <= r; ++i) {
+            const auto* above = current[i-1];
+            const auto* row = current[i];
+            auto* dest = next[i];
+            for (int j = 1; j <= r; ++j) {
+                const int markers = (above[j-1] & 8) | (above[j] & 4) |
+                                    (row[j-1] & 2) | (row[j] & 1);
+                dest[j] = markers == 9 || markers == 6 ? 0 : markers;
+            }
+        }
+        uint32_t bit = fair ? 0 : decisions.offsets[r-1];
+        for (int i = 1; i <= r; ++i) {
+            auto* row = next[i];
+            const auto* above = next[i-1];
+            const auto* below = next[i+1];
+            for (int j = 1; j <= r; ++j, ++bit) {
+                if (!(row[j] | (row[j-1] & 10) | (row[j+1] & 5) |
+                      (above[j] & 12) | (below[j] & 3))) {
+                    if (fair) {
+                        if (!remaining) {
+                            coins = shuffleRng.next();
+                            remaining = 64;
+                        }
+                        row[j] = coins & 1 ? 9 : 6;
+                        coins >>= 1;
+                        --remaining;
+                    } else {
+                        row[j] = (decisions.words[bit >> 5] >> (bit & 31)) & 1 ? 9 : 6;
+                    }
+                }
+            }
+        }
+        std::swap(current, next);
+        if (emscripten_get_now() - lastYield >= 16) {
+            setProgressInRange(progressStart, progressEnd, r, n);
+            emscripten_sleep(0);
+            lastYield = emscripten_get_now();
+        }
+    }
+    progressCounter = progressEnd;
+    return current;
 }
 
 static void appendJsonNumber(string& json, double value) {
@@ -611,21 +489,21 @@ static bool appendStandardDominoFromMarker(string& json, bool& first, int i, int
     return true;
 }
 
-static void appendDominoConfig(string& json, const MatrixInt& config) {
+static void appendDominoConfig(string& json, const Config& config) {
     bool first = true;
-    const int size = config.size();
+    const int size = 2*(config.size()-2);
 
     for (int i = 0; i < size; ++i) {
         for (int j = 0; j < size; ++j) {
-            if (config[i][j] == 1) {
+            if (config[1+i/2][1+j/2] & (1 << (2*(i&1) + (j&1)))) {
                 appendStandardDominoFromMarker(json, first, i, j, size);
             }
         }
     }
 }
 
-static string serializeDominoConfig(const MatrixInt& config) {
-    const int size = config.size();
+static string serializeDominoConfig(const Config& config) {
+    const int size = 2*(config.size()-2);
     string json;
     json.reserve(std::max<size_t>(2, static_cast<size_t>(size) * static_cast<size_t>(size) * 24));
     json.push_back('[');
@@ -634,8 +512,8 @@ static string serializeDominoConfig(const MatrixInt& config) {
     return json;
 }
 
-static string serializeDoubleDimerConfig(const MatrixInt& config1, const MatrixInt& config2) {
-    const int size = std::max(config1.size(), config2.size());
+static string serializeDoubleDimerConfig(const Config& config1, const Config& config2) {
+    const int size = 2*(config1.size()-2);
     string json;
     json.reserve(std::max<size_t>(32, static_cast<size_t>(size) * static_cast<size_t>(size) * 48));
     json += "{\"config1\":[";
@@ -692,14 +570,7 @@ static MatrixDouble copyWeightMatrixFromPointer(int n, const double* weights) {
         throw std::runtime_error("Weight pointer is null");
     }
 
-    const int dim = 2 * n;
-    MatrixDouble matrix(dim, dim, 1.0);
-    for (int i = 0; i < dim; ++i) {
-        for (int j = 0; j < dim; ++j) {
-            matrix[i][j] = weights[static_cast<size_t>(i) * static_cast<size_t>(dim) + static_cast<size_t>(j)];
-        }
-    }
-    return matrix;
+    return MatrixDouble(2*n, weights);
 }
 
 static MatrixDouble generateGammaEdgeWeights(int n, double alpha, double beta) {
@@ -768,25 +639,23 @@ static MatrixDouble generatePeriodicEdgeWeights(
     return weights;
 }
 
-static string runSingleSampleJSON(const MatrixDouble& weights) {
+static string runSingleSampleJSON(MatrixDouble& weights) {
     PackedDecisionPyramid decisions;
     computeDecisionPyramids(weights, decisions, nullptr, 0, 20);
-    MatrixInt dominoConfig = aztecgen(decisions, 20, 95);
+    Config dominoConfig = aztecgen(decisions, 20, 95);
     progressCounter = 100;
-    emscripten_sleep(0);
     return serializeDominoConfig(dominoConfig);
 }
 
-static string runDoubleDimerSampleJSON(const MatrixDouble& weights) {
+static string runDoubleDimerSampleJSON(MatrixDouble& weights) {
     PackedDecisionPyramid decisions1;
     PackedDecisionPyramid decisions2;
     computeDecisionPyramids(weights, decisions1, &decisions2, 0, 20);
 
-    MatrixInt dominoConfig1 = aztecgen(decisions1, 20, 57);
-    MatrixInt dominoConfig2 = aztecgen(decisions2, 57, 95);
+    Config dominoConfig1 = aztecgen(decisions1, 20, 57);
+    Config dominoConfig2 = aztecgen(decisions2, 57, 95);
 
     progressCounter = 100;
-    emscripten_sleep(0);
     return serializeDoubleDimerConfig(dominoConfig1, dominoConfig2);
 }
 
@@ -803,7 +672,38 @@ static char* returnError(const std::exception& e) {
     return makeErrorCString(e.what());
 }
 
+// The page reads byte masks directly. Keep the JSON exports below for
+// existing callers, including the standalone talks using this bundle.
+static void copyMarkers(const Config& config, uint8_t* dest, int n) {
+    for (int i = 1; i <= n; ++i)
+        std::memcpy(dest + (i-1)*n, config[i] + 1, n);
+}
+
 extern "C" {
+
+EMSCRIPTEN_KEEPALIVE
+uint8_t* simulateAztecPacked(int n, double* input, int two) {
+    try {
+        progressCounter = 0;
+        n = checkedN(n);
+        PackedDecisionPyramid primary, secondary;
+        if (!input) throw std::runtime_error("Weight pointer is null");
+        computeDecisionPyramids(WeightView(input, 2*n), primary, two ? &secondary : nullptr, 0, 50);
+        std::unique_ptr<uint8_t, decltype(&std::free)> output(
+            static_cast<uint8_t*>(std::malloc(3 + (two ? 2 : 1)*n*n)), &std::free);
+        auto* result = output.get();
+        if (!result) throw std::runtime_error("Failed to allocate memory for output");
+        result[0] = two ? 2 : 1;
+        result[1] = n & 255;
+        result[2] = n >> 8;
+        copyMarkers(aztecgen(primary, 50, two ? 75 : 100), result+3, n);
+        if (two) copyMarkers(aztecgen(secondary, 75, 100), result+3+n*n, n);
+        progressCounter = 100;
+        return output.release();
+    } catch (const std::exception& e) {
+        return reinterpret_cast<uint8_t*>(returnError(e));
+    }
+}
 
 EMSCRIPTEN_KEEPALIVE
 char* simulateAztecIIDDirect(int n, double* edgeWeights) {

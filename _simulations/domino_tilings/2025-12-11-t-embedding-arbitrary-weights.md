@@ -1253,7 +1253,7 @@ Part of this research was performed while the author was visiting the Institute 
 <div style="margin-top: 30px; padding: 15px; border: 1px solid #ccc; border-radius: 8px; background: #f9f9f9;">
   <h3 style="margin-top: 0;">T-embedding Performance Benchmark</h3>
   <p style="margin: 0 0 10px 0; font-size: 0.9em; color: #555;">Runs T-embedding computation for n=10 to n=40, measures time for each, and fits a power law t(n) = c · n<sup>α</sup> (c in nanoseconds). Uses the current weight selection.</p>
-  <button id="benchmark-btn" style="padding: 8px 16px; background: #232D4B; color: white; border: none; border-radius: 4px; font-weight: 500; cursor: pointer;">Benchmark (takes about a minute)</button>
+  <button id="benchmark-btn" style="padding: 8px 16px; background: #232D4B; color: white; border: none; border-radius: 4px; font-weight: 500; cursor: pointer;">Benchmark</button>
   <span id="benchmark-status" style="margin-left: 10px; color: #666;" role="status" aria-live="polite"></span>
   <div id="benchmark-results" style="display: none; margin-top: 15px;">
     <canvas id="benchmark-canvas" role="img" aria-label="Performance benchmark chart" width="500" height="300" style="border: 1px solid #ddd; background: white;"></canvas>
@@ -1486,6 +1486,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
 <script src="/js/2025-12-11-t-embedding-arbitrary-weights.js"></script>
+<script src="/js/temb-grid.js"></script>
 
 <script>
 (function() {
@@ -1495,7 +1496,10 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   const aztecCanvas = document.getElementById('aztec-graph-canvas');
   const aztecCtx = aztecCanvas.getContext('2d');
   const main3DCanvas = document.getElementById('main-temb-3d-canvas');
-  const main3DCtx = main3DCanvas.getContext('2d');
+  // Dense geometry uses many small independent paths. A bitmap backing
+  // avoids long GPU command queues on first paint and during exports.
+  const gridCanvasOptions = { willReadFrequently: true };
+  const main3DCtx = main3DCanvas.getContext('2d', gridCanvasOptions);
 
   // 3D view state (rotation angles in radians, zoom, pan)
   let view3DRotX = -0.6;  // Rotation around X axis (tilt)
@@ -1608,11 +1612,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   // Step-by-step visualization is only available for n <= this threshold
   const STEP_BY_STEP_MAX_N = 15;
 
-  // Full T_0,...,T_k precomputation is convenient for small/GIF use cases,
-  // but it stores O(n^3) vertices.  Large interactive runs only materialize
-  // the final level, which keeps n≈300 usable on iOS Safari.
-  const FULL_TEMB_PRECOMPUTE_MAX_N = 102;  // final k <= 100
-
   // Helper to parse and clamp n input
   function parseN() {
     let n = parseInt(document.getElementById('n-input').value) || 6;
@@ -1666,53 +1665,105 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   }
 
   // WASM function wrappers
-  let setN, initCoefficients, computeTembedding, freeString;
+  let setN, freeString;
   let generateAztecGraph, getAztecGraphJSON, getAztecFacesJSON, getStoredFaceWeightsJSON, getBetaRatiosJSON, getTembeddingLevelJSON, getOrigamiLevelJSON;
   let getFirstReductionJSON;  // Export reduced graph after first 5 steps
   let applyExternalWeights;  // Golden bridge: JS sends weights to C++
-  let resetAztecGraphPreservingWeights, setAztecGraphLevel;
   let aztecGraphStepDown, aztecGraphStepUp, getAztecReductionStep, getAztecLevel, canAztecStepUp, canAztecStepDown;
   let getComputeTimeMs;
   let clearTembLevels;
-  let clearStoredWeightsExport;
 
-  const parsedTembLevelCache = new Map();
-  const parsedOrigamiLevelCache = new Map();
-  const PARSED_LEVEL_CACHE_MAX_ENTRIES = 4;
+  // The dense representation is sufficient for rendering. Only overlays
+  // and text exports that need coordinate objects materialize them.
+  let finalGrid = null;
+  let computedWeights = null;
+  const stepLevels = new Map();
 
-  function clearParsedLevelCaches() {
-    parsedTembLevelCache.clear();
-    parsedOrigamiLevelCache.clear();
-  }
-
-  function rememberParsedLevel(cache, k, data) {
-    if (cache.has(k)) cache.delete(k);
-    cache.set(k, data);
-    while (cache.size > PARSED_LEVEL_CACHE_MAX_ENTRIES) {
-      cache.delete(cache.keys().next().value);
+  function makeGrid(k, values) {
+    const rows = new Int32Array(2*k + 1);
+    let next = 4;
+    for (let i = -k; i <= k; i++) {
+      const r = k - Math.abs(i);
+      rows[i+k] = next + r;
+      next += 2*r + 1;
     }
-    return data;
+    function index(i, j) {
+      if (Math.abs(i) + Math.abs(j) <= k) return rows[i+k] + j;
+      if (j === 0 && Math.abs(i) === k+1) return i > 0 ? 0 : 1;
+      if (i === 0 && Math.abs(j) === k+1) return j > 0 ? 2 : 3;
+      return -1;
+    }
+    function view(component) {
+      let vertices;
+      let map;
+      return {
+        k,
+        get vertices() {
+          if (vertices) return vertices;
+          vertices = [];
+          const add = (i, j) => {
+            const pos = 4 * index(i, j) + component;
+            vertices.push({ i, j, re: values[pos], im: values[pos+1] });
+          };
+          if (k === 0) {
+            add(0, 0); add(1, 0); add(-1, 0); add(0, 1); add(0, -1);
+          } else {
+            add(-k-1, 0);
+            for (let i = -k; i <= k; ++i) {
+              const r = k - Math.abs(i) + (i === 0 ? 1 : 0);
+              for (let j = -r; j <= r; ++j) add(i, j);
+            }
+            add(k+1, 0);
+          }
+          return vertices;
+        },
+        get map() {
+          if (!map) {
+            map = new Map();
+            for (const v of this.vertices) map.set(`${v.i},${v.j}`, v);
+          }
+          return map;
+        }
+      };
+    }
+    return { k, values, rows, index, temb: view(0), origami: view(2) };
   }
 
-  function getParsedTembLevel(k) {
-    if (parsedTembLevelCache.has(k)) return parsedTembLevelCache.get(k);
-    const ptr = getTembeddingLevelJSON(k);
-    const json = Module.UTF8ToString(ptr);
-    freeString(ptr);
-    return rememberParsedLevel(parsedTembLevelCache, k, JSON.parse(json));
+  function getGrid(k) {
+    if (finalGrid?.k === k) return finalGrid;
+    if (currentSimulationN > STEP_BY_STEP_MAX_N) throw new Error('Level unavailable.');
+    if (!stepLevels.has(k)) {
+      const start = Module._getGraphLevelData(k) / 8;
+      const values = Module.HEAPF64.slice(start, start + tembLevelSize(k));
+      stepLevels.set(k, makeGrid(k, values));
+    }
+    return stepLevels.get(k);
   }
 
-  function getParsedOrigamiLevel(k) {
-    if (parsedOrigamiLevelCache.has(k)) return parsedOrigamiLevelCache.get(k);
-    const ptr = getOrigamiLevelJSON(k);
-    const json = Module.UTF8ToString(ptr);
-    freeString(ptr);
-    return rememberParsedLevel(parsedOrigamiLevelCache, k, JSON.parse(json));
-  }
+  function getParsedTembLevel(k) { return getGrid(k).temb; }
+  function getParsedOrigamiLevel(k) { return getGrid(k).origami; }
 
-  // Track current weight mode: 0=All 1's (uniform), 1=Random IID, 2=Layered, 3=Gamma, 4=Periodic
-  let currentWeightMode = 1;  // Default to Random IID
-  let manualWeightsActive = false;  // Imported edge weights should still run folding
+  // A worker keeps larger folds off the UI thread. Terminating it after
+  // delivery also releases the high-water mark of the WASM heap.
+  async function computeBulkGrid(n, weights) {
+    if (n < 120 || !window.Worker) return computeTembGrid(n, weights);
+    let worker;
+    try {
+      worker = new Worker('/js/temb-grid.js');
+      const response = await new Promise((resolve, reject) => {
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = reject;
+        worker.postMessage({ n, weights });
+      });
+      if (response.error) throw new Error(response.error);
+      return response.result;
+    } catch (error) {
+      if (worker && !(error instanceof ErrorEvent)) throw error;
+      return computeTembGrid(n, weights);
+    } finally {
+      worker?.terminate();
+    }
+  }
 
   // Classify face type based on centroid coordinates and current face count
   // Returns: {type: 'ROOT'|'alpha_top'|'alpha_bottom'|'alpha_left'|'alpha_right'|'beta'|'gamma', k: number, i: number, j: number}
@@ -1995,7 +2046,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   let main2DPanX = 0, main2DPanY = 0;
   let main2DIsPanning = false;
   let main2DLastPanX = 0, main2DLastPanY = 0;
-  let main2DVertexScreenPositions = [];  // Store vertex positions for click detection
   let main2DSelectedVertex = null;  // Currently selected vertex for display
   let lastDragRenderParams = null;  // Store render params for w₀ dragging
 
@@ -2017,37 +2067,26 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   let selectedAztecEdge = null;
   let selectedAztecFace = null;
 
-  // Initialize Aztec graph (calls C++ via WASM)
-  function initAztecGraph(k) {
-    if (!wasmReady) return;
-
-    // Generate graph in C++
-    generateAztecGraph(k);
-
-    // Get JSON from C++
-    let ptr = getAztecGraphJSON();
-    let jsonStr = Module.UTF8ToString(ptr);
-    freeString(ptr);
-    let graphData = JSON.parse(jsonStr);
-
-    aztecLevel = graphData.level;
-    aztecReductionStep = graphData.reductionStep || 0;
-    aztecVertices = graphData.vertices;
-    aztecBlackQuadCenters = graphData.blackQuadCenters || [];
-
-    // Convert edges from index-based to coordinate-based for rendering
-    aztecEdges = graphData.edges.map(e => ({
-      x1: aztecVertices[e.v1].x,
-      y1: aztecVertices[e.v1].y,
-      x2: aztecVertices[e.v2].x,
-      y2: aztecVertices[e.v2].y,
-      weight: e.weight,
-      isHorizontal: e.isHorizontal,
-      gaugeTransformed: e.gaugeTransformed || false
-    }));
-
-    updateAztecUI();
-    renderAztecGraph();
+  // Only the interactive graph and explicit first-reduction inspection
+  // need the graph engine's sparse midpoint matrix.
+  function initAztecGraph(n, weights) {
+    setN(n);
+    generateAztecGraph(n);
+    if (!weights) return;
+    const dim = 4*n;
+    const ptr = Module._malloc(dim*dim*8);
+    if (!ptr) throw new Error('Could not allocate graph weights.');
+    try {
+      const heap = Module.HEAPF64;
+      forEachAztecEdge(n, (x, y, horizontal) => {
+        const row = 2*(y+n) + Number(!horizontal);
+        const col = 2*(x+n) + Number(horizontal);
+        heap[ptr/8 + row*dim + col] = weights[weightIndex(n, x, y, horizontal)];
+      });
+      applyExternalWeights(ptr, dim*dim);
+    } finally {
+      Module._free(ptr);
+    }
   }
 
   // Update Aztec UI state (button states and step description)
@@ -2111,6 +2150,9 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   // This is the graph state before the "Fold" steps begin
   function getFirstReduction() {
     if (!wasmReady) return null;
+    if (computedWeights && computedWeights.n > STEP_BY_STEP_MAX_N) {
+      initAztecGraph(computedWeights.n, computedWeights.weights);
+    }
     let ptr = getFirstReductionJSON();
     let jsonStr = Module.UTF8ToString(ptr);
     freeString(ptr);
@@ -2122,6 +2164,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Render Aztec diamond graph
   function renderAztecGraph() {
+    if (currentSimulationN > STEP_BY_STEP_MAX_N) return;
     const dpr = window.devicePixelRatio || 1;
     const rect = aztecCanvas.getBoundingClientRect();
     aztecCanvas.width = rect.width * dpr;
@@ -2652,13 +2695,9 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     renderAztecGraph();
   }
 
-  // ========== T-EMBEDDING CODE (unchanged) ==========
-
   // Initialize geometry module function bindings
   function initGeometryFunctions(mod) {
     setN = mod.cwrap('setN', null, ['number']);
-    initCoefficients = mod.cwrap('initCoefficients', null, []);
-    computeTembedding = mod.cwrap('computeTembedding', null, []);
     freeString = mod.cwrap('freeString', null, ['number']);
 
     // Aztec graph functions
@@ -2671,8 +2710,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     getTembeddingLevelJSON = mod.cwrap('getTembeddingLevelJSON', 'number', ['number']);
     getOrigamiLevelJSON = mod.cwrap('getOrigamiLevelJSON', 'number', ['number']);
     applyExternalWeights = mod.cwrap('applyExternalWeights', null, ['number', 'number']);
-    resetAztecGraphPreservingWeights = mod.cwrap('resetAztecGraphPreservingWeights', null, []);
-    setAztecGraphLevel = mod.cwrap('setAztecGraphLevel', null, ['number']);
     aztecGraphStepDown = mod.cwrap('aztecGraphStepDown', null, []);
     aztecGraphStepUp = mod.cwrap('aztecGraphStepUp', null, []);
     getAztecReductionStep = mod.cwrap('getAztecReductionStep', 'number', []);
@@ -2681,7 +2718,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     canAztecStepDown = mod.cwrap('canAztecStepDown', 'number', []);
     getComputeTimeMs = mod.cwrap('getComputeTimeMs', 'number', []);
     clearTembLevels = mod.cwrap('clearTembLevels', null, []);
-    clearStoredWeightsExport = mod.cwrap('clearStoredWeightsExport', null, []);
   }
 
   // Load both WASM modules in parallel
@@ -2696,7 +2732,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
           setTimeout(checkModule, 50);
           return;
         }
-        if (Module.calledRun) {
+        if (Module.calledRun || Module._setN) {
           resolve(Module);
         } else {
           Module.onRuntimeInitialized = () => resolve(Module);
@@ -2735,17 +2771,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       // Both modules ready
       wasmReady = true;
 
-      // Auto-compute on load with selected preset weights
-      const n = parseN();
-      currentSimulationN = n;
-      setN(n);
-
-      // Update stepwise section visibility based on n
-      updateStepwiseSectionForN(n);
-
-      // Auto-compute T-embedding on load
-      initAztecGraph(n);
-      applyMasterWeightsToGeometry(n);
       computeAndDisplay();
 
       // Generate initial sample
@@ -2765,11 +2790,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Sample state
   let shufflingModule = null;
-  let simulateAztecWithWeightMatrix = null;
-  let simulateAztecGammaDirect = null;
-  let simulateAztecPeriodicDirect = null;
-  let simulateAztecIIDDirect = null;
-  let simulateAztecDoubleDimer = null;
+  let simulateAztecPacked;
+  let shufflingQueue = Promise.resolve();
   let shufflingFreeString = null;
   let shufflingGetProgress = null;
   let sampleDominoes = [];
@@ -2884,6 +2906,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         weightGenerationConversionMs: null,
         heapCopyMs: null,
         wasmShufflingMs: null,
+        markerDecodeMs: null,
         utf8ConversionMs: null,
         jsonParseMs: null,
         twoDRenderMs: null,
@@ -3110,7 +3133,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const input = document.getElementById('sample-N-input');
     const doubleDimerChk = document.getElementById('sample-double-dimer-chk');
     const requestedN = parseInt(input?.value) || 6;
-    let N = requestedN;
+    let N = Math.max(1, requestedN);
     let statusMessage = 'Sampling...';
 
     if (N > SAMPLE_MAX_N) {
@@ -4353,16 +4376,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Initialize shuffling module function bindings (called from loadAllWasmModules)
   function initShufflingFunctions() {
-    simulateAztecWithWeightMatrix = shufflingModule.cwrap('simulateAztecWithWeightMatrix', 'number',
-      ['number', 'number'], {async: true});
-    simulateAztecGammaDirect = shufflingModule.cwrap('simulateAztecGammaDirect', 'number',
+    simulateAztecPacked = shufflingModule.cwrap('simulateAztecPacked', 'number',
       ['number', 'number', 'number'], {async: true});
-    simulateAztecPeriodicDirect = shufflingModule.cwrap('simulateAztecPeriodicDirect', 'number',
-      ['number', 'number', 'number', 'number', 'number', 'number'], {async: true});
-    simulateAztecIIDDirect = shufflingModule.cwrap('simulateAztecIIDDirect', 'number',
-      ['number', 'number'], {async: true});
-    simulateAztecDoubleDimer = shufflingModule.cwrap('simulateAztecDoubleDimer', 'number',
-      ['number', 'number'], {async: true});
     shufflingFreeString = shufflingModule.cwrap('freeString', null, ['number']);
     shufflingGetProgress = shufflingModule.cwrap('getProgress', 'number', []);
   }
@@ -4391,47 +4406,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return { alpha, beta, gamma };
   }
 
-  function getPeriodicWeightsFromUI(k, l) {
-    // Extract periodic weights from the UI editor
-    const weights = [];
-    for (let j = 0; j < k; j++) {
-      weights[j] = [];
-      for (let i = 0; i < l; i++) {
-        // Default to 1.0 if not found
-        weights[j][i] = 1.0;
-      }
-    }
-    // Try to get from the editor inputs
-    const inputs = document.querySelectorAll('#weights-tables input[data-type="2"]');  // gamma weights
-    inputs.forEach(input => {
-      const jIdx = parseInt(input.dataset.j);
-      const iIdx = parseInt(input.dataset.i);
-      if (jIdx < k && iIdx < l) {
-        weights[jIdx][iIdx] = parseFloat(input.value) || 1.0;
-      }
-    });
-    return weights;
-  }
-
-  function getSampleSeed() {
-    const preset = document.getElementById('weight-preset-select').value;
-    if (preset === 'random-iid') {
-      return parseInt(document.getElementById('random-seed').value) || 42;
-    } else if (preset === 'random-layered') {
-      return parseInt(document.getElementById('layered-seed').value) || 42;
-    } else if (preset === 'random-gamma') {
-      return parseInt(document.getElementById('gamma-seed').value) || 42;
-    } else if (preset === 'gamma-periodic-2x2') {
-      return parseInt(document.getElementById('gamma-periodic-seed').value) || 42;
-    }
-    return 42;
-  }
-
-  function getLayeredRegime() {
-    const selected = document.querySelector('input[name="layered-regime"]:checked');
-    return selected ? parseInt(selected.value) : 3;
-  }
-
   // Simple seeded PRNG (xorshift)
   function createSeededRNG(seed) {
     let state = seed >>> 0;
@@ -4449,32 +4423,29 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return Number.isFinite(value) ? value : fallback;
   }
 
-  function getParamNumber(params, key, fallback) {
-    const value = params && Number(params[key]);
-    return Number.isFinite(value) ? value : fallback;
+  // Parameters are read once per environment, outside the edge loop.
+  function generateIIDWeight(distType, rng, params) {
+    switch (distType) {
+      case 'uniform': return params.min + rng() * (params.max - params.min);
+      case 'bernoulli': return rng() < params.bernoulliP ? params.bernoulliV1 : params.bernoulliV2;
+      case 'exponential': return -Math.log(1 - rng());
+      case 'pareto': return paretoWeight(params.paretoXmin, params.paretoAlpha, rng);
+      case 'geometric': {
+        const p = params.geometricP;
+        if (!(p > 0 && p <= 1)) throw new Error('Geometric p must be in (0, 1].');
+        return Math.floor(Math.log(1 - rng()) / Math.log1p(-p)) + 1;
+      }
+      default: return 1;
+    }
   }
 
-  function generateIIDWeight(distType, rng, params = {}) {
-    if (distType === 'uniform') {
-      const a = getParamNumber(params, 'min', getNumericControlValue('iid-min', 0.5));
-      const b = getParamNumber(params, 'max', getNumericControlValue('iid-max', 2.0));
-      return a + rng() * (b - a);
-    } else if (distType === 'bernoulli') {
-      const p = getParamNumber(params, 'bernoulliP', getNumericControlValue('iid-bernoulli-p', 0.5));
-      const v1 = getParamNumber(params, 'bernoulliV1', getNumericControlValue('iid-bernoulli-v1', 0.5));
-      const v2 = getParamNumber(params, 'bernoulliV2', getNumericControlValue('iid-bernoulli-v2', 2.0));
-      return rng() < p ? v1 : v2;
-    } else if (distType === 'exponential') {
-      return -Math.log(1 - rng());
-    } else if (distType === 'pareto') {
-      const alpha = getParamNumber(params, 'paretoAlpha', getNumericControlValue('iid-pareto-alpha', 2.0));
-      const xmin = getParamNumber(params, 'paretoXmin', getNumericControlValue('iid-pareto-xmin', 1.0));
-      return xmin / Math.pow(1 - rng(), 1 / alpha);
-    } else if (distType === 'geometric') {
-      const p = getParamNumber(params, 'geometricP', getNumericControlValue('iid-geom-p', 0.5));
-      return Math.floor(Math.log(1 - rng()) / Math.log(1 - p)) + 1;
-    }
-    return 1.0;
+  function paretoWeight(xmin, alpha, rng) {
+    if (!(alpha > 0 && xmin > 0)) throw new Error('Pareto parameters must be positive.');
+    // Avoid division by an underflowed power in the far tail.
+    const u = 1 - rng();
+    const divisor = Math.pow(u, 1 / alpha);
+    return divisor > 0 ? Math.min(Number.MAX_VALUE, xmin / divisor)
+                       : Math.exp(Math.min(Math.log(Number.MAX_VALUE), Math.log(xmin) - Math.log(u) / alpha));
   }
 
   function generateLayeredWeight(regime, diag, N, rng) {
@@ -4513,7 +4484,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         const alphaRaw = parseFloat(document.getElementById('layered6-alpha').value) || 0.5;
         const alpha = Math.max(0.01, alphaRaw);
         const xmin = Math.max(0.01, parseFloat(document.getElementById('layered6-xmin').value) || 1.0);
-        return xmin / Math.pow(1 - rng(), 1 / alpha);
+        return paretoWeight(xmin, alpha, rng);
       }
     }
     return 1.0;
@@ -4554,7 +4525,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         const alphaRaw = parseFloat(document.getElementById('straight-layered6-alpha').value) || 0.5;
         const alpha = Math.max(0.01, alphaRaw);
         const xmin = Math.max(0.01, parseFloat(document.getElementById('straight-layered6-xmin').value) || 1.0);
-        return xmin / Math.pow(1 - rng(), 1 / alpha);
+        return paretoWeight(xmin, alpha, rng);
       }
     }
     return 1.0;
@@ -4562,8 +4533,9 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Gamma random using Marsaglia and Tsang's method
   function gammaRandom(shape, scale, rng) {
+    if (!(shape > 0 && Number.isFinite(shape))) throw new Error('Gamma shape must be positive and finite.');
     if (shape < 1) {
-      return gammaRandom(shape + 1, scale, rng) * Math.pow(rng(), 1 / shape);
+      return Math.max(Number.MIN_VALUE, gammaRandom(shape + 1, scale, rng) * Math.pow(rng(), 1 / shape));
     }
     const d = shape - 1/3;
     const c = 1 / Math.sqrt(9 * d);
@@ -4590,24 +4562,44 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return u * Math.sqrt(-2 * Math.log(s) / s);
   }
 
-  // =============================================================================
-  // EDGE WEIGHTS - SINGLE SOURCE OF TRUTH
-  // =============================================================================
-  //
-  // Architecture:
-  //   generateEdgeWeights(N, mode, params)  →  edge array (geometric)
-  //                       ↓
-  //       ┌───────────────┴───────────────┐
-  //       ▼                               ▼
-  //   toMasterMatrix()              toEKLPMatrix()
-  //   4N×4N for C++                 2N×2N for shuffling
-  //
-  // =============================================================================
+  // Visit in the same x, y, right, up order as the graph generator.
+  // In particular this preserves the seed-to-edge assignment.
+  function forEachAztecEdge(N, visit) {
+    for (let i = -N; i < N; i++) {
+      const x = i + 0.5;
+      const half = N + 0.5 - Math.abs(x);
+      for (let j = -half; j < half; j++) {
+        const y = j + 0.5;
+        if (i < 0 || (j > -half && j < half - 1)) visit(x, y, true);
+        if (j < half - 1) visit(x, y, false);
+      }
+    }
+  }
 
-  // Generate ALL edges for Aztec diamond of size N with weights
-  // Returns: Array of {x1, y1, x2, y2, weight, isHorizontal}
-  function generateEdgeWeights(N, mode, params = {}) {
-    const edges = [];
+  // Geometry groups edges around the n*n black squares, bottom/right/top/left.
+  // The sampler uses its original odd-face EKLP convention even for odd N.
+  function weightIndex(N, x, y, horizontal, eklp = false) {
+    let fx = horizontal ? x + 0.5 : x - 0.5;
+    let fy = horizontal ? y - 0.5 : y + 0.5;
+    const aboveOrRight = ((fx + fy + (eklp ? 0 : N)) & 1) === 0;
+    if (aboveOrRight) {
+      if (horizontal) fy++;
+      else fx++;
+    }
+    const a = (fx + fy + N) >> 1;
+    const b = (fx - fy + N) >> 1;
+    if (eklp) {
+      if (a < 0 || b < 0 || a >= N || b >= N) return -1;
+      return (2*a + Number(aboveOrRight)) * (2*N) + 2*b + Number(horizontal);
+    }
+    return 4 * (a*N + b) + (horizontal ? (aboveOrRight ? 0 : 2) : (aboveOrRight ? 3 : 1));
+  }
+
+  function generateWeights(N, mode, params, eklp = false) {
+    if (mode === 'uniform' && !eklp) return null;
+    const weights = new Float64Array(4 * N * N);
+    if (mode === 'uniform') return weights.fill(1);
+    if (eklp && N % 2) weights.fill(1);
     const seed = params.seed || 42;
     const rng = createSeededRNG(seed);
 
@@ -4631,43 +4623,14 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       }
     }
 
-    // Generate vertices: at (i + 0.5, j + 0.5) where |i+0.5| + |j+0.5| <= N + 0.5
-    // Simplified: i, j in [-N, N], constraint |i| + |j| <= N
-    const vertexSet = new Set();
-    for (let i = -N; i <= N; i++) {
-      for (let j = -N; j <= N; j++) {
-        const x = i + 0.5;
-        const y = j + 0.5;
-        if (Math.abs(x) + Math.abs(y) <= N + 0.5) {
-          vertexSet.add(`${x},${y}`);
-        }
-      }
-    }
-
-    // Generate edges between adjacent vertices
-    for (let i = -N; i <= N; i++) {
-      for (let j = -N; j <= N; j++) {
-        const x = i + 0.5;
-        const y = j + 0.5;
-        if (!vertexSet.has(`${x},${y}`)) continue;
-
-        // Right neighbor (horizontal edge)
-        const rightKey = `${x + 1},${y}`;
-        if (vertexSet.has(rightKey)) {
-          const weight = computeEdgeWeight(x, y, x + 1, y, true, mode, params, rng, diagWeights, rowWeights, N);
-          edges.push({ x1: x, y1: y, x2: x + 1, y2: y, weight, isHorizontal: true });
-        }
-
-        // Top neighbor (vertical edge)
-        const topKey = `${x},${y + 1}`;
-        if (vertexSet.has(topKey)) {
-          const weight = computeEdgeWeight(x, y, x, y + 1, false, mode, params, rng, diagWeights, rowWeights, N);
-          edges.push({ x1: x, y1: y, x2: x, y2: y + 1, weight, isHorizontal: false });
-        }
-      }
-    }
-
-    return edges;
+    forEachAztecEdge(N, (x, y, horizontal) => {
+      const weight = computeEdgeWeight(x, y, horizontal ? x+1 : x, horizontal ? y : y+1,
+        horizontal, mode, params, rng, diagWeights, rowWeights, N);
+      if (!Number.isFinite(weight) || weight < 0) throw new Error('Edge weights must be finite and nonnegative.');
+      const index = weightIndex(N, x, y, horizontal, eklp);
+      if (index >= 0) weights[index] = weight;
+    });
+    return weights;
   }
 
   // Compute weight for a single edge based on mode
@@ -4834,104 +4797,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return 1.0;
   }
 
-  // Convert edge array to 4N×4N master matrix (for C++ T-embedding)
-  function toMasterMatrix(edges, N) {
-    const dim = 4 * N;
-    const weights = new Float64Array(dim * dim);
-    weights.fill(1.0);
-
-    for (const edge of edges) {
-      const midX = (edge.x1 + edge.x2) / 2;
-      const midY = (edge.y1 + edge.y2) / 2;
-      const i = Math.floor(2 * (midY + N));
-      const j = Math.floor(2 * (midX + N));
-      if (i >= 0 && i < dim && j >= 0 && j < dim) {
-        weights[i * dim + j] = edge.weight;
-      }
-    }
-
-    return weights;
-  }
-
-  // Convert edge array to 2N×2N EKLP matrix (for shuffling)
-  function toEKLPMatrix(edges, N) {
-    const dim = 2 * N;
-    const weights = new Float64Array(dim * dim);
-    weights.fill(1.0);
-
-    for (const edge of edges) {
-      const midX = (edge.x1 + edge.x2) / 2;
-      const midY = (edge.y1 + edge.y2) / 2;
-
-      // Determine edge type and associated black face
-      let edgeType, faceX, faceY;
-
-      if (edge.isHorizontal) {
-        // Horizontal: check faces above/below
-        const faceBelowY = Math.floor(midY);
-        const faceAboveY = Math.ceil(midY);
-        const faceXCoord = Math.round(midX);
-
-        const isBlackBelow = ((faceXCoord + faceBelowY) % 2) !== 0;
-        const isBlackAbove = ((faceXCoord + faceAboveY) % 2) !== 0;
-
-        if (isBlackBelow) {
-          edgeType = 'alpha';  // Top of black
-          faceX = faceXCoord;
-          faceY = faceBelowY;
-        } else if (isBlackAbove) {
-          edgeType = 'delta';  // Bottom of black
-          faceX = faceXCoord;
-          faceY = faceAboveY;
-        } else {
-          continue;
-        }
-      } else {
-        // Vertical: check faces left/right
-        const faceLeftX = Math.floor(midX);
-        const faceRightX = Math.ceil(midX);
-        const faceYCoord = Math.round(midY);
-
-        const isBlackLeft = ((faceLeftX + faceYCoord) % 2) !== 0;
-        const isBlackRight = ((faceRightX + faceYCoord) % 2) !== 0;
-
-        if (isBlackLeft) {
-          edgeType = 'beta';  // Right of black
-          faceX = faceLeftX;
-          faceY = faceYCoord;
-        } else if (isBlackRight) {
-          edgeType = 'gamma';  // Left of black
-          faceX = faceRightX;
-          faceY = faceYCoord;
-        } else {
-          continue;
-        }
-      }
-
-      // Map black face to EKLP cell using antidiagonal coords
-      const diagI = Math.floor((faceX + faceY + N) / 2);
-      const diagJ = Math.floor((faceX - faceY + N) / 2);
-
-      if (diagI < 0 || diagI >= N || diagJ < 0 || diagJ >= N) continue;
-
-      // Map edge type to position within 2×2 cell
-      let i2, j2;
-      switch (edgeType) {
-        case 'alpha': i2 = 2 * diagI; j2 = 2 * diagJ + 1; break;
-        case 'beta':  i2 = 2 * diagI; j2 = 2 * diagJ; break;
-        case 'gamma': i2 = 2 * diagI + 1; j2 = 2 * diagJ; break;
-        case 'delta': i2 = 2 * diagI + 1; j2 = 2 * diagJ + 1; break;
-        default: continue;
-      }
-
-      if (i2 >= 0 && i2 < dim && j2 >= 0 && j2 < dim) {
-        weights[i2 * dim + j2] = edge.weight;
-      }
-    }
-
-    return weights;
-  }
-
   // Helper: Read the 2×2 Gamma shape matrices from the UI
   function getGammaPeriodicShapeMatrix(prefix) {
     const matrix = [];
@@ -4950,7 +4815,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   function getCurrentWeightParams() {
     const preset = document.getElementById('weight-preset-select').value;
 
-    if (preset === 'uniform') {
+    if (preset === 'all-ones' || preset === 'uniform') {
       return { mode: 'uniform', params: {} };
 
     } else if (preset === 'random-iid') {
@@ -5072,8 +4937,14 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   function cacheSampleWeights(cacheKey, weights) {
     sampleWeightCache.set(cacheKey, weights);
-    while (sampleWeightCache.size > SAMPLE_WEIGHT_CACHE_MAX_ENTRIES) {
+    // Avoid keeping eight large environments on mobile. Retain the newest
+    // even when it alone exceeds the budget so repeated draws can reuse it.
+    let bytes = 0;
+    for (const value of sampleWeightCache.values()) bytes += value.byteLength;
+    while (sampleWeightCache.size > SAMPLE_WEIGHT_CACHE_MAX_ENTRIES ||
+           (bytes > 32 * 1024 * 1024 && sampleWeightCache.size > 1)) {
       const oldestKey = sampleWeightCache.keys().next().value;
+      bytes -= sampleWeightCache.get(oldestKey).byteLength;
       sampleWeightCache.delete(oldestKey);
     }
   }
@@ -5097,8 +4968,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         }
       }
 
-      const edges = generateEdgeWeights(controls.N, request.mode, request.params);
-      const weights = toEKLPMatrix(edges, controls.N);
+      const weights = generateWeights(controls.N, request.mode, request.params, true);
       if (cacheable) {
         cacheSampleWeights(cacheKey, weights);
       }
@@ -5141,26 +5011,61 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return result;
   }
 
-  function decodeAndFreeShufflingResult(resultPtr, profile = null) {
-    if (!resultPtr) {
-      throw new Error('Shuffling WASM returned no result pointer.');
+  // One byte per cell, two bits per marker row. Preserve the row order,
+  // dimensions and color names of the public JSON sampler exports.
+  function unpackDominoes(bytes, offset, n) {
+    const result = new Array(n * (n + 1));
+    let count = 0;
+    for (let i = 0; i < 2*n; i++) {
+      const row = offset + (i >> 1) * n;
+      for (let b = 0; b < n; b++) {
+        const markers = bytes[row + b] >> (2 * (i & 1));
+        if (!(markers & 3)) continue;
+        const j = 2*b + ((markers & 1) ? 0 : 1);
+        const horizontal = (i & 1) === (j & 1);
+        const x = j - i - (horizontal ? 2 : 1);
+        const y = 2*n - i - j - (horizontal ? 0 : 1);
+        const color = horizontal ? (i & 1 ? 'blue' : 'green') : (i & 1 ? 'yellow' : 'red');
+        result[count++] = { x, y, w: horizontal ? 4 : 2, h: horizontal ? 2 : 4, color };
+      }
     }
+    if (count !== n * (n + 1)) throw new Error('Incomplete Aztec tiling.');
+    return result;
+  }
 
-    let jsonStr = '';
+  function decodeAndFreeShufflingResult(resultPtr, profile = null) {
+    if (!resultPtr) throw new Error('Shuffling WASM returned no result pointer.');
     try {
-      jsonStr = measureSamplePhase(profile, 'utf8ConversionMs', () => (
-        shufflingModule.UTF8ToString(resultPtr)
-      ));
+      const bytes = shufflingModule.HEAPU8;
+      const configs = bytes[resultPtr];
+      if (configs === 1 || configs === 2) {
+        const n = bytes[resultPtr+1] + 256 * bytes[resultPtr+2];
+        setSamplePhaseTiming(profile, 'utf8ConversionMs', 0);
+        setSamplePhaseTiming(profile, 'jsonParseMs', 0);
+        return measureSamplePhase(profile, 'markerDecodeMs', () => {
+          const config1 = unpackDominoes(bytes, resultPtr+3, n);
+          if (configs === 1) return config1;
+          const config2 = unpackDominoes(bytes, resultPtr+3+n*n, n);
+          return { config1, config2 };
+        });
+      }
+      // Errors retain the existing JSON format.
+      const json = measureSamplePhase(profile, 'utf8ConversionMs', () => shufflingModule.UTF8ToString(resultPtr));
+      return measureSamplePhase(profile, 'jsonParseMs', () => parseShufflingJsonResponse(json));
     } finally {
       shufflingFreeString(resultPtr);
     }
-
-    return measureSamplePhase(profile, 'jsonParseMs', () => parseShufflingJsonResponse(jsonStr));
   }
 
-  // Helper: Send weights to shuffling WASM and run simulation
-  // Returns resultPtr (caller must free with shufflingFreeString)
-  async function runShufflingWithWeights(N, eklpWeights, doubleDimer = true, profile = null) {
+  // Asyncify can suspend only one call on a module. The overlay and the
+  // independent tiling controls share it, so serialize just the WASM work.
+  function runShufflingWithWeights(N, eklpWeights, doubleDimer = true, profile = null) {
+    const job = shufflingQueue.then(() => shuffleOnce(N, eklpWeights, doubleDimer, profile));
+    shufflingQueue = job.catch(() => {});
+    return job;
+  }
+
+  async function shuffleOnce(N, eklpWeights, doubleDimer, profile) {
     const numWeights = eklpWeights.length;
     const weightsPtr = shufflingModule._malloc(numWeights * 8);
     try {
@@ -5171,38 +5076,10 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         copyWeightsToShufflingHeap(weightsPtr, eklpWeights);
       });
       return await measureSampleAsyncPhase(profile, 'wasmShufflingMs', async () => (
-        doubleDimer
-          ? await simulateAztecDoubleDimer(N, weightsPtr)
-          : await simulateAztecIIDDirect(N, weightsPtr)
+        simulateAztecPacked(N, weightsPtr, doubleDimer ? 1 : 0)
       ));
     } finally {
       shufflingModule._free(weightsPtr);
-    }
-  }
-
-  // Helper: Apply master weights to geometry engine (Engine A)
-  // Uses generateEdgeWeights() → toMasterMatrix() as single source of truth
-  function applyMasterWeightsToGeometry(N) {
-    if (!wasmReady) return;
-
-    const { mode, params } = getCurrentWeightParams();
-    const edges = generateEdgeWeights(N, mode, params);
-    const masterWeights = toMasterMatrix(edges, N);
-
-    // Allocate memory in geometry engine WASM heap
-    const numWeights = masterWeights.length;
-    const ptr = Module._malloc(numWeights * 8);
-
-    try {
-      if (!ptr) throw new Error('Could not allocate WASM heap space for T-embedding weights.');
-      // Bulk copy is much faster and creates less pressure on mobile Safari than
-      // calling Module.setValue once per entry.
-      (Module.HEAPF64 || HEAPF64).set(masterWeights, ptr >> 3);
-
-      // Apply to geometry engine
-      applyExternalWeights(ptr, numWeights);
-    } finally {
-      Module._free(ptr);
     }
   }
 
@@ -5223,19 +5100,18 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     }
 
     const N = n - 3;
-    if (N < 1) return;
+    const grid = finalGrid;
+    if (!grid) return;
 
     try {
       // Generate EKLP weights using single source of truth
-      const { mode, params } = getCurrentWeightParams();
-      const edges = generateEdgeWeights(N, mode, params);
-      const eklpWeights = toEKLPMatrix(edges, N);
+      const eklpWeights = getOrGenerateSampleWeights({ N });
       const resultPtr = await runShufflingWithWeights(N, eklpWeights, true);
 
       // Parse result
       const result = decodeAndFreeShufflingResult(resultPtr);
 
-      if (result.config1) {
+      if (grid === finalGrid && result.config1) {
         tembDoubleDimerConfig1 = result.config1;
         tembDoubleDimerConfig2 = result.config2;
 
@@ -5261,7 +5137,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         if (origamiChk) origamiChk.checked = false;
 
         // Re-render T-embedding with double dimer loops
-        renderMain2DTemb();
+        if (mainViewIs3D) renderMain3D();
+        else renderMain2DTemb();
       }
 
     } catch (e) {
@@ -5401,23 +5278,19 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       let result;
       if (controls.annealedDoubleDimer) {
         result = await runAnnealedDoubleDimerSample(controls, profile, requestId);
-        if (!result) {
-          stopSampleProgressPolling();
-          return finishStaleShuffledSamplerProfile(profile);
-        }
+        if (!result) return finishStaleShuffledSamplerProfile(profile);
         setSampleProgressStage(profile, 'Decoding', 100);
       } else {
         const sampleWeights = getOrGenerateSampleWeights(controls, profile, {
           forceRegenerate: controls.resampleEnvironment
         });
         const resultPtr = await runShufflingWithWeights(controls.N, sampleWeights, controls.doubleDimer, profile);
-        setSampleProgressStage(profile, 'Decoding', 100);
-        result = decodeAndFreeShufflingResult(resultPtr, profile);
-
         if (!isActiveRandomSampleRequest(requestId)) {
-          stopSampleProgressPolling();
+          if (resultPtr) shufflingFreeString(resultPtr);
           return finishStaleShuffledSamplerProfile(profile);
         }
+        setSampleProgressStage(profile, 'Decoding', 100);
+        result = decodeAndFreeShufflingResult(resultPtr, profile);
       }
 
       updateRandomSampleState(result, controls, profile);
@@ -5432,10 +5305,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       return profile;
 
     } catch (e) {
-      if (!isActiveRandomSampleRequest(requestId)) {
-        stopSampleProgressPolling();
-        return finishStaleShuffledSamplerProfile(profile);
-      }
+      if (!isActiveRandomSampleRequest(requestId)) return finishStaleShuffledSamplerProfile(profile);
       console.error('Shuffling error:', e);
       stopSampleProgressPolling();
       finishShuffledSamplerProfile(profile, 'error', e);
@@ -5562,85 +5432,43 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     sampleDoubleDimerLoopCache.drawableEdges = null;
   }
 
-  function getSampleDimerEdgeGeometry(d) {
-    const cx = d.x + d.w / 2;
-    const cy = d.y + d.h / 2;
-    const horiz = d.w > d.h;
-    let x1, y1, x2, y2;
-    if (horiz) {
-      x1 = cx - d.w / 4;
-      x2 = cx + d.w / 4;
-      y1 = y2 = cy;
-    } else {
-      x1 = x2 = cx;
-      y1 = cy - d.h / 4;
-      y2 = cy + d.h / 4;
-    }
-    const q = v => Math.round(v * 1000);
-    const v1Key = `${q(x1)},${q(y1)}`;
-    const v2Key = `${q(x2)},${q(y2)}`;
-    const key = `${Math.min(q(x1), q(x2))},${Math.min(q(y1), q(y2))}-${Math.max(q(x1), q(x2))},${Math.max(q(y1), q(y2))}`;
-    return { x1, y1, x2, y2, v1Key, v2Key, key };
-  }
-
+  // Each lattice site belongs to one domino in each matching. Following
+  // alternate partners therefore visits a cycle, including doubled edges
+  // (length 2). Use integer sites, without strings or adjacency objects.
   function buildSampleDoubleDimerLoopData(config1, config2) {
-    const edgeMap = new Map();
-    const addEdges = (list, typeBit) => {
-      for (const d of list || []) {
-        const geom = getSampleDimerEdgeGeometry(d);
-        if (!edgeMap.has(geom.key)) {
-          edgeMap.set(geom.key, { ...geom, typeMask: 0, loopId: -1 });
-        }
-        edgeMap.get(geom.key).typeMask |= typeBit;
+    const n = Math.floor(Math.sqrt(config1.length));
+    const side = 2 * n;
+    const count = config1.length;
+    const incidence = new Int32Array(2 * side * side);
+    const endpoints = new Int32Array(4 * count);
+    const lengths = new Int32Array(2 * count);
+    for (let m = 0; m < 2; ++m) {
+      const config = m ? config2 : config1;
+      for (let i = 0; i < count; ++i) {
+        const d = config[i];
+        const edge = m * count + i;
+        // EKLP marker coordinates place the diamond center at (0, 2).
+        const a = (n - 1 + d.y/2) * side + n + d.x/2;
+        const b = a + (d.w > d.h ? 1 : side);
+        endpoints[2*edge] = a;
+        endpoints[2*edge+1] = b;
+        incidence[2*a+m] = incidence[2*b+m] = edge;
       }
-    };
-
-    addEdges(config1, 1);
-    addEdges(config2, 2);
-
-    const vertexToEdges = new Map();
-    const allEdges = [];
-    edgeMap.forEach(edge => {
-      allEdges.push(edge);
-      if (!vertexToEdges.has(edge.v1Key)) vertexToEdges.set(edge.v1Key, []);
-      if (!vertexToEdges.has(edge.v2Key)) vertexToEdges.set(edge.v2Key, []);
-      vertexToEdges.get(edge.v1Key).push(edge);
-      vertexToEdges.get(edge.v2Key).push(edge);
-    });
-
-    let loopId = 0;
-    const loopSizes = new Map();
-
-    for (const edge of allEdges) {
-      if (edge.loopId >= 0) continue;
-      if (edge.typeMask === 3) {
-        edge.loopId = -2;
-        continue;
-      }
-
-      const queue = [edge];
-      const visited = new Set([edge.key]);
-      edge.loopId = loopId;
-      let loopSize = 1;
-
-      for (let head = 0; head < queue.length; head++) {
-        const curr = queue[head];
-        for (const vKey of [curr.v1Key, curr.v2Key]) {
-          for (const neighbor of (vertexToEdges.get(vKey) || [])) {
-            if (visited.has(neighbor.key) || neighbor.typeMask === 3) continue;
-            visited.add(neighbor.key);
-            neighbor.loopId = loopId;
-            loopSize++;
-            queue.push(neighbor);
-          }
-        }
-      }
-
-      loopSizes.set(loopId, loopSize);
-      loopId++;
     }
-
-    return { allEdges, loopSizes };
+    const cycle = [];
+    for (let i = 0; i < count; ++i) {
+      if (lengths[i]) continue;
+      cycle.length = 0;
+      let site = endpoints[2*i], edge = i;
+      do {
+        if (cycle.length >= 2*count) throw new Error('Invalid double-dimer cycle.');
+        cycle.push(edge);
+        site ^= endpoints[2*edge] ^ endpoints[2*edge+1];
+        edge = incidence[2*site + (edge < count ? 1 : 0)];
+      } while (edge !== i);
+      for (const id of cycle) lengths[id] = cycle.length;
+    }
+    return lengths;
   }
 
   function getSampleDoubleDimerLoopData(profile = null) {
@@ -5669,28 +5497,18 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       return sampleDoubleDimerLoopCache.drawableEdges;
     }
 
-    const drawableEdges = [];
-    for (const edge of loopData.allEdges) {
-      const isDouble = edge.typeMask === 3;
-      if (isDouble && minLoopLength > 2) continue;
-      if (!isDouble && edge.loopId >= 0) {
-        const loopSize = loopData.loopSizes.get(edge.loopId) || 0;
-        if (loopSize < minLoopLength) continue;
-      }
-
-      let color, opacity;
-      if (isDouble) {
-        color = 'purple';
-        opacity = 1.0;
-      } else if (edge.typeMask & 1) {
-        color = 'black';
-        opacity = 1.0;
-      } else {
-        color = 'red';
-        opacity = 0.8;
-      }
-      drawableEdges.push({ ...edge, color, opacity, isDouble });
+    // Keep references to the existing dominoes grouped in paint order.
+    // A second set of endpoint objects would dominate memory at large N.
+    const groups = new Map();
+    const count = sampleDominoes.length;
+    for (let i = 0; i < loopData.length; ++i) {
+      const isDouble = loopData[i] === 2;
+      if (loopData[i] < minLoopLength || (isDouble && i >= count)) continue;
+      const color = isDouble ? 'purple' : i < count ? 'black' : 'red';
+      if (!groups.has(color)) groups.set(color, { color, opacity: i < count ? 1 : 0.8, dominoes: [] });
+      groups.get(color).dominoes.push(i < count ? sampleDominoes[i] : sampleDominoes2[i - count]);
     }
+    const drawableEdges = Array.from(groups.values());
 
     sampleDoubleDimerLoopCache.drawableMinLoopLength = minLoopLength;
     sampleDoubleDimerLoopCache.drawableEdges = drawableEdges;
@@ -5723,11 +5541,16 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       ctx.save();
       ctx.strokeStyle = '#000';
       ctx.lineWidth = options.borderModelWidth ?? settings.borderWidth;
-      ctx.beginPath();
-      for (const d of dominoes) {
-        ctx.rect(d.x, d.y, d.w, d.h);
+      // Very large intersecting stroke paths can dominate rasterization.
+      for (let start = 0; start < dominoes.length; start += 256) {
+        ctx.beginPath();
+        const end = Math.min(start + 256, dominoes.length);
+        for (let i = start; i < end; ++i) {
+          const d = dominoes[i];
+          ctx.rect(d.x, d.y, d.w, d.h);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
       ctx.restore();
     }
   }
@@ -5736,37 +5559,34 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const screenLineWidth = Math.max(1.5, 3.5 * (options.zoom || 1) / 10) * Math.max(0.5, settings.borderWidth);
     const lineWidth = options.lineWidthModel ?? (screenLineWidth / Math.max(options.zoom || 1, 0.001));
     const circleRadius = options.circleRadiusModel ?? lineWidth;
-    const batches = new Map();
-
-    for (const edge of drawableEdges) {
-      const key = `${edge.color}|${edge.opacity}`;
-      if (!batches.has(key)) batches.set(key, []);
-      batches.get(key).push(edge);
-    }
 
     ctx.save();
     ctx.lineWidth = lineWidth;
     ctx.lineCap = 'round';
-    for (const [key, edges] of batches) {
-      const [color, opacityText] = key.split('|');
-      ctx.globalAlpha = parseFloat(opacityText);
+    for (const { color, opacity, dominoes: edges } of drawableEdges) {
+      ctx.globalAlpha = opacity;
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.beginPath();
-      for (const edge of edges) {
-        ctx.moveTo(edge.x1, edge.y1);
-        ctx.lineTo(edge.x2, edge.y2);
+      for (let start = 0; start < edges.length; start += 256) {
+        const end = Math.min(start + 256, edges.length);
+        ctx.beginPath();
+        for (let i = start; i < end; ++i) {
+          const d = edges[i];
+          ctx.moveTo(d.x+1, d.y+1);
+          ctx.lineTo(d.x+d.w-1, d.y+d.h-1);
+        }
+        ctx.stroke();
+        ctx.beginPath();
+        for (let i = start; i < end; ++i) {
+          const d = edges[i];
+          const x1 = d.x+1, y1 = d.y+1, x2 = d.x+d.w-1, y2 = d.y+d.h-1;
+          ctx.moveTo(x1 + circleRadius, y1);
+          ctx.arc(x1, y1, circleRadius, 0, Math.PI * 2);
+          ctx.moveTo(x2 + circleRadius, y2);
+          ctx.arc(x2, y2, circleRadius, 0, Math.PI * 2);
+        }
+        ctx.fill();
       }
-      ctx.stroke();
-
-      ctx.beginPath();
-      for (const edge of edges) {
-        ctx.moveTo(edge.x1 + circleRadius, edge.y1);
-        ctx.arc(edge.x1, edge.y1, circleRadius, 0, Math.PI * 2);
-        ctx.moveTo(edge.x2 + circleRadius, edge.y2);
-        ctx.arc(edge.x2, edge.y2, circleRadius, 0, Math.PI * 2);
-      }
-      ctx.fill();
     }
     ctx.restore();
   }
@@ -6084,7 +5904,9 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       const maxDim = Math.max(bounds.width, bounds.height, 1);
       const cacheScale = Math.max(0.5, Math.min(this.dpr * multiplier, SAMPLE_2D_CACHE_MAX_PX / maxDim));
       const surface = createSampleCanvasSurface(bounds.width * cacheScale, bounds.height * cacheScale);
-      const ctx = surface.getContext('2d');
+      // The cache is a bitmap source. Reading back a large GPU canvas with
+      // hundreds of thousands of queued paths can stall drawImage for seconds.
+      const ctx = surface.getContext('2d', { willReadFrequently: true });
       ctx.save();
       ctx.scale(cacheScale, cacheScale);
       ctx.translate(-bounds.minX, -bounds.minY);
@@ -6112,20 +5934,12 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       const key = this.makeCacheKey(settings);
       if (this.cacheValid && this.cache && this.cacheKey === key) return;
 
-      const version = this.cacheVersion;
-      this.cache = this.buildCache(settings, 1, profile);
+      // Build the final resolution once. The second pass used to compete
+      // with the next sample even when no viewport change had occurred.
+      const multiplier = this.dpr > 1 ? SAMPLE_2D_HIRES_MULTIPLIER : 1.5;
+      this.cache = this.buildCache(settings, multiplier, profile);
       this.cacheKey = key;
       this.cacheValid = true;
-
-      const hiResMultiplier = this.dpr > 1 ? SAMPLE_2D_HIRES_MULTIPLIER : 1.5;
-      if (hiResMultiplier <= 1) return;
-      setTimeout(() => {
-        if (this.cacheVersion !== version || this.cacheKey !== key || !this.modelBounds) return;
-        const latestSettings = getSample2DDisplaySettings();
-        if (this.makeCacheKey(latestSettings) !== key) return;
-        this.cache = this.buildCache(latestSettings, hiResMultiplier);
-        this.scheduleDraw();
-      }, 0);
     }
 
     drawExactFrame(ctx, settings, profile = null) {
@@ -6206,184 +6020,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     if (!renderer) return;
     renderer.setSampleData(sampleDominoes, sampleDominoes2, { doubleDimer: doubleDimerMode });
     renderer.renderNow(profile);
-  }
-
-  // Render double dimer loops on T-graph using FACE shading
-  // T-graph faces correspond to Aztec diamond vertices
-  // A domino covers 2 adjacent vertices → 2 adjacent faces
-
-  // ============================================================
-  // Circle Pattern Construction via Reflection
-  // Given T-embedding, construct circle pattern C where:
-  //   C(face) = position of dual graph vertex for that face
-  // Algorithm: Pick starting face, set C = centroid, then propagate
-  // by reflecting across shared T-embedding edges (BFS)
-  // ============================================================
-
-  function reflectAcrossLine(p, a, b) {
-    // Reflect point p across line through a and b
-    // Formula: P' = 2*Q - P where Q is the projection of P onto the line
-    const dx = b.re - a.re;
-    const dy = b.im - a.im;
-    const lenSq = dx * dx + dy * dy;
-    if (lenSq < 1e-24) return p;  // Degenerate edge
-
-    // Vector from a to p
-    const px = p.re - a.re;
-    const py = p.im - a.im;
-
-    // Parameter t for projection Q = a + t*(b-a)
-    const t = (px * dx + py * dy) / lenSq;
-
-    // Q = projection of P onto line
-    const qx = a.re + t * dx;
-    const qy = a.im + t * dy;
-
-    // Reflection: P' = 2Q - P
-    return {
-      re: 2 * qx - p.re,
-      im: 2 * qy - p.im
-    };
-  }
-
-  function buildCirclePattern(vertexMap, k) {
-    // Returns Map: faceKey -> {re, im, type} for circle pattern vertex C
-    // Uses CIRCUMCENTERS (equidistant from all vertices), not centroids
-    const circlePattern = new Map();
-
-    // Circumcenter of triangle with vertices (x1,y1), (x2,y2), (x3,y3)
-    function triangleCircumcenter(v0, v1, v2) {
-      const x1 = v0.re, y1 = v0.im;
-      const x2 = v1.re, y2 = v1.im;
-      const x3 = v2.re, y3 = v2.im;
-      const D = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2));
-      if (Math.abs(D) < 1e-12) return null; // Collinear points
-      const sq1 = x1 * x1 + y1 * y1;
-      const sq2 = x2 * x2 + y2 * y2;
-      const sq3 = x3 * x3 + y3 * y3;
-      return {
-        re: (sq1 * (y2 - y3) + sq2 * (y3 - y1) + sq3 * (y1 - y2)) / D,
-        im: (sq1 * (x3 - x2) + sq2 * (x1 - x3) + sq3 * (x2 - x1)) / D
-      };
-    }
-
-    // Collect all quad faces (those with all 4 corners present)
-    // For cyclic quads, use any 3 vertices to compute circumcenter
-    for (const [key, v] of vertexMap) {
-      const [i, j] = key.split(',').map(Number);
-      const c0 = vertexMap.get(`${i},${j}`);
-      const c1 = vertexMap.get(`${i+1},${j}`);
-      const c2 = vertexMap.get(`${i+1},${j+1}`);
-      const c3 = vertexMap.get(`${i},${j+1}`);
-      if (c0 && c1 && c2 && c3) {
-        // Use first 3 vertices for circumcenter (for cyclic quad, all give same result)
-        const cc = triangleCircumcenter(c0, c1, c2);
-        if (cc) {
-          circlePattern.set(`q:${i},${j}`, {
-            re: cc.re,
-            im: cc.im,
-            type: 'quad',
-            i, j
-          });
-        }
-      }
-    }
-
-    // Get all vertices and find the boundary
-    const vertices = Array.from(vertexMap.values());
-    if (vertices.length === 0) return circlePattern;
-
-    // Find k from the vertex range (vertices go from -k-1 to k+1 on axes)
-    let maxCoord = 0;
-    for (const [key, v] of vertexMap) {
-      const [i, j] = key.split(',').map(Number);
-      maxCoord = Math.max(maxCoord, Math.abs(i), Math.abs(j));
-    }
-    const kVal = k !== undefined ? k : maxCoord - 1;
-
-    // Add ALL triangular faces by iterating through face positions
-    // A face at (fi, fj) has corners (fi,fj), (fi+1,fj), (fi+1,fj+1), (fi,fj+1)
-    // If exactly 3 corners exist, it's a triangle
-    for (let fi = -kVal - 1; fi <= kVal; fi++) {
-      for (let fj = -kVal - 1; fj <= kVal; fj++) {
-        // Skip if already a quad
-        if (circlePattern.has(`q:${fi},${fj}`)) continue;
-
-        const corners = [
-          vertexMap.get(`${fi},${fj}`),
-          vertexMap.get(`${fi+1},${fj}`),
-          vertexMap.get(`${fi+1},${fj+1}`),
-          vertexMap.get(`${fi},${fj+1}`)
-        ];
-        const existing = corners.filter(c => c);
-
-        if (existing.length === 3) {
-          // Triangle face - compute circumcenter
-          const cc = triangleCircumcenter(existing[0], existing[1], existing[2]);
-          if (cc) {
-            circlePattern.set(`t:${fi},${fj}`, {
-              re: cc.re,
-              im: cc.im,
-              type: 'tri',
-              corners: existing,
-              fi, fj
-            });
-          }
-        }
-      }
-    }
-
-    // 4 large boundary polygon faces (NE, NW, SW, SE)
-    // For cyclic polygons, use first 3 non-collinear vertices for circumcenter
-    function addPolygonCircumcenter(key, verts) {
-      const valid = verts.filter(v => v);
-      if (valid.length < 3) return;
-      // Use first 3 vertices for circumcenter
-      const cc = triangleCircumcenter(valid[0], valid[1], valid[2]);
-      if (cc) {
-        circlePattern.set(key, {
-          re: cc.re,
-          im: cc.im,
-          type: 'boundary'
-        });
-      }
-    }
-
-    // Get the 4 tip vertices (alpha vertices at distance k+1 from origin)
-    const rightTip = vertexMap.get(`${kVal+1},0`);
-    const topTip = vertexMap.get(`0,${kVal+1}`);
-    const leftTip = vertexMap.get(`${-(kVal+1)},0`);
-    const bottomTip = vertexMap.get(`0,${-(kVal+1)}`);
-
-    // NE face: right tip -> top tip -> interior chain back
-    const neVerts = [rightTip, topTip];
-    for (let s = 0; s <= kVal; s++) {
-      neVerts.push(vertexMap.get(`${s},${kVal-s}`));
-    }
-    addPolygonCentroid('b:NE', neVerts);
-
-    // NW face: top tip -> left tip -> interior chain back
-    const nwVerts = [topTip, leftTip];
-    for (let s = 0; s <= kVal; s++) {
-      nwVerts.push(vertexMap.get(`${-kVal+s},${s}`));
-    }
-    addPolygonCentroid('b:NW', nwVerts);
-
-    // SW face: left tip -> bottom tip -> interior chain back
-    const swVerts = [leftTip, bottomTip];
-    for (let s = 0; s <= kVal; s++) {
-      swVerts.push(vertexMap.get(`${-s},${-kVal+s}`));
-    }
-    addPolygonCentroid('b:SW', swVerts);
-
-    // SE face: bottom tip -> right tip -> interior chain back
-    const seVerts = [bottomTip, rightTip];
-    for (let s = 0; s <= kVal; s++) {
-      seVerts.push(vertexMap.get(`${kVal-s},${-s}`));
-    }
-    addPolygonCentroid('b:SE', seVerts);
-
-    return circlePattern;
   }
 
   // Compute simple incenter-based dual embedding (approximate incenters for each face)
@@ -6502,54 +6138,42 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return embedding;
   }
 
-  // Compute dual graph embedding C(w) via reflection algorithm (Lemma 2.3)
-  // C(b) and C(w) are symmetric with respect to the T-embedding edge separating them
-  function computeDualEmbedding(vertexMap, k, startRe, startIm) {
-    // First build face structure (like buildCirclePattern but we'll compute positions differently)
-    const faces = new Map();  // faceKey -> { type }
-
-    // Collect all faces
-    for (const [key, v] of vertexMap) {
-      const [i, j] = key.split(',').map(Number);
-      const c0 = vertexMap.get(`${i},${j}`);
-      const c1 = vertexMap.get(`${i+1},${j}`);
-      const c2 = vertexMap.get(`${i+1},${j+1}`);
-      const c3 = vertexMap.get(`${i},${j+1}`);
-      if (c0 && c1 && c2 && c3) {
-        faces.set(`q:${i},${j}`, { type: 'quad', i, j });
+  // Only the starting point changes when w₀ is dragged. Build the BFS
+  // tree and the list of neighboring faces once for each embedding.
+  function buildDualTopology(grid) {
+    const { k, index } = grid;
+    const vertexMap = grid.temb.map;
+    const faces = new Map();
+    const triangles = [];
+    // Register quadrilaterals before triangles, as in the graph traversal.
+    const bound = Math.max(1, k);
+    for (let i = -bound; i < bound; ++i) {
+      const r = bound - Math.min(Math.abs(i), Math.abs(i+1));
+      for (let j = -r; j < r; ++j) {
+        if (j === -r || j === r-1) triangles.push({ fi: i, fj: j });
+        else faces.set(`q:${i},${j}`, { i, j });
       }
     }
-
-    // Add triangular boundary faces
-    for (let fi = -k - 1; fi <= k; fi++) {
-      for (let fj = -k - 1; fj <= k; fj++) {
-        if (faces.has(`q:${fi},${fj}`)) continue;
-        const corners = [
-          vertexMap.has(`${fi},${fj}`),
-          vertexMap.has(`${fi+1},${fj}`),
-          vertexMap.has(`${fi+1},${fj+1}`),
-          vertexMap.has(`${fi},${fj+1}`)
-        ];
-        const count = corners.filter(c => c).length;
-        if (count === 3) {
-          faces.set(`t:${fi},${fj}`, { type: 'tri', fi, fj });
-        }
-      }
-    }
-
-    // Add 4 boundary polygon faces
-    faces.set('b:NE', { type: 'boundary' });
-    faces.set('b:NW', { type: 'boundary' });
-    faces.set('b:SW', { type: 'boundary' });
-    faces.set('b:SE', { type: 'boundary' });
+    for (const t of triangles) faces.set(`t:${t.fi},${t.fj}`, t);
+    for (const corner of ['NE', 'NW', 'SW', 'SE']) faces.set('b:' + corner, null);
 
     // Build adjacency: for each T-embedding edge, which faces share it
     const edgeToFaces = new Map();
     const addFaceToEdge = (i1, j1, i2, j2, faceKey) => {
-      const v1 = `${i1},${j1}`, v2 = `${i2},${j2}`;
-      const edgeKey = v1 < v2 ? `${v1}|${v2}` : `${v2}|${v1}`;
-      if (!edgeToFaces.has(edgeKey)) edgeToFaces.set(edgeKey, []);
-      edgeToFaces.get(edgeKey).push(faceKey);
+      const a = index(i1, j1), b = index(i2, j2);
+      const key = Math.min(a,b) * (grid.values.length/4) + Math.max(a,b);
+      const edge = edgeToFaces.get(key);
+      if (edge) {
+        if (edge.second) edge.sharedByMany = true;
+        edge.second = faceKey;
+      } else {
+        const v1 = `${i1},${j1}`, v2 = `${i2},${j2}`;
+        // Keep the original reflection direction for reproducible rounding.
+        edgeToFaces.set(key, {
+          first: faceKey, second: null, sharedByMany: false,
+          p1: vertexMap.get(v1 < v2 ? v1 : v2), p2: vertexMap.get(v1 < v2 ? v2 : v1)
+        });
+      }
     };
 
     // Register faces with their T-embedding edges
@@ -6600,28 +6224,33 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       }
     }
 
-    // Build face adjacency from edge info
-    const faceNeighbors = new Map();  // faceKey -> [{neighbor, edge: [v1, v2]}]
-    for (const [faceKey] of faces) {
-      faceNeighbors.set(faceKey, []);
+    const neighbors = new Map();
+    for (const key of faces.keys()) neighbors.set(key, []);
+    const pairs = [];
+    for (const { first, second, sharedByMany, p1, p2 } of edgeToFaces.values()) {
+      if (!second || sharedByMany) continue;
+      const list = neighbors.get(first);
+      if (list.some(edge => edge.to === second)) continue;
+      pairs.push(first, second);
+      list.push({ from: first, to: second, p1, p2 });
+      neighbors.get(second).push({ from: second, to: first, p1, p2 });
     }
-    for (const [edgeKey, facesOnEdge] of edgeToFaces) {
-      if (facesOnEdge.length === 2) {
-        const [f1, f2] = facesOnEdge;
-        const [v1str, v2str] = edgeKey.split('|');
-        const [i1, j1] = v1str.split(',').map(Number);
-        const [i2, j2] = v2str.split(',').map(Number);
-        faceNeighbors.get(f1).push({ neighbor: f2, v1: {i: i1, j: j1}, v2: {i: i2, j: j2} });
-        faceNeighbors.get(f2).push({ neighbor: f1, v1: {i: i1, j: j1}, v2: {i: i2, j: j2} });
+    const steps = [];
+    const visited = new Set(['b:NE']);
+    // Set iteration visits newly inserted items in breadth-first order.
+    for (const key of visited) {
+      for (const step of neighbors.get(key)) {
+        if (visited.has(step.to)) continue;
+        visited.add(step.to);
+        steps.push(step);
       }
     }
+    return { steps, pairs };
+  }
 
-    // Reflection function: reflect point z across line through T-embedding edge
-    function reflectAcrossEdge(z, v1coords, v2coords) {
-      const p1 = vertexMap.get(`${v1coords.i},${v1coords.j}`);
-      const p2 = vertexMap.get(`${v2coords.i},${v2coords.j}`);
-      if (!p1 || !p2) return z;  // Fallback if vertex not found
-
+  function computeDualEmbedding(grid, startRe, startIm) {
+    const { steps } = grid.topology ||= buildDualTopology(grid);
+    function reflectAcrossEdge(z, p1, p2) {
       // Line direction d = p2 - p1
       const dRe = p2.re - p1.re;
       const dIm = p2.im - p1.im;
@@ -6649,32 +6278,21 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       };
     }
 
-    // BFS to compute embedding starting from boundary face b:NE
-    const embedding = new Map();
-    const startFace = 'b:NE';
-
-    embedding.set(startFace, { re: startRe, im: startIm });
-
-    const queue = [embedding.keys().next().value];
-    const visited = new Set(queue);
-
-    while (queue.length > 0) {
-      const current = queue.shift();
-      const currentPos = embedding.get(current);
-      const neighbors = faceNeighbors.get(current) || [];
-
-      for (const { neighbor, v1, v2 } of neighbors) {
-        if (!visited.has(neighbor)) {
-          visited.add(neighbor);
-          // Reflect current position across the shared edge
-          const neighborPos = reflectAcrossEdge(currentPos, v1, v2);
-          embedding.set(neighbor, neighborPos);
-          queue.push(neighbor);
-        }
-      }
+    const embedding = new Map([['b:NE', { re: startRe, im: startIm }]]);
+    for (const { from, to, p1, p2 } of steps) {
+      embedding.set(to, reflectAcrossEdge(embedding.get(from), p1, p2));
     }
-
     return embedding;
+  }
+
+  function getDualEdges(grid, embedding) {
+    const { pairs } = grid.topology ||= buildDualTopology(grid);
+    const edges = [];
+    for (let i = 0; i < pairs.length; i += 2) {
+      const a = embedding.get(pairs[i]), b = embedding.get(pairs[i+1]);
+      if (a && b) edges.push(a, b);
+    }
+    return edges;
   }
 
   // Compute circumcircles at T-embedding vertices for circle pattern visualization
@@ -6796,143 +6414,45 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     ctx.globalAlpha = 1.0;
   }
 
+  // The two unit squares of a domino map to neighboring dual faces.
+  // EKLP coordinates are twice the lattice coordinates, centered at (0, 2).
+  function dominoToFaces(d) {
+    const i = d.x / 2, j = d.y / 2 - 1;
+    return [`${i},${j}`, d.w > d.h ? `${i+1},${j}` : `${i},${j+1}`];
+  }
+
+  // Reuse loop lengths across 2D, 3D, exports and filter changes.
+  function getTembDimers() {
+    const first = tembDoubleDimerConfig1, second = tembDoubleDimerConfig2;
+    if (document.getElementById('dd-view-mode').value === 'single') {
+      return { dominosToDraw: first, doubleDominoes: [] };
+    }
+    const min = parseInt(document.getElementById('dd-min-loop-length').value, 10) || 2;
+    let cache = finalGrid.dimers;
+    if (!cache || cache.first !== first || cache.second !== second) {
+      cache = finalGrid.dimers = { first, second, lengths: buildSampleDoubleDimerLoopData(first, second) };
+    }
+    if (cache.min === min) return cache;
+    cache.min = min;
+    cache.dominosToDraw = [];
+    cache.doubleDominoes = [];
+    for (let i = 0; i < cache.lengths.length; ++i) {
+      if (cache.lengths[i] < min) continue;
+      if (cache.lengths[i] === 2) {
+        if (i < first.length) cache.doubleDominoes.push(first[i]);
+      } else {
+        cache.dominosToDraw.push(i < first.length ? first[i] : second[i - first.length]);
+      }
+    }
+    return cache;
+  }
+
   function renderTembDoubleDimerFaces(ctx, dualEmbedding, scale, centerX, centerY, centerRe, centerIm) {
     if (!tembDoubleDimerConfig1 || tembDoubleDimerConfig1.length === 0) return;
     if (!tembDoubleDimerConfig2 || tembDoubleDimerConfig2.length === 0) return;
     if (!dualEmbedding || dualEmbedding.size === 0) return;
 
-    const N = currentSimulationN;
-
-    // Offset to align domino coords with T-graph face indices
-    // Found empirically: X=0, Y=-2 works for various n values
-    const xOffset = 0;
-    const yOffset = -2;
-
-    // Map Aztec diamond vertex (unit square center) to T-graph face lower-left corner
-    function aztecVertexToFace(vx, vy) {
-      const i = Math.floor(Math.round(vx + xOffset) / 2);
-      const j = Math.floor(Math.round(vy + yOffset) / 2);
-      return `${i},${j}`;
-    }
-
-    // Extract the two unit square centers covered by a domino
-    function dominoToFaces(d) {
-      const faces = [];
-      if (d.w > d.h) {
-        // Horizontal domino: covers (x+1, y+1) and (x+3, y+1) if w=4, h=2
-        // Or in unit coords: left square at (x + w/4, y + h/2), right at (x + 3w/4, y + h/2)
-        const cy = d.y + d.h / 2;
-        const cx1 = d.x + d.w / 4;
-        const cx2 = d.x + 3 * d.w / 4;
-        faces.push(aztecVertexToFace(cx1, cy));
-        faces.push(aztecVertexToFace(cx2, cy));
-      } else {
-        // Vertical domino: covers (x+1, y+1) and (x+1, y+3) if w=2, h=4
-        const cx = d.x + d.w / 2;
-        const cy1 = d.y + d.h / 4;
-        const cy2 = d.y + 3 * d.h / 4;
-        faces.push(aztecVertexToFace(cx, cy1));
-        faces.push(aztecVertexToFace(cx, cy2));
-      }
-      return faces;
-    }
-
-    // Create domino key for edge identification
-    function dominoKey(d) {
-      // Use domino position and size as unique identifier
-      return `${d.x},${d.y},${d.w},${d.h}`;
-    }
-
-    // Build domino (edge) sets for both configurations
-    const dominoSet1 = new Map();  // key -> domino
-    const dominoSet2 = new Map();
-
-    for (const d of tembDoubleDimerConfig1) {
-      dominoSet1.set(dominoKey(d), d);
-    }
-    for (const d of tembDoubleDimerConfig2) {
-      dominoSet2.set(dominoKey(d), d);
-    }
-
-    // Check view mode: single (config1 only) or double (XOR)
-    const viewMode = document.getElementById('dd-view-mode')?.value || 'double';
-    let dominosToDraw;
-
-    if (viewMode === 'single') {
-      // Single dimer: show just config1
-      dominosToDraw = tembDoubleDimerConfig1;
-      window._tembDoubleDominoes = [];  // Clear double edges in single mode
-    } else {
-      // Double dimer: XOR of both configs (symmetric difference) + double edges
-      // XOR dominoes form closed loops, double edges are shown separately
-      const xorDominoes = [];
-      const doubleDominoes = [];  // edges appearing in both configs
-      for (const [key, d] of dominoSet1) {
-        if (dominoSet2.has(key)) {
-          doubleDominoes.push(d);  // in both configs
-        } else {
-          xorDominoes.push(d);
-        }
-      }
-      for (const [key, d] of dominoSet2) {
-        if (!dominoSet1.has(key)) {
-          xorDominoes.push(d);
-        }
-      }
-
-      // Get min loop length filter
-      const minLoopInput = document.getElementById('dd-min-loop-length');
-      const minLoopLength = minLoopInput ? parseInt(minLoopInput.value) || 2 : 2;
-
-      // Build adjacency graph: face -> list of adjacent faces via XOR dominoes
-      const faceAdj = new Map();  // face -> [{ face, domino }]
-      for (const d of xorDominoes) {
-        const faces = dominoToFaces(d);
-        if (faces.length !== 2) continue;
-        const [f1, f2] = faces;
-        if (!faceAdj.has(f1)) faceAdj.set(f1, []);
-        if (!faceAdj.has(f2)) faceAdj.set(f2, []);
-        faceAdj.get(f1).push({ face: f2, domino: d });
-        faceAdj.get(f2).push({ face: f1, domino: d });
-      }
-
-      // Find connected components (loops) using BFS
-      const visited = new Set();
-      const loops = [];  // each loop = array of dominoes
-
-      for (const startFace of faceAdj.keys()) {
-        if (visited.has(startFace)) continue;
-
-        const loopDominoes = [];
-        const queue = [startFace];
-        visited.add(startFace);
-
-        while (queue.length > 0) {
-          const face = queue.shift();
-          for (const { face: neighbor, domino } of (faceAdj.get(face) || [])) {
-            // Add domino if not already added (check by reference)
-            if (!loopDominoes.includes(domino)) {
-              loopDominoes.push(domino);
-            }
-            if (!visited.has(neighbor)) {
-              visited.add(neighbor);
-              queue.push(neighbor);
-            }
-          }
-        }
-
-        if (loopDominoes.length >= minLoopLength) {
-          loops.push(loopDominoes);
-        }
-      }
-
-      // Flatten filtered loops into dominosToDraw
-      // Include double edges if minLoopLength <= 2 (they form 2-loops)
-      dominosToDraw = loops.flat();
-
-      // Store double dominoes for separate rendering
-      window._tembDoubleDominoes = (minLoopLength <= 2) ? doubleDominoes : [];
-    }
+    const { dominosToDraw, doubleDominoes } = getTembDimers();
 
     // Helper to convert T-vertex to screen coords
     const toScreen = (v) => ({
@@ -6974,7 +6494,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     }
 
     // Draw double edges (edges in both configs) in purple
-    const doubleDominoes = window._tembDoubleDominoes || [];
     if (doubleDominoes.length > 0) {
       ctx.strokeStyle = '#8B008B';  // Purple for double edges
       for (const d of doubleDominoes) {
@@ -7149,7 +6668,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
       // Find bounds from both domino sets
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      const allDominoes = doubleDimerMode ? [...sampleDominoes, ...sampleDominoes2] : sampleDominoes;
+      const allDominoes = sampleDominoes;  // Both tilings have the same diamond bounds.
       for (const d of allDominoes) {
         minX = Math.min(minX, d.x);
         maxX = Math.max(maxX, d.x + d.w);
@@ -7175,15 +6694,17 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       if (doubleDimerMode && sampleDominoes2.length > 0) {
         const drawableEdges = getSampleDoubleDimerDrawableEdges();
         const lineWidth = 2 * Math.max(0.5, borderWidth);
-        for (const edge of drawableEdges) {
-          const { x1, y1, x2, y2 } = edge;
-          const sx1 = (x1 - minX) * scale + padding;
-          const sy1 = (maxY - y1) * scale + padding;
-          const sx2 = (x2 - minX) * scale + padding;
-          const sy2 = (maxY - y2) * scale + padding;
-          svg += `<line x1="${sx1}" y1="${sy1}" x2="${sx2}" y2="${sy2}" stroke="${edge.color}" stroke-opacity="${edge.opacity}" stroke-width="${lineWidth}" stroke-linecap="round"/>`;
-          svg += `<circle cx="${sx1}" cy="${sy1}" r="${lineWidth/2}" fill="${edge.color}" fill-opacity="${edge.opacity}"/>`;
-          svg += `<circle cx="${sx2}" cy="${sy2}" r="${lineWidth/2}" fill="${edge.color}" fill-opacity="${edge.opacity}"/>`;
+        for (const { color, opacity, dominoes } of drawableEdges) {
+          for (const d of dominoes) {
+            const x1 = d.x+1, y1 = d.y+1, x2 = d.x+d.w-1, y2 = d.y+d.h-1;
+            const sx1 = (x1 - minX) * scale + padding;
+            const sy1 = (maxY - y1) * scale + padding;
+            const sx2 = (x2 - minX) * scale + padding;
+            const sy2 = (maxY - y2) * scale + padding;
+            svg += `<line x1="${sx1}" y1="${sy1}" x2="${sx2}" y2="${sy2}" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${lineWidth}" stroke-linecap="round"/>`;
+            svg += `<circle cx="${sx1}" cy="${sy1}" r="${lineWidth/2}" fill="${color}" fill-opacity="${opacity}"/>`;
+            svg += `<circle cx="${sx2}" cy="${sy2}" r="${lineWidth/2}" fill="${color}" fill-opacity="${opacity}"/>`;
+          }
         }
       } else {
         // Normal domino rendering
@@ -7301,130 +6822,70 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
-  async function computeAndDisplay() {
-    if (!wasmReady) return;
-    if (isComputing) return;  // Prevent re-entrancy
-
+  async function computeAndDisplay(imported = null) {
+    if (!wasmReady || isComputing) return;
     isComputing = true;
-    const n = parseN();
+    const n = imported ? imported.n : parseN();
+    const started = performance.now();
+    const computeBtn = document.getElementById('compute-btn');
+    computeBtn.disabled = true;
+    const timer = setInterval(() => {
+      const seconds = Math.floor((performance.now() - started) / 1000);
+      computeTimeSpan.textContent = `Computing T... ${seconds}s`;
+    }, 1000);
 
     try {
-      // Update stepwise section visibility
-      updateStepwiseSectionForN(n);
-
-      // Clear any previous T-embedding cache
-      clearTembLevels();
-      clearParsedLevelCaches();
-
-      // Clear stale stored face weights before capturing fresh ones
-      clearStoredWeightsExport();
-
-      // --- PHASE 1: FOLDING ---
-      // Skip folding for uniform weights (all 1's) - all coefficients are 1
-      const selectedPreset = document.getElementById('weight-preset-select')?.value || 'all-ones';
-      const uniformPresetActive = (selectedPreset === 'all-ones' && !manualWeightsActive) || currentWeightMode === 0;
-      if (uniformPresetActive) {
-        computeTimeSpan.textContent = "Uniform weights (skip folding)...";
-        await delay(10);
-        // No folding needed - coefficients are all 1
-        refreshAztecFromCpp();
-      } else {
-        // NOTE: Do NOT call refreshAztecFromCpp() inside loops - it's extremely expensive
-        const foldingStart = performance.now();
-        let lastUpdate = foldingStart;
-
-        const updateFoldingTimer = () => {
-          const elapsed = Math.floor((performance.now() - foldingStart) / 1000);
-          const level = getAztecLevel();
-          computeTimeSpan.textContent = `Folding... level ${level}, ${elapsed}s`;
-        };
-
-        updateFoldingTimer();
-        await delay(10);  // Yield to render text
-
-        while (canAztecStepDown()) {
-          aztecGraphStepDown();
-          if (performance.now() - lastUpdate > 1000) {
-            updateFoldingTimer();
-            lastUpdate = performance.now();
-            await delay(0);
-          }
-        }
-
-        while (canAztecStepUp()) {
-          aztecGraphStepUp();
-          if (performance.now() - lastUpdate > 1000) {
-            updateFoldingTimer();
-            lastUpdate = performance.now();
-            await delay(0);
-          }
-        }
-
-        // Update UI once after folding/unfolding is done
-        refreshAztecFromCpp();
-      }
-
-      // --- PHASE 2: COMPUTING T AND O MAPS ---
-      const tembStart = performance.now();
-      let tembLastUpdate = tembStart;
-
-      const updateTembTimer = (k, maxK) => {
-        const elapsed = Math.floor((performance.now() - tembStart) / 1000);
-        computeTimeSpan.textContent = `Computing T... k=${k}/${maxK}, ${elapsed}s`;
-      };
-
+      const { mode, params } = imported || getCurrentWeightParams();
+      computeTimeSpan.textContent = mode === 'uniform' && !imported
+        ? 'Uniform weights (skip folding)...' : 'Folding...';
+      const weights = imported ? imported.weights : generateWeights(n, mode, params);
       const finalK = Math.max(0, n - 2);
-      updateTembTimer(0, finalK);
-      await delay(10);  // Yield to render text
+      const small = n <= STEP_BY_STEP_MAX_N;
+      const result = small ? null : await computeBulkGrid(n, weights);
 
-      if (n <= FULL_TEMB_PRECOMPUTE_MAX_N) {
-        for (let k = 0; k <= finalK; k++) {
-          let ptr = getTembeddingLevelJSON(k);
-          freeString(ptr);
-          if (performance.now() - tembLastUpdate > 1000) {
-            updateTembTimer(k, finalK);
-            tembLastUpdate = performance.now();
-            await delay(0);
-          }
-        }
-      } else {
-        computeTimeSpan.textContent = `Computing final T level k=${finalK}...`;
-        await delay(10);
-        getParsedTembLevel(finalK);
-      }
-
-      // maxK = n - 2 (for input n, we have T_0 through T_{n-2})
+      // Publish the new configuration together, after any worker has finished.
+      currentSimulationN = n;
+      currentK = 0;
       maxK = finalK;
-
-      // Start at k=0 or keep current if valid
-      currentK = Math.min(currentK, maxK);
-      if (currentK < 0) currentK = 0;
-      updateStepDisplay();
-      if (n <= STEP_BY_STEP_MAX_N) {
-        renderStepwiseTemb();
-      }
-
-      // Also render the main visualization (2D or 3D)
-      if (mainViewIs3D) {
-        renderMain3D();
+      computedWeights = { n, mode, params, weights };
+      main2DSelectedVertex = null;
+      tembDoubleDimerConfig1 = [];
+      tembDoubleDimerConfig2 = [];
+      tembDoubleDimerActive = false;
+      document.getElementById('dd-thickness-control').style.display = 'none';
+      updateStepwiseSectionForN(n);
+      stepLevels.clear();
+      finalGrid = null;
+      if (small) {
+        initAztecGraph(n, weights);
+        if (weights) {
+          while (canAztecStepDown()) aztecGraphStepDown();
+          while (canAztecStepUp()) aztecGraphStepUp();
+        }
+        refreshAztecFromCpp();
+        // The verification panel includes the first (n-1) checkpoint.
+        getGrid(weights ? n-1 : finalK);
+        finalGrid = getGrid(finalK);
       } else {
-        renderMain2DTemb();
+        finalGrid = makeGrid(finalK, result);
       }
 
-      // Also render T-graph if section is open
-      if (document.getElementById('tgraph-section').open) {
-        renderTgraph();
-      }
+      updateStepDisplay();
+      if (small) renderStepwiseTemb();
+      if (mainViewIs3D) renderMain3D();
+      else renderMain2DTemb();
+      if (document.getElementById('tgraph-section').open) renderTgraph();
 
-      // Display compute time
-      const timeMs = getComputeTimeMs();
-      const timeSec = (timeMs / 1000).toFixed(2);
-      computeTimeSpan.textContent = `${timeSec}s`;
+      computeTimeSpan.textContent = `${((performance.now() - started) / 1000).toFixed(2)}s`;
+    } catch (error) {
+      computeTimeSpan.textContent = 'Computation failed: ' + (error.message || error);
+      console.error('T-embedding error:', error);
     } finally {
+      clearInterval(timer);
+      computeBtn.disabled = false;
       isComputing = false;
     }
   }
-
 
   function updateStepDisplay() {
     document.getElementById('step-value').textContent = currentK;
@@ -7441,6 +6902,10 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     updateMathematicaOutput();
     updateVerifyOutput();
   }
+
+  // refreshAztecFromCpp updates the face output first. The other two
+  // small-graph panels can use the same snapshot without more WASM JSON.
+  let capturedLevels = [];
 
   // Generate Mathematica array output for ALL T levels (T_0 through T_maxK)
   function updateMathematicaOutput() {
@@ -7466,29 +6931,18 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       }
     }
 
-    // Get max K from stored face weights
     let maxK = currentK;
-    let ptr = getStoredFaceWeightsJSON();
-    let jsonStr = Module.UTF8ToString(ptr);
-    freeString(ptr);
-    try {
-      const data = JSON.parse(jsonStr);
-      const levels = data.capturedLevels || [];
-      for (const sw of levels) {
-        if (sw.k > maxK) maxK = sw.k;
-      }
-    } catch (e) {}
+    for (const sw of capturedLevels) maxK = Math.max(maxK, sw.k);
 
     // Generate Mathematica definitions for ALL levels
     const lines = [];
     for (let k = 0; k <= maxK; k++) {
-      ptr = getTembeddingLevelJSON(k);
-      jsonStr = Module.UTF8ToString(ptr);
-      freeString(ptr);
-      const tembLevel = JSON.parse(jsonStr);
+      const tembLevel = getParsedTembLevel(k);
 
       if (tembLevel && tembLevel.vertices && tembLevel.vertices.length > 0) {
-        for (const v of tembLevel.vertices) {
+        // All positive levels already arrive in (i, j) order.
+        const vertices = k ? tembLevel.vertices : tembLevel.vertices.slice().sort((a, b) => a.i-b.i || a.j-b.j);
+        for (const v of vertices) {
           lines.push(`T[${k}][${v.i},${v.j}]:=${formatComplex(v.re, v.im)}`);
         }
       }
@@ -7498,17 +6952,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       mathDiv.innerHTML = `<em>No T-embedding computed yet</em>`;
       return;
     }
-
-    // Sort by k, then i, then j for consistent ordering
-    lines.sort((a, b) => {
-      const matchA = a.match(/T\[(\d+)\]\[(-?\d+),(-?\d+)\]/);
-      const matchB = b.match(/T\[(\d+)\]\[(-?\d+),(-?\d+)\]/);
-      const kA = parseInt(matchA[1]), iA = parseInt(matchA[2]), jA = parseInt(matchA[3]);
-      const kB = parseInt(matchB[1]), iB = parseInt(matchB[2]), jB = parseInt(matchB[3]);
-      if (kA !== kB) return kA - kB;
-      if (iA !== iB) return iA - iB;
-      return jA - jB;
-    });
 
     mathDiv.textContent = lines.join('\n');
   }
@@ -7528,49 +6971,15 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     }
 
     // Complex number helpers
-    function cplx(re, im) { return { re, im }; }
     function csub(a, b) { return { re: a.re - b.re, im: a.im - b.im }; }
     function cmul(a, b) { return { re: a.re*b.re - a.im*b.im, im: a.re*b.im + a.im*b.re }; }
-    function cdiv(a, b) {
-      const d = b.re*b.re + b.im*b.im;
-      return { re: (a.re*b.re + a.im*b.im)/d, im: (a.im*b.re - a.re*b.im)/d };
-    }
-    function cabs(a) { return Math.sqrt(a.re*a.re + a.im*a.im); }
-
-    // Get stored face weights and parse gamma values
-    let ptr = getStoredFaceWeightsJSON();
-    let jsonStr = Module.UTF8ToString(ptr);
-    freeString(ptr);
     let maxK = 0;
     const gammaByLevel = {};
-    try {
-      const data = JSON.parse(jsonStr);
-      for (const lv of (data.capturedLevels || [])) {
-        if (lv.k > maxK) maxK = lv.k;
-        gammaByLevel[lv.k] = {};
-        if (lv.gamma) {
-          for (const g of lv.gamma) {
-            gammaByLevel[lv.k][`${g.i},${g.j}`] = g.weight;
-          }
-        }
-      }
-    } catch (e) {}
-
-    // Collect T-embedding vertices with actual coordinates by level
-    const tembByLevel = {};
-    for (let k = 0; k <= maxK; k++) {
-      ptr = getTembeddingLevelJSON(k);
-      jsonStr = Module.UTF8ToString(ptr);
-      freeString(ptr);
-      try {
-        const tembLevel = JSON.parse(jsonStr);
-        if (tembLevel && tembLevel.vertices) {
-          tembByLevel[k] = {};
-          for (const v of tembLevel.vertices) {
-            tembByLevel[k][`${v.i},${v.j}`] = cplx(v.re, v.im);
-          }
-        }
-      } catch (e) {}
+    for (const lv of capturedLevels) {
+      maxK = Math.max(maxK, lv.k);
+      if (lv.k > 5) continue;
+      const gamma = gammaByLevel[lv.k] = {};
+      for (const g of lv.gamma || []) gamma[`${g.i},${g.j}`] = g.weight;
     }
 
     // Build verification results per level
@@ -7580,54 +6989,27 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const levelData = [];
 
     for (let k = 1; k <= maxCheckK; k++) {
-      const vertices = tembByLevel[k];
+      const vertices = getParsedTembLevel(k).map;
       const gammas = gammaByLevel[k] || {};
-      if (!vertices) continue;
-
       const results = [];
-
-      for (const key of Object.keys(vertices)) {
-        const [iStr, jStr] = key.split(',');
-        const i = parseInt(iStr), j = parseInt(jStr);
-
-        // Only check interior vertices
+      for (const [key, z] of vertices) {
+        const { i, j } = z;
         if (Math.abs(i) + Math.abs(j) >= k) continue;
-
-        // Check all 4 neighbors exist
-        const nRkey = `${i+1},${j}`, nUkey = `${i},${j+1}`;
-        const nLkey = `${i-1},${j}`, nDkey = `${i},${j-1}`;
-        if (!vertices[nRkey] || !vertices[nUkey] || !vertices[nLkey] || !vertices[nDkey]) continue;
-
-        const z = vertices[key];
-        const nR = vertices[nRkey], nU = vertices[nUkey];
-        const nL = vertices[nLkey], nD = vertices[nDkey];
+        const nR = vertices.get(`${i+1},${j}`), nU = vertices.get(`${i},${j+1}`);
+        const nL = vertices.get(`${i-1},${j}`), nD = vertices.get(`${i},${j-1}`);
 
         // XX[R,U,L,D][z] = (z-R)(z-L) / ((U-z)(D-z))
         const num = cmul(csub(z, nR), csub(z, nL));
         const den = cmul(csub(nU, z), csub(nD, z));
-        const XX = cdiv(num, den);
-
-        const gamma = (gammas[key] !== undefined && gammas[key] !== null) ? gammas[key] : 1;
-        const gammaNum = typeof gamma === 'number' ? gamma : 1;
-
-        // Parity determines which formula applies:
-        // - Odd parity (i+j+k odd): vertex computed via recurrence → XX * γ + 1 = 0
-        // - Even parity (i+j+k even): vertex passed through → XX + γ = 0
-        const parity = (i + j + k) % 2;
-        const isOdd = parity === 1;
-
-        // Compute the check value (should be ≈ 0)
-        const check = isOdd ? (XX.re * gammaNum + 1) : (XX.re + gammaNum);
-
-        results.push({
-          i, j,
-          pos: `(${i},${j})`,
-          parity: isOdd ? 'odd' : 'even',
-          XX_re: XX.re.toFixed(6),
-          gamma: gammaNum.toFixed(6),
-          formula: isOdd ? 'XX*γ+1' : 'XX+γ',
-          check: check.toFixed(8)
-        });
+        const gamma = gammas[key] ?? 1;
+        const isOdd = (i + j + k) % 2 === 1;
+        // Cross-multiply XX*gamma+1 (odd) or XX+gamma (even).
+        // Avoid squaring a tiny complex denominator. Coincident vertices
+        // with an undefined ratio cannot count as a successful check.
+        const a = isOdd ? gamma : 1, b = isOdd ? 1 : gamma;
+        const error = Math.hypot(a*num.re + b*den.re, a*num.im + b*den.im);
+        const passed = error < 1e-6 * Math.hypot(den.re, den.im);
+        results.push({ i, j, parity: isOdd ? 'odd' : 'even', passed });
       }
 
       if (results.length > 0) {
@@ -7645,7 +7027,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     for (const { results } of levelData) {
       for (const r of results) {
         totalChecks++;
-        if (Math.abs(parseFloat(r.check)) < 1e-6) passedChecks++;
+        if (r.passed) passedChecks++;
       }
     }
     const allPassed = passedChecks === totalChecks;
@@ -7734,13 +7116,11 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       return;
     }
 
-    let ptr = getStoredFaceWeightsJSON();
-    let jsonStr = Module.UTF8ToString(ptr);
-    freeString(ptr);
-
+    capturedLevels = [];
+    const ptr = getStoredFaceWeightsJSON();
     try {
-      const data = JSON.parse(jsonStr);
-      const levels = data.capturedLevels || [];
+      const data = JSON.parse(Module.UTF8ToString(ptr));
+      const levels = capturedLevels = data.capturedLevels || [];
       const doubleEdgeRatios = data.doubleEdgeRatios || [];
       const betaEdgeRatios = data.betaEdgeRatios || [];
 
@@ -7801,438 +7181,254 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       }
       faceDiv.textContent = lines.join('\n');
     } catch (e) {
-      faceDiv.innerHTML = '<em>Error parsing face weights: ' + e.message + '</em>';
+      faceDiv.textContent = 'Error parsing face weights: ' + e.message;
+    } finally {
+      freeString(ptr);
     }
   }
 
   // ========== MAIN 2D T-EMBEDDING RENDERING ==========
 
+  function prepareCanvas(canvas, rect) {
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.floor(rect.width*dpr), height = Math.floor(rect.height*dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const ctx = canvas.getContext('2d', gridCanvasOptions);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineCap = 'butt';
+    return ctx;
+  }
+
+  // Pointer and wheel events can arrive several times before a repaint.
+  // Update the camera immediately but draw only the last state of the frame.
+  let mainFrame = 0, tgraphFrame = 0;
+  function requestMainFrame() {
+    if (mainFrame) return;
+    mainFrame = requestAnimationFrame(() => {
+      mainFrame = 0;
+      if (mainViewIs3D) renderMain3D();
+      else renderMain2DTemb();
+    });
+  }
+
+  function requestTgraphFrame() {
+    if (tgraphFrame) return;
+    tgraphFrame = requestAnimationFrame(() => {
+      tgraphFrame = 0;
+      if (document.getElementById('tgraph-section').open) renderTgraph();
+    });
+  }
+
   function renderMain2DTemb() {
     const canvas = document.getElementById('main-temb-2d-canvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    // Use currentSimulationN (the computed n), not the input value
     const n = currentSimulationN;
-
-    // Handle DPI scaling
-    const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
+    if (!rect.width || !rect.height) return;
+    const ctx = prepareCanvas(canvas, rect);
 
     ctx.fillStyle = '#fafafa';
     ctx.fillRect(0, 0, rect.width, rect.height);
 
-    // Use existing T-embedding data from g_tembLevels
     renderMain2DFromTembLevels(ctx, rect, n);
   }
 
-  function renderMain2DFromTembLevels(ctx, rect, n) {
-    if (!wasmReady || !getTembeddingLevelJSON) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Loading...', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    // Get final T-embedding level (k = n-2)
-    const finalK = Math.max(0, n - 2);
-
-    let data;
-    try {
-      data = getParsedTembLevel(finalK);
-    } catch (e) {
-      ctx.fillStyle = '#888';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Error parsing T-embedding data', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    if (!data.vertices || data.vertices.length === 0) {
-      ctx.fillStyle = '#888';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('No T-embedding data. Click "Compute T-embedding".', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    // Compute bounds
-    let minRe = Infinity, maxRe = -Infinity;
-    let minIm = Infinity, maxIm = -Infinity;
-    for (const v of data.vertices) {
-      minRe = Math.min(minRe, v.re);
-      maxRe = Math.max(maxRe, v.re);
-      minIm = Math.min(minIm, v.im);
-      maxIm = Math.max(maxIm, v.im);
-    }
-
-    const padding = 20;
-    const rangeRe = maxRe - minRe || 1;
-    const rangeIm = maxIm - minIm || 1;
-    const baseScale = Math.min(
-      (rect.width - 2 * padding) / rangeRe,
-      (rect.height - 2 * padding) / rangeIm
-    );
-    const scale = baseScale * main2DZoom;
-
-    const centerX = rect.width / 2 + main2DPanX;
-    const centerY = rect.height / 2 + main2DPanY;
-    const centerRe = (minRe + maxRe) / 2;
-    const centerIm = (minIm + maxIm) / 2;
-
-    // Build vertex map for edge lookup
-    const vertexMap = new Map();
-    for (const v of data.vertices) {
-      vertexMap.set(`${v.i},${v.j}`, v);
-    }
-
-    // Get size controls
-    const edgeThicknessControl = parseFloat(document.getElementById('main-2d-edge-thickness').value) || 1.5;
-    const vertexSizeControl = parseFloat(document.getElementById('main-2d-vertex-size').value) || 1.5;
-    const uniformEdgeWidth = Math.max(edgeThicknessControl, scale / 300 * edgeThicknessControl);
-
-    // Get k from the final level
-    const k = data.k;
-
-    // Compute default w₀ position: centroid of NE diagonal chain vertices
-    let defaultW0Re = 0, defaultW0Im = 0;
-    let defaultCount = 0;
-    for (let s = 0; s <= k; s++) {
-      const v = vertexMap.get(`${k-s},${s}`);
-      if (v) {
-        defaultW0Re += v.re;
-        defaultW0Im += v.im;
-        defaultCount++;
+  // Coordinate order is shared by both maps and every interpolation. Iterate
+  // actual diamond rows, avoiding string lookup and per-frame vertex objects.
+  function forEachGridEdge(grid, edge, interiorOnly = false) {
+    const { k, rows, index } = grid;
+    for (let i = -k; i <= k; ++i) {
+      const r = k - Math.abs(i);
+      const right = k - Math.abs(i+1);
+      const row = rows[i+k];
+      for (let j = -r; j <= r; ++j) {
+        if (Math.abs(j) <= right) edge(row+j, rows[i+k+1]+j);
+        if (j < r) edge(row+j, row+j+1);
       }
     }
-    if (defaultCount > 0) {
-      defaultW0Re /= defaultCount;
-      defaultW0Im /= defaultCount;
+    if (interiorOnly) return;
+    edge(0, 2); edge(2, 1); edge(1, 3); edge(3, 0);
+    edge(0, index(k, 0)); edge(1, index(-k, 0));
+    edge(2, index(0, k)); edge(3, index(0, -k));
+    for (let s = 0; s < k; ++s) {
+      edge(index(k-s, s), index(k-s-1, s+1));
+      edge(index(-s, k-s), index(-s-1, k-s-1));
+      edge(index(s-k, -s), index(s-k+1, -s-1));
+      edge(index(s, s-k), index(s+1, s-k+1));
     }
+  }
 
-    // Store render params for w₀ dragging
-    lastDragRenderParams = { scale, centerX, centerY, centerRe, centerIm, defaultW0Re, defaultW0Im };
-
-    // Helper to draw edge between two vertices by (i,j)
-    function drawEdge(i1, j1, i2, j2) {
-      const v1 = vertexMap.get(`${i1},${j1}`);
-      const v2 = vertexMap.get(`${i2},${j2}`);
-      if (v1 && v2) {
-        const x1 = centerX + (v1.re - centerRe) * scale;
-        const y1 = centerY - (v1.im - centerIm) * scale;
-        const x2 = centerX + (v2.re - centerRe) * scale;
-        const y2 = centerY - (v2.im - centerIm) * scale;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
-    }
-
-    // ========== CHECKERBOARD FACE COLORING ==========
-    const showCheckerboard = document.getElementById('show-checkerboard-chk')?.checked;
-    if (showCheckerboard) {
-      // Black/white checkerboard: only fill one bipartite class
-      const fillColor = 'rgba(0, 0, 0, 0.3)';
-
-      // Helper to get screen coords from vertex
-      const toScreen = (v) => ({
-        x: centerX + (v.re - centerRe) * scale,
-        y: centerY - (v.im - centerIm) * scale
-      });
-
-      const tips = {
-        right: vertexMap.get(`${k+1},0`),
-        left: vertexMap.get(`${-(k+1)},0`),
-        top: vertexMap.get(`0,${k+1}`),
-        bottom: vertexMap.get(`0,${-(k+1)}`)
-      };
-
-      // Interior faces: quadrilaterals and triangles
-      const allFaces = [];  // { corners: [...], parity: 0|1 }
-      for (let fi = -k; fi <= k; fi++) {
-        for (let fj = -k; fj <= k; fj++) {
-          // Face (fi,fj) has corners at (fi,fj), (fi+1,fj), (fi+1,fj+1), (fi,fj+1)
-          const corners = [];
-          const isInterior = [
-            Math.abs(fi) + Math.abs(fj) <= k,
-            Math.abs(fi+1) + Math.abs(fj) <= k,
-            Math.abs(fi+1) + Math.abs(fj+1) <= k,
-            Math.abs(fi) + Math.abs(fj+1) <= k
-          ];
-          const verts = [
-            vertexMap.get(`${fi},${fj}`),
-            vertexMap.get(`${fi+1},${fj}`),
-            vertexMap.get(`${fi+1},${fj+1}`),
-            vertexMap.get(`${fi},${fj+1}`)
-          ];
-          for (let i = 0; i < 4; i++) {
-            if (isInterior[i] && verts[i]) corners.push(verts[i]);
-          }
-          // Need at least 3 interior corners to form a face
-          if (corners.length >= 3) {
-            allFaces.push({
-              corners: corners,
-              parity: (fi + fj + n) % 2
-            });
-          }
-        }
-      }
-
-      // 4 boundary faces: large polygons bounded by boundary edge + interior chain
-      // NE face: from right tip (k+1,0) along boundary to top tip (0,k+1),
-      //          then back through interior vertices (0,k) -> (1,k-1) -> ... -> (k,0)
-      if (tips.right && tips.top) {
-        const neCorners = [tips.right, tips.top];
-        for (let s = 0; s <= k; s++) {
-          const v = vertexMap.get(`${s},${k-s}`);
-          if (v) neCorners.push(v);
-        }
-        allFaces.push({ corners: neCorners, parity: (k + n) % 2 });
-      }
-
-      // NW face: from top tip (0,k+1) to left tip (-(k+1),0),
-      //          then back through interior (-k,0) -> (-k+1,1) -> ... -> (0,k)
-      if (tips.top && tips.left) {
-        const nwCorners = [tips.top, tips.left];
-        for (let s = 0; s <= k; s++) {
-          const v = vertexMap.get(`${-k+s},${s}`);
-          if (v) nwCorners.push(v);
-        }
-        allFaces.push({ corners: nwCorners, parity: (k + 1 + n) % 2 });
-      }
-
-      // SW face: from left tip (-(k+1),0) to bottom tip (0,-(k+1)),
-      //          then back through interior (0,-k) -> (-1,-k+1) -> ... -> (-k,0)
-      if (tips.left && tips.bottom) {
-        const swCorners = [tips.left, tips.bottom];
-        for (let s = 0; s <= k; s++) {
-          const v = vertexMap.get(`${-s},${-k+s}`);
-          if (v) swCorners.push(v);
-        }
-        allFaces.push({ corners: swCorners, parity: (k + n) % 2 });
-      }
-
-      // SE face: from bottom tip (0,-(k+1)) to right tip (k+1,0),
-      //          then back through interior (k,0) -> (k-1,-1) -> ... -> (0,-k)
-      if (tips.bottom && tips.right) {
-        const seCorners = [tips.bottom, tips.right];
-        for (let s = 0; s <= k; s++) {
-          const v = vertexMap.get(`${k-s},${-s}`);
-          if (v) seCorners.push(v);
-        }
-        allFaces.push({ corners: seCorners, parity: (k + 1 + n) % 2 });
-      }
-
-      // Draw all faces with parity 1
-      for (const face of allFaces) {
-        if (face.parity === 1) {
-          const sc = face.corners.map(toScreen);
-          ctx.fillStyle = fillColor;
-          ctx.beginPath();
-          ctx.moveTo(sc[0].x, sc[0].y);
-          for (let i = 1; i < sc.length; i++) {
-            ctx.lineTo(sc[i].x, sc[i].y);
-          }
-          ctx.closePath();
-          ctx.fill();
+  // At the two ends of each row a square loses one corner. Return the
+  // other three in the same winding order as an interior quadrilateral.
+  function forEachGridFace(grid, n, visit) {
+    const { k, rows } = grid;
+    for (let i = -k; i < k; ++i) {
+      const left = rows[i+k], right = rows[i+k+1];
+      const r = k - Math.min(Math.abs(i), Math.abs(i+1));
+      for (let j = -r; j < r; ++j) {
+        const a = left+j, b = right+j;
+        const parity = (i + j + n) & 1;
+        if (j === -r) {
+          visit(parity, i < 0 ? b : a, b+1, a+1, -1);
+        } else if (j === r-1) {
+          visit(parity, a, b, i < 0 ? b+1 : a+1, -1);
+        } else {
+          visit(parity, a, b, b+1, a+1);
         }
       }
     }
+  }
 
-    // Draw edges
-
-    // 1. Interior edges (lattice connections for |i|+|j| <= k)
-    ctx.strokeStyle = '#333';
-    ctx.lineWidth = uniformEdgeWidth;
-    for (const v of data.vertices) {
-      const i = v.i, j = v.j;
-      const absSum = Math.abs(i) + Math.abs(j);
-
-      // Connect to right neighbor
-      if (vertexMap.has(`${i+1},${j}`)) {
-        const nAbsSum = Math.abs(i+1) + Math.abs(j);
-        if (absSum <= k && nAbsSum <= k) {
-          drawEdge(i, j, i+1, j);
-        }
-      }
-      // Connect to top neighbor
-      if (vertexMap.has(`${i},${j+1}`)) {
-        const nAbsSum = Math.abs(i) + Math.abs(j+1);
-        if (absSum <= k && nAbsSum <= k) {
-          drawEdge(i, j, i, j+1);
-        }
-      }
+  function gridBounds(grid, interpolated) {
+    const key = interpolated ? 'graphBounds' : 'bounds';
+    if (grid[key]) return grid[key];
+    const v = grid.values;
+    let minRe = Infinity, maxRe = -Infinity, minIm = Infinity, maxIm = -Infinity;
+    for (let p = 0; p < v.length; p += 4) {
+      const dr = interpolated ? Math.abs(v[p+2]) : 0;
+      const di = interpolated ? Math.abs(v[p+3]) : 0;
+      minRe = Math.min(minRe, v[p]-dr);
+      maxRe = Math.max(maxRe, v[p]+dr);
+      minIm = Math.min(minIm, v[p+1]-di);
+      maxIm = Math.max(maxIm, v[p+1]+di);
     }
+    grid[key] = { centerRe: (minRe+maxRe)/2, centerIm: (minIm+maxIm)/2,
+                  rangeRe: maxRe-minRe || 1, rangeIm: maxIm-minIm || 1 };
+    return grid[key];
+  }
 
-    // 2. Boundary rhombus (external corners) - same color as interior
-    ctx.lineWidth = uniformEdgeWidth;
-    drawEdge(k+1, 0, 0, k+1);
-    drawEdge(0, k+1, -(k+1), 0);
-    drawEdge(-(k+1), 0, 0, -(k+1));
-    drawEdge(0, -(k+1), k+1, 0);
+  function gridView(grid, width, height, zoom, panX, panY, interpolated = false) {
+    const { centerRe, centerIm, rangeRe, rangeIm } = gridBounds(grid, interpolated);
+    const scale = zoom * Math.min((width-40)/rangeRe, (height-40)/rangeIm);
+    return { scale, width, height, centerX: width/2+panX, centerY: height/2+panY, centerRe, centerIm };
+  }
 
-    // 3. External corners to alpha vertices - same color
-    drawEdge(k+1, 0, k, 0);
-    drawEdge(-(k+1), 0, -k, 0);
-    drawEdge(0, k+1, 0, k);
-    drawEdge(0, -(k+1), 0, -k);
-
-    // 4. Diagonal boundary edges (along |i|+|j|=k) - same color
-
-    // Right-top diagonal: (k,0) -> (k-1,1) -> ... -> (1,k-1) -> (0,k)
-    for (let s = 0; s < k; s++) {
-      drawEdge(k-s, s, k-s-1, s+1);
+  function projectGrid(grid, view, key, component = 0, s = 0) {
+    const { centerX, centerY, centerRe, centerIm, scale } = view;
+    const v = grid.values;
+    const xy = grid[key] ||= new Float64Array(v.length / 2);
+    for (let p = 0; p < v.length; p += 4) {
+      const re = s ? v[p] + s * v[p+2] : v[p+component];
+      const im = s ? v[p+1] + s * v[p+3] : v[p+component+1];
+      xy[p/2] = centerX + (re-centerRe)*scale;
+      xy[p/2+1] = centerY - (im-centerIm)*scale;
     }
-    // Left-top diagonal: (0,k) -> (-1,k-1) -> ... -> (-(k-1),1) -> (-k,0)
-    for (let s = 0; s < k; s++) {
-      drawEdge(-s, k-s, -(s+1), k-s-1);
-    }
-    // Left-bottom diagonal: (-k,0) -> (-(k-1),-1) -> ... -> (-1,-(k-1)) -> (0,-k)
-    for (let s = 0; s < k; s++) {
-      drawEdge(-(k-s), -s, -(k-s-1), -(s+1));
-    }
-    // Right-bottom diagonal: (0,-k) -> (1,-(k-1)) -> ... -> (k-1,-1) -> (k,0)
-    for (let s = 0; s < k; s++) {
-      drawEdge(s, -(k-s), s+1, -(k-s-1));
-    }
+    return xy;
+  }
 
-    // Draw vertices (T-embedding in black) and store positions for click detection
-    ctx.fillStyle = '#333';
-    const radius = Math.max(vertexSizeControl, scale / 800 * vertexSizeControl);
-    main2DVertexScreenPositions = [];
-    for (const v of data.vertices) {
-      const x = centerX + (v.re - centerRe) * scale;
-      const y = centerY - (v.im - centerIm) * scale;
+  function shadeGrid(ctx, grid, xy, n, parity, color) {
+    ctx.fillStyle = color;
+    forEachGridFace(grid, n, (side, a, b, c, d) => {
+      if (side !== parity) return;
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.moveTo(xy[2*a], xy[2*a+1]);
+      ctx.lineTo(xy[2*b], xy[2*b+1]);
+      ctx.lineTo(xy[2*c], xy[2*c+1]);
+      if (d >= 0) ctx.lineTo(xy[2*d], xy[2*d+1]);
+      ctx.closePath();
       ctx.fill();
-      main2DVertexScreenPositions.push({ screenX: x, screenY: y, vertex: v });
-    }
+    });
+  }
 
-    // ========== ORIGAMI MAP (in blue) ==========
-    const showOrigami = document.getElementById('show-origami-chk').checked;
-    if (showOrigami && getOrigamiLevelJSON) {
-      let origamiData;
-      try {
-        origamiData = getParsedOrigamiLevel(finalK);
-      } catch (e) {
-        origamiData = null;
+  function shadeBoundary(ctx, grid, xy, n) {
+    const { k, index } = grid;
+    function polygon(a, b, chain) {
+      ctx.beginPath();
+      ctx.moveTo(xy[2*a], xy[2*a+1]);
+      ctx.lineTo(xy[2*b], xy[2*b+1]);
+      for (let s = 0; s <= k; ++s) {
+        const p = 2 * chain(s);
+        ctx.lineTo(xy[p], xy[p+1]);
       }
-
-      if (origamiData && origamiData.vertices && origamiData.vertices.length > 0) {
-        // Build origami vertex map
-        const origamiVertexMap = new Map();
-        for (const v of origamiData.vertices) {
-          origamiVertexMap.set(`${v.i},${v.j}`, v);
-        }
-
-        // Helper to draw origami edge
-        function drawOrigamiEdge(i1, j1, i2, j2) {
-          const v1 = origamiVertexMap.get(`${i1},${j1}`);
-          const v2 = origamiVertexMap.get(`${i2},${j2}`);
-          if (v1 && v2) {
-            const x1 = centerX + (v1.re - centerRe) * scale;
-            const y1 = centerY - (v1.im - centerIm) * scale;
-            const x2 = centerX + (v2.re - centerRe) * scale;
-            const y2 = centerY - (v2.im - centerIm) * scale;
-            ctx.beginPath();
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.stroke();
-          }
-        }
-
-        // Draw origami edges in blue
-        ctx.strokeStyle = '#0066cc';
-        ctx.lineWidth = uniformEdgeWidth * 0.8;
-
-        // Interior edges
-        for (const v of origamiData.vertices) {
-          const i = v.i, j = v.j;
-          const absSum = Math.abs(i) + Math.abs(j);
-          if (origamiVertexMap.has(`${i+1},${j}`)) {
-            const nAbsSum = Math.abs(i+1) + Math.abs(j);
-            if (absSum <= k && nAbsSum <= k) {
-              drawOrigamiEdge(i, j, i+1, j);
-            }
-          }
-          if (origamiVertexMap.has(`${i},${j+1}`)) {
-            const nAbsSum = Math.abs(i) + Math.abs(j+1);
-            if (absSum <= k && nAbsSum <= k) {
-              drawOrigamiEdge(i, j, i, j+1);
-            }
-          }
-        }
-
-        // Boundary rhombus
-        drawOrigamiEdge(k+1, 0, 0, k+1);
-        drawOrigamiEdge(0, k+1, -(k+1), 0);
-        drawOrigamiEdge(-(k+1), 0, 0, -(k+1));
-        drawOrigamiEdge(0, -(k+1), k+1, 0);
-
-        // External corners to alpha
-        drawOrigamiEdge(k+1, 0, k, 0);
-        drawOrigamiEdge(-(k+1), 0, -k, 0);
-        drawOrigamiEdge(0, k+1, 0, k);
-        drawOrigamiEdge(0, -(k+1), 0, -k);
-
-        // Diagonal boundary
-        for (let s = 0; s < k; s++) {
-          drawOrigamiEdge(k-s, s, k-s-1, s+1);
-          drawOrigamiEdge(-s, k-s, -(s+1), k-s-1);
-          drawOrigamiEdge(-(k-s), -s, -(k-s-1), -(s+1));
-          drawOrigamiEdge(s, -(k-s), s+1, -(k-s-1));
-        }
-
-        // Draw origami vertices in blue
-        ctx.fillStyle = '#0066cc';
-        for (const v of origamiData.vertices) {
-          const x = centerX + (v.re - centerRe) * scale;
-          const y = centerY - (v.im - centerIm) * scale;
-          ctx.beginPath();
-          ctx.arc(x, y, radius * 0.8, 0, 2 * Math.PI);
-          ctx.fill();
-        }
-      }
+      ctx.closePath();
+      ctx.fill();
     }
-
-    // ========== DUAL GRAPH ==========
-    const showDualGraph = document.getElementById('show-dual-graph-chk').checked;
-    const useNaiveEmbedding = document.getElementById('dual-naive-chk').checked;
-
-    // Compute dual embedding - either naive (incenter) or proper (reflection-based)
-    // Always compute (needed for dimer covering even if dual graph not shown)
-    let dualEmbedding;
-    if (useNaiveEmbedding) {
-      // Simple incenter-based embedding
-      dualEmbedding = computeIncenterEmbedding(vertexMap, k);
+    if ((k+n) & 1) {
+      polygon(0, 2, s => index(s, k-s));
+      polygon(1, 3, s => index(-s, s-k));
     } else {
-      // Proper reflection-based embedding (Lemma 2.3)
-      // Default position: centroid of NE diagonal chain vertices T(k,0), T(k-1,1), ..., T(0,k)
-      let defaultRe = 0, defaultIm = 0;
-      let count = 0;
+      polygon(2, 1, s => index(s-k, s));
+      polygon(3, 0, s => index(k-s, -s));
+    }
+  }
+
+  function drawGridEdges(ctx, grid, xy, view, color, width, interiorOnly = false) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    const right = view.width + width, bottom = view.height + width;
+    forEachGridEdge(grid, (a, b) => {
+      const x = xy[2*a], y = xy[2*a+1], u = xy[2*b], v = xy[2*b+1];
+      if ((x < -width && u < -width) || (x > right && u > right) ||
+          (y < -width && v < -width) || (y > bottom && v > bottom)) return;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(u, v);
+      ctx.stroke();
+    }, interiorOnly);
+  }
+
+  function drawGridVertices(ctx, xy, view, color, radius) {
+    ctx.fillStyle = color;
+    for (let p = 0; p < xy.length; p += 2) {
+      const x = xy[p], y = xy[p+1];
+      if (x < -radius || x > view.width+radius || y < -radius || y > view.height+radius) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawGrid(ctx, grid, xy, view, color, width, radius) {
+    drawGridEdges(ctx, grid, xy, view, color, width);
+    drawGridVertices(ctx, xy, view, color, radius);
+  }
+
+  function renderMain2DFromTembLevels(ctx, rect, n) {
+    const grid = finalGrid;
+    if (!grid) return;
+    const { k, values, index } = grid;
+    const view = gridView(grid, rect.width, rect.height, main2DZoom, main2DPanX, main2DPanY);
+    const { scale, centerX, centerY, centerRe, centerIm } = view;
+    const xy = projectGrid(grid, view, 'screen');
+    const thickness = parseFloat(document.getElementById('main-2d-edge-thickness').value) || 1.5;
+    const size = parseFloat(document.getElementById('main-2d-vertex-size').value) || 1.5;
+    const width = Math.max(thickness, scale / 300 * thickness);
+    const radius = Math.max(size, scale / 800 * size);
+
+    if (document.getElementById('show-checkerboard-chk').checked) {
+      shadeGrid(ctx, grid, xy, n, 1, 'rgba(0, 0, 0, 0.3)');
+      shadeBoundary(ctx, grid, xy, n);
+    }
+    drawGrid(ctx, grid, xy, view, '#333', width, radius);
+    if (document.getElementById('show-origami-chk').checked) {
+      const origami = projectGrid(grid, view, 'overlay', 2);
+      drawGrid(ctx, grid, origami, view, '#0066cc', width * 0.8, radius * 0.8);
+    }
+
+    const showDualGraph = document.getElementById('show-dual-graph-chk').checked;
+    const showCirclePatterns = document.getElementById('circle-pattern-chk').checked;
+    const useNaiveEmbedding = document.getElementById('dual-naive-chk').checked;
+    let vertexMap, dualEmbedding;
+    if (showDualGraph || showCirclePatterns || tembDoubleDimerActive) {
+      vertexMap = grid.temb.map;
+      let defaultW0Re = 0, defaultW0Im = 0;
       for (let s = 0; s <= k; s++) {
-        const v = vertexMap.get(`${k-s},${s}`);
-        if (v) {
-          defaultRe += v.re;
-          defaultIm += v.im;
-          count++;
-        }
+        const p = 4 * index(k-s, s);
+        defaultW0Re += values[p];
+        defaultW0Im += values[p+1];
       }
-      if (count > 0) {
-        defaultRe /= count;
-        defaultIm /= count;
+      defaultW0Re /= k+1;
+      defaultW0Im /= k+1;
+      lastDragRenderParams = { ...view, defaultW0Re, defaultW0Im };
+      const re = defaultW0Re + (parseFloat(document.getElementById('dual-start-re').value) || 0);
+      const im = defaultW0Im + (parseFloat(document.getElementById('dual-start-im').value) || 0);
+      const key = useNaiveEmbedding ? 'naive' : `${re},${im}`;
+      if (grid.dual?.key !== key) {
+        const embedding = useNaiveEmbedding ? (grid.incenters ||= computeIncenterEmbedding(vertexMap, k))
+          : computeDualEmbedding(grid, re, im);
+        grid.dual = { key, embedding };
       }
-
-      // Offset from default position
-      const offsetRe = parseFloat(document.getElementById('dual-start-re').value) || 0;
-      const offsetIm = parseFloat(document.getElementById('dual-start-im').value) || 0;
-
-      dualEmbedding = computeDualEmbedding(vertexMap, k, defaultRe + offsetRe, defaultIm + offsetIm);
+      dualEmbedding = grid.dual.embedding;
     }
 
     // Dual graph V/E controls
@@ -8251,87 +7447,13 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       ctx.lineWidth = Math.max(dualEdgeThickness, scale / 300 * dualEdgeThickness);
       ctx.lineCap = 'round';
 
-      // Map from T-embedding edge to list of adjacent faces
-      const edgeToFaces = new Map();
-      const addFaceToEdge = (i1, j1, i2, j2, faceKey) => {
-        const v1 = `${i1},${j1}`, v2 = `${i2},${j2}`;
-        const edgeKey = v1 < v2 ? `${v1}|${v2}` : `${v2}|${v1}`;
-        if (!edgeToFaces.has(edgeKey)) edgeToFaces.set(edgeKey, []);
-        edgeToFaces.get(edgeKey).push(faceKey);
-      };
-
-      // Register faces with their T-embedding edges
-      for (const [faceKey, c] of dualEmbedding) {
-        if (faceKey.startsWith('q:')) {
-          const m = faceKey.match(/q:(-?\d+),(-?\d+)/);
-          if (m) {
-            const i = parseInt(m[1]), j = parseInt(m[2]);
-            addFaceToEdge(i, j, i+1, j, faceKey);
-            addFaceToEdge(i+1, j, i+1, j+1, faceKey);
-            addFaceToEdge(i+1, j+1, i, j+1, faceKey);
-            addFaceToEdge(i, j+1, i, j, faceKey);
-          }
-        } else if (faceKey.startsWith('t:')) {
-          const m = faceKey.match(/t:(-?\d+),(-?\d+)/);
-          if (m) {
-            const fi = parseInt(m[1]), fj = parseInt(m[2]);
-            const c00 = vertexMap.has(`${fi},${fj}`);
-            const c10 = vertexMap.has(`${fi+1},${fj}`);
-            const c11 = vertexMap.has(`${fi+1},${fj+1}`);
-            const c01 = vertexMap.has(`${fi},${fj+1}`);
-            if (c00 && c10) addFaceToEdge(fi, fj, fi+1, fj, faceKey);
-            if (c10 && c11) addFaceToEdge(fi+1, fj, fi+1, fj+1, faceKey);
-            if (c11 && c01) addFaceToEdge(fi+1, fj+1, fi, fj+1, faceKey);
-            if (c01 && c00) addFaceToEdge(fi, fj+1, fi, fj, faceKey);
-            if (c10 && c01 && (c00 !== c11)) addFaceToEdge(fi+1, fj, fi, fj+1, faceKey);
-            if (c00 && c11 && (c10 !== c01)) addFaceToEdge(fi, fj, fi+1, fj+1, faceKey);
-          }
-        } else if (faceKey === 'b:NE') {
-          // Interior diagonal chain: (k,0) -> (k-1,1) -> ... -> (0,k)
-          for (let s = 0; s < k; s++) addFaceToEdge(k-s, s, k-s-1, s+1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(k+1, 0, k, 0, faceKey);  // rightTip to (k,0) - shared with b:SE
-          addFaceToEdge(0, k+1, 0, k, faceKey);  // topTip to (0,k) - shared with b:NW
-        } else if (faceKey === 'b:NW') {
-          // Interior diagonal chain: (0,k) -> (-1,k-1) -> ... -> (-k,0)
-          for (let s = 0; s < k; s++) addFaceToEdge(-s, k-s, -s-1, k-s-1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(0, k+1, 0, k, faceKey);  // topTip to (0,k) - shared with b:NE
-          addFaceToEdge(-(k+1), 0, -k, 0, faceKey);  // leftTip to (-k,0) - shared with b:SW
-        } else if (faceKey === 'b:SW') {
-          // Interior diagonal chain: (-k,0) -> (-k+1,-1) -> ... -> (0,-k)
-          for (let s = 0; s < k; s++) addFaceToEdge(-k+s, -s, -k+s+1, -s-1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(-(k+1), 0, -k, 0, faceKey);  // leftTip to (-k,0) - shared with b:NW
-          addFaceToEdge(0, -(k+1), 0, -k, faceKey);  // bottomTip to (0,-k) - shared with b:SE
-        } else if (faceKey === 'b:SE') {
-          // Interior diagonal chain: (0,-k) -> (1,-k+1) -> ... -> (k,0)
-          for (let s = 0; s < k; s++) addFaceToEdge(s, -k+s, s+1, -k+s+1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(0, -(k+1), 0, -k, faceKey);  // bottomTip to (0,-k) - shared with b:SW
-          addFaceToEdge(k+1, 0, k, 0, faceKey);  // rightTip to (k,0) - shared with b:NE
-        }
-      }
-
-      // Draw dual edges
-      const drawnEdges = new Set();
-      for (const [edgeKey, faces] of edgeToFaces) {
-        if (faces.length === 2) {
-          const [f1, f2] = faces;
-          const dualEdgeId = [f1, f2].sort().join('|');
-          if (!drawnEdges.has(dualEdgeId)) {
-            const c1 = dualEmbedding.get(f1);
-            const c2 = dualEmbedding.get(f2);
-            if (c1 && c2) {
-              const p1 = toScreenDual(c1), p2 = toScreenDual(c2);
-              ctx.beginPath();
-              ctx.moveTo(p1.x, p1.y);
-              ctx.lineTo(p2.x, p2.y);
-              ctx.stroke();
-              drawnEdges.add(dualEdgeId);
-            }
-          }
-        }
+      const edges = grid.dual.edges ||= getDualEdges(grid, dualEmbedding);
+      for (let i = 0; i < edges.length; i += 2) {
+        const p1 = toScreenDual(edges[i]), p2 = toScreenDual(edges[i+1]);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
       }
 
       // Draw dual vertices (regular ones first)
@@ -8362,9 +7484,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     }
 
     // ========== CIRCLE PATTERNS (only for proper embedding) ==========
-    const showCirclePatterns = document.getElementById('circle-pattern-chk').checked;
     if (showCirclePatterns && !useNaiveEmbedding && dualEmbedding && dualEmbedding.size > 0) {
-      const circlePatterns = computeCirclePatterns(vertexMap, dualEmbedding, k);
+      const circlePatterns = grid.dual.circles ||= computeCirclePatterns(vertexMap, dualEmbedding, k);
       renderCirclePatterns(ctx, circlePatterns, scale, centerX, centerY, centerRe, centerIm);
     }
 
@@ -8397,230 +7518,37 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   // Bounds are taken over s=-1 and s=1 together: T + s·O is affine in s, so this box
   // contains every intermediate position and the view stays fixed while s moves.
   // Faces of the class that degenerates into segments at s=1 are returned as shadeFaces.
-  function buildTgraphGeometry(tembData, origamiData, n) {
-    const k = tembData.k;
-    const s = parseFloat(document.getElementById('tgraph-interp').value);
-    const origamiMap = new Map();
-    for (const v of origamiData.vertices) origamiMap.set(`${v.i},${v.j}`, v);
-
-    const tgraphVertices = [];
-    const fullMap = new Map();
-    let minRe = Infinity, maxRe = -Infinity, minIm = Infinity, maxIm = -Infinity;
-    for (const tv of tembData.vertices) {
-      const ov = origamiMap.get(`${tv.i},${tv.j}`);
-      if (!ov) continue;
-      const fullRe = tv.re + ov.re, fullIm = tv.im + ov.im;
-      fullMap.set(`${tv.i},${tv.j}`, { re: fullRe, im: fullIm });
-      const minusRe = tv.re - ov.re, minusIm = tv.im - ov.im;
-      tgraphVertices.push({ i: tv.i, j: tv.j, re: tv.re + s * ov.re, im: tv.im + s * ov.im });
-      minRe = Math.min(minRe, minusRe, fullRe); maxRe = Math.max(maxRe, minusRe, fullRe);
-      minIm = Math.min(minIm, minusIm, fullIm); maxIm = Math.max(maxIm, minusIm, fullIm);
+  // Which faces collapse at s=1 depends on the maps, never on the
+  // interpolation slider or viewport. Evaluate the signed areas once.
+  function collapsingParity(grid, n) {
+    if (grid.parity !== undefined) return grid.parity;
+    const area = [0, 0];
+    const v = grid.values;
+    function cross(i, j) {
+      i *= 4; j *= 4;
+      return (v[i]+v[i+2])*(v[j+1]+v[j+3]) - (v[j]+v[j+2])*(v[i+1]+v[i+3]);
     }
-    const tgraphMap = new Map();
-    for (const v of tgraphVertices) tgraphMap.set(`${v.i},${v.j}`, v);
-
-    const faces = [];
-    for (let fi = -k; fi <= k; fi++) {
-      for (let fj = -k; fj <= k; fj++) {
-        const keys = [[fi, fj], [fi+1, fj], [fi+1, fj+1], [fi, fj+1]]
-          .filter(([a, b]) => Math.abs(a) + Math.abs(b) <= k && tgraphMap.has(`${a},${b}`))
-          .map(([a, b]) => `${a},${b}`);
-        if (keys.length >= 3) faces.push({ keys, parity: (fi + fj + n) % 2 });
-      }
-    }
-
-    const areaAtFull = [0, 0];
-    for (const f of faces) {
-      let a = 0;
-      for (let t = 0; t < f.keys.length; t++) {
-        const p = fullMap.get(f.keys[t]), q = fullMap.get(f.keys[(t + 1) % f.keys.length]);
-        a += p.re * q.im - q.re * p.im;
-      }
-      areaAtFull[f.parity] += Math.abs(a) / 2;
-    }
-    const collapsingParity = areaAtFull[0] <= areaAtFull[1] ? 0 : 1;
-    const shadeFaces = faces.filter(f => f.parity === collapsingParity);
-
-    return { k, s, tgraphVertices, tgraphMap, shadeFaces, minRe, maxRe, minIm, maxIm };
-  }
-
-  function fillTgraphFaces(ctx, geom, toScreen) {
-    if (!document.getElementById('tgraph-shade-chk').checked) return;
-    ctx.fillStyle = 'rgba(120, 160, 170, 0.6)';
-    for (const f of geom.shadeFaces) {
-      ctx.beginPath();
-      f.keys.forEach((key, t) => {
-        const p = toScreen(geom.tgraphMap.get(key));
-        if (t === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-      });
-      ctx.closePath();
-      ctx.fill();
-    }
+    forEachGridFace(grid, n, (parity, a, b, c, d) => {
+      const sum = cross(a,b) + cross(b,c) + (d < 0 ? cross(c,a) : cross(c,d) + cross(d,a));
+      area[parity] += Math.abs(sum);
+    });
+    grid.parity = area[0] <= area[1] ? 0 : 1;
+    return grid.parity;
   }
 
   function renderTgraph() {
     const canvas = document.getElementById('tgraph-canvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const n = currentSimulationN;
-
-    // Handle DPI scaling
-    const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-
-    // Skip if canvas has no dimensions (hidden or not yet laid out)
-    if (rect.width === 0 || rect.height === 0) return;
-
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
+    if (!finalGrid || !rect.width || !rect.height) return;
+    const ctx = prepareCanvas(canvas, rect);
     ctx.fillStyle = '#fafafa';
     ctx.fillRect(0, 0, rect.width, rect.height);
-
-    if (!wasmReady || !getTembeddingLevelJSON || !getOrigamiLevelJSON) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Loading...', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    const finalK = Math.max(0, n - 2);
-
-    // Get T-embedding and origami data
-    let tembData;
-    try {
-      tembData = getParsedTembLevel(finalK);
-    } catch (e) {
-      ctx.fillStyle = '#888';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Error parsing T-embedding data', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    let origamiData;
-    try {
-      origamiData = getParsedOrigamiLevel(finalK);
-    } catch (e) {
-      ctx.fillStyle = '#888';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Error parsing origami data', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    if (!tembData.vertices || tembData.vertices.length === 0 ||
-        !origamiData.vertices || origamiData.vertices.length === 0) {
-      ctx.fillStyle = '#888';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('No data. Click "Compute".', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    const geom = buildTgraphGeometry(tembData, origamiData, n);
-    const { k, tgraphVertices, tgraphMap, minRe, maxRe, minIm, maxIm } = geom;
-
-    const padding = 20;
-    const rangeRe = maxRe - minRe || 1;
-    const rangeIm = maxIm - minIm || 1;
-    const baseScale = Math.min(
-      (rect.width - 2 * padding) / rangeRe,
-      (rect.height - 2 * padding) / rangeIm
-    );
-    const scale = baseScale * tgraphZoom;
-
-    const centerX = rect.width / 2 + tgraphPanX;
-    const centerY = rect.height / 2 + tgraphPanY;
-    const centerRe = (minRe + maxRe) / 2;
-    const centerIm = (minIm + maxIm) / 2;
-
-    fillTgraphFaces(ctx, geom, v => ({
-      x: centerX + (v.re - centerRe) * scale,
-      y: centerY - (v.im - centerIm) * scale
-    }));
-
-    // Get T-graph-specific size controls
-    // Scale sizes based on n for better visibility: larger n = smaller features
-    const edgeThicknessControl = parseFloat(document.getElementById('tgraph-edge-thickness').value) || 0.7;
-    const vertexSizeControl = parseFloat(document.getElementById('tgraph-vertex-size').value) || 1;
-    const nFactor = Math.max(0.3, Math.min(1.5, 8 / Math.max(1, n)));  // Scale down for large n
-    const uniformEdgeWidth = edgeThicknessControl * nFactor;
-
-    // Helper to draw T-graph edge
-    function drawTgraphEdge(i1, j1, i2, j2) {
-      const v1 = tgraphMap.get(`${i1},${j1}`);
-      const v2 = tgraphMap.get(`${i2},${j2}`);
-      if (v1 && v2) {
-        const x1 = centerX + (v1.re - centerRe) * scale;
-        const y1 = centerY - (v1.im - centerIm) * scale;
-        const x2 = centerX + (v2.re - centerRe) * scale;
-        const y2 = centerY - (v2.im - centerIm) * scale;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
-    }
-
-    // Draw T-graph edges in teal
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = uniformEdgeWidth;
-
-    // Interior edges (same structure as T-embedding)
-    for (let i = -k; i <= k; i++) {
-      for (let j = -k; j <= k; j++) {
-        if (Math.abs(i) + Math.abs(j) > k) continue;
-        // Right neighbor
-        if (Math.abs(i+1) + Math.abs(j) <= k) {
-          drawTgraphEdge(i, j, i+1, j);
-        }
-        // Up neighbor
-        if (Math.abs(i) + Math.abs(j+1) <= k) {
-          drawTgraphEdge(i, j, i, j+1);
-        }
-      }
-    }
-
-    // Boundary edges (rhombus)
-    drawTgraphEdge(k+1, 0, 0, k+1);
-    drawTgraphEdge(0, k+1, -(k+1), 0);
-    drawTgraphEdge(-(k+1), 0, 0, -(k+1));
-    drawTgraphEdge(0, -(k+1), k+1, 0);
-
-    // External corners to alpha
-    drawTgraphEdge(k+1, 0, k, 0);
-    drawTgraphEdge(-(k+1), 0, -k, 0);
-    drawTgraphEdge(0, k+1, 0, k);
-    drawTgraphEdge(0, -(k+1), 0, -k);
-
-    // Diagonal boundary edges
-    for (let s = 0; s < k; s++) {
-      drawTgraphEdge(k-s, s, k-s-1, s+1);       // NE
-      drawTgraphEdge(-s, k-s, -(s+1), k-s-1);   // NW
-      drawTgraphEdge(-(k-s), -s, -(k-s-1), -(s+1)); // SW
-      drawTgraphEdge(s, -(k-s), s+1, -(k-s-1)); // SE
-    }
-
-    // Draw T-graph vertices
-    ctx.fillStyle = '#000000';
-    const radius = vertexSizeControl * nFactor;
-    for (const v of tgraphVertices) {
-      const x = centerX + (v.re - centerRe) * scale;
-      const y = centerY - (v.im - centerIm) * scale;
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-
-    // Draw label
+    renderTgraphToContext(ctx, rect.width, rect.height);
     ctx.font = 'bold 12px sans-serif';
     ctx.fillStyle = '#000000';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(`T-graph (k=${k})`, 10, 10);
+    ctx.fillText(`T-graph (k=${finalGrid.k})`, 10, 10);
   }
 
   // Set up T-graph canvas pan/zoom
@@ -8646,7 +7574,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       tgraphPanY += dy;
       lastX = e.clientX;
       lastY = e.clientY;
-      renderTgraph();
+      requestTgraphFrame();
     });
 
     canvas.addEventListener('mouseup', () => {
@@ -8678,7 +7606,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       tgraphPanY = mouseY - centerY - (mouseY - centerY - tgraphPanY) * zoomRatio;
 
       tgraphZoom = newZoom;
-      renderTgraph();
+      requestTgraphFrame();
     }, { passive: false });
 
     // Touch handlers for iOS/mobile
@@ -8711,14 +7639,14 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         tgraphPanY += dy;
         tgraphTouchLastX = e.touches[0].clientX;
         tgraphTouchLastY = e.touches[0].clientY;
-        renderTgraph();
+        requestTgraphFrame();
       } else if (e.touches.length === 2) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.sqrt(dx * dx + dy * dy);
         if (tgraphTouchStartDist > 0) {
           tgraphZoom = Math.max(0.02, Math.min(500, tgraphTouchStartZoom * (dist / tgraphTouchStartDist)));
-          renderTgraph();
+          requestTgraphFrame();
         }
       }
     }, { passive: false });
@@ -8804,104 +7732,142 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Helper: render T-graph to a given context (for export)
   function renderTgraphToContext(ctx, width, height) {
+    if (!finalGrid) return;
     const n = currentSimulationN;
-    const finalK = Math.max(0, n - 2);
-
-    if (!wasmReady || !getTembeddingLevelJSON || !getOrigamiLevelJSON) return;
-
-    let tembData;
-    try { tembData = getParsedTembLevel(finalK); } catch (e) { return; }
-
-    let origamiData;
-    try { origamiData = getParsedOrigamiLevel(finalK); } catch (e) { return; }
-
-    if (!tembData.vertices || !origamiData.vertices) return;
-
-    const geom = buildTgraphGeometry(tembData, origamiData, n);
-    const { k, tgraphVertices, tgraphMap, minRe, maxRe, minIm, maxIm } = geom;
-
-    const padding = 20;
-    const rangeRe = maxRe - minRe || 1;
-    const rangeIm = maxIm - minIm || 1;
-    const baseScale = Math.min((width - 2 * padding) / rangeRe, (height - 2 * padding) / rangeIm);
-    const scale = baseScale * tgraphZoom;
-
-    const centerX = width / 2 + tgraphPanX;
-    const centerY = height / 2 + tgraphPanY;
-    const centerRe = (minRe + maxRe) / 2;
-    const centerIm = (minIm + maxIm) / 2;
-
-    fillTgraphFaces(ctx, geom, v => ({
-      x: centerX + (v.re - centerRe) * scale,
-      y: centerY - (v.im - centerIm) * scale
-    }));
-
-    const edgeThicknessControl = parseFloat(document.getElementById('tgraph-edge-thickness').value) || 0.7;
-    const vertexSizeControl = parseFloat(document.getElementById('tgraph-vertex-size').value) || 1;
-    const nFactor = Math.max(0.3, Math.min(1.5, 8 / Math.max(1, n)));
-    const uniformEdgeWidth = edgeThicknessControl * nFactor;
-
-    function drawEdge(i1, j1, i2, j2) {
-      const v1 = tgraphMap.get(`${i1},${j1}`), v2 = tgraphMap.get(`${i2},${j2}`);
-      if (v1 && v2) {
-        ctx.beginPath();
-        ctx.moveTo(centerX + (v1.re - centerRe) * scale, centerY - (v1.im - centerIm) * scale);
-        ctx.lineTo(centerX + (v2.re - centerRe) * scale, centerY - (v2.im - centerIm) * scale);
-        ctx.stroke();
-      }
+    const s = parseFloat(document.getElementById('tgraph-interp').value);
+    const view = gridView(finalGrid, width, height, tgraphZoom, tgraphPanX, tgraphPanY, true);
+    const xy = projectGrid(finalGrid, view, 'graphScreen', 0, s);
+    if (document.getElementById('tgraph-shade-chk').checked) {
+      shadeGrid(ctx, finalGrid, xy, n, collapsingParity(finalGrid, n), 'rgba(120, 160, 170, 0.6)');
     }
-
-    // Draw edges
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = uniformEdgeWidth;
-
-    for (let i = -k; i <= k; i++) {
-      for (let j = -k; j <= k; j++) {
-        if (Math.abs(i) + Math.abs(j) > k) continue;
-        if (Math.abs(i+1) + Math.abs(j) <= k) drawEdge(i, j, i+1, j);
-        if (Math.abs(i) + Math.abs(j+1) <= k) drawEdge(i, j, i, j+1);
-      }
-    }
-
-    drawEdge(k+1, 0, 0, k+1); drawEdge(0, k+1, -(k+1), 0);
-    drawEdge(-(k+1), 0, 0, -(k+1)); drawEdge(0, -(k+1), k+1, 0);
-    drawEdge(k+1, 0, k, 0); drawEdge(-(k+1), 0, -k, 0);
-    drawEdge(0, k+1, 0, k); drawEdge(0, -(k+1), 0, -k);
-
-    for (let s = 0; s < k; s++) {
-      drawEdge(k-s, s, k-s-1, s+1);
-      drawEdge(-s, k-s, -(s+1), k-s-1);
-      drawEdge(-(k-s), -s, -(k-s-1), -(s+1));
-      drawEdge(s, -(k-s), s+1, -(k-s-1));
-    }
-
-    // Draw vertices
-    ctx.fillStyle = '#000000';
-    const radius = vertexSizeControl * nFactor;
-    for (const v of tgraphVertices) {
-      const x = centerX + (v.re - centerRe) * scale;
-      const y = centerY - (v.im - centerIm) * scale;
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, 2 * Math.PI);
-      ctx.fill();
-    }
+    const edge = parseFloat(document.getElementById('tgraph-edge-thickness').value) || 0.7;
+    const radius = parseFloat(document.getElementById('tgraph-vertex-size').value) || 1;
+    const factor = Math.max(0.3, Math.min(1.5, 8/n));
+    drawGrid(ctx, finalGrid, xy, view, '#000000', edge*factor, radius*factor);
   }
 
   // ========== MAIN 3D T-SURFACE RENDERING ==========
   // Base (x,y) = T-embedding, height z = Re[O(i,j)] or Im[O(i,j)] from origami map
 
+  // Geometry, normals and lighting are independent of the camera. The grid
+  // owns only its current scene, so recomputing the weights drops the cache.
+  function buildOrigamiScene(grid, preset, showRe, showIm) {
+    const { k, values, index } = grid;
+    const surfaces = [], drawables = [];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let minZ = Infinity, maxZ = -Infinity;
+    // Lights from preset
+    const lights = preset.lights.map(l => ({
+      dir: { ...l.dir },
+      intensity: l.intensity
+    }));
+    for (const light of lights) {
+      const len = Math.sqrt(light.dir.x**2 + light.dir.y**2 + light.dir.z**2);
+      light.dir.x /= len; light.dir.y /= len; light.dir.z /= len;
+    }
+    const ambientIntensity = preset.ambient;
+
+    function addSurface(isRe, color) {
+      const points = new Array(values.length / 4);
+      surfaces.push(points);
+      const baseR = color.r, baseG = color.g, baseB = color.b;
+      const isTinted = !isRe && showRe;
+      // The four fixed tips have (Re O, Im O) = (1,0) or (0,height).
+      // This is the same fit of Im to Re at the tips as in the 2D view.
+      const height = values[11];
+      const fit = 4 * height * height > 1e-10;
+      for (let i = 0, p = 0; i < points.length; ++i, p += 4) {
+        const x = values[p], y = values[p+1];
+        const z = isRe ? values[p+2] : fit ? 1 - values[p+3] / height : values[p+3];
+        points[i] = { x, y, z, screenX: 0, screenY: 0, depth: 0 };
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      }
+
+      function addFace(corners) {
+        const p0 = corners[0], p1 = corners[1], p2 = corners[2];
+        const e1 = { x: p1.x - p0.x, y: p1.y - p0.y, z: p1.z - p0.z };
+        const e2 = { x: p2.x - p0.x, y: p2.y - p0.y, z: p2.z - p0.z };
+        const normal = {
+          x: e1.y * e2.z - e1.z * e2.y,
+          y: e1.z * e2.x - e1.x * e2.z,
+          z: e1.x * e2.y - e1.y * e2.x
+        };
+        const normLen = Math.sqrt(normal.x*normal.x + normal.y*normal.y + normal.z*normal.z) || 1;
+        normal.x /= normLen; normal.y /= normLen; normal.z /= normLen;
+
+        let totalLight = ambientIntensity;
+        for (const light of lights) {
+          const dot = normal.x * light.dir.x + normal.y * light.dir.y + normal.z * light.dir.z;
+          totalLight += Math.max(0, dot) * light.intensity;
+        }
+        totalLight = Math.min(1.0, totalLight);
+
+        const r = Math.floor(baseR * totalLight);
+        const g = Math.floor(baseG * totalLight);
+        const b = Math.floor(baseB * totalLight);
+
+        drawables.push({ type: 'face', corners, depth: 0, color: `rgb(${r},${g},${b})` });
+      }
+      function triangle(a, b, c) {
+        if (a >= 0 && b >= 0 && c >= 0) addFace([points[a], points[b], points[c]]);
+      }
+
+      if (preset.showFaces !== false) {
+        forEachGridFace(grid, 0, (_, a, b, c, d) => {
+          if (d >= 0) addFace([points[a], points[b], points[c], points[d]]);
+        });
+        // Boundary triangular faces
+        for (let s = 0; s < k; s++) triangle(index(k+1, 0), index(k-s, s), index(k-s-1, s+1));
+        triangle(index(k+1, 0), index(0, k), index(0, k+1));
+        for (let s = 0; s < k; s++) triangle(index(0, k+1), index(-s, k-s), index(-(s+1), k-s-1));
+        triangle(index(0, k+1), index(-k, 0), index(-(k+1), 0));
+        for (let s = 0; s < k; s++) triangle(index(-(k+1), 0), index(-(k-s), -s), index(-(k-s-1), -(s+1)));
+        triangle(index(-(k+1), 0), index(0, -k), index(0, -(k+1)));
+        for (let s = 0; s < k; s++) triangle(index(0, -(k+1)), index(s, -(k-s)), index(s+1, -(k-s-1)));
+        triangle(index(0, -(k+1)), index(k, 0), index(k+1, 0));
+        // Beta-beta-inner triangles
+        for (let s = 1; s < k; s++) triangle(index(k-s-1, s), index(k-s, s), index(k-s-1, s+1));
+        for (let s = 1; s < k; s++) triangle(index(-s, k-s-1), index(-s, k-s), index(-(s+1), k-s-1));
+        for (let s = 1; s < k; s++) triangle(index(-(k-s-1), -s), index(-(k-s), -s), index(-(k-s-1), -(s+1)));
+        for (let s = 1; s < k; s++) triangle(index(s, -(k-s-1)), index(s, -(k-s)), index(s+1, -(k-s-1)));
+        // Alpha-beta-inner triangles
+        triangle(index(k-1, 0), index(k, 0), index(k-1, 1));
+        triangle(index(0, k-1), index(0, k), index(-1, k-1));
+        triangle(index(-k+1, 0), index(-k, 0), index(-k+1, -1));
+        triangle(index(0, -k+1), index(0, -k), index(1, -k+1));
+      }
+
+      const edgeColor = isTinted ? `rgb(${Math.floor(baseR * 0.3)},${Math.floor(baseG * 0.3)},${Math.floor(baseB * 0.3)})` : preset.edgeColor;
+      forEachGridEdge(grid, (a, b) => {
+        drawables.push({ type: 'edge', p1: points[a], p2: points[b], depth: 0, color: edgeColor });
+      });
+      const vertexColor = isTinted ? `rgb(${Math.floor(baseR * 0.5)},${Math.floor(baseG * 0.5)},${Math.floor(baseB * 0.5)})` : preset.vertexColor;
+      for (const p of points) drawables.push({ type: 'vertex', p, depth: 0, color: vertexColor });
+    }
+    if (showRe) addSurface(true, preset.baseColor);
+    if (showIm) addSurface(false, { r: 100, g: 150, b: 255 });
+    return {
+      preset, showRe, showIm, surfaces, drawables,
+      centerX: (minX + maxX) / 2, centerY: (minY + maxY) / 2, centerZ: (minZ + maxZ) / 2,
+      maxRange: Math.max(maxX - minX || 1, maxY - minY || 1, maxZ - minZ || 1)
+    };
+  }
+
   function renderMain3D() {
     if (!main3DCanvas) return;
     const ctx = main3DCtx;
-    // Use currentSimulationN (the computed n), not the input value
-    const n = currentSimulationN;
+    const grid = finalGrid;
 
     // Handle DPI scaling
     const dpr = window.devicePixelRatio || 1;
     const fullRect = main3DCanvas.getBoundingClientRect();
-    main3DCanvas.width = fullRect.width * dpr;
-    main3DCanvas.height = fullRect.height * dpr;
-    ctx.scale(dpr, dpr);
+    const w = Math.floor(fullRect.width * dpr), h = Math.floor(fullRect.height * dpr);
+    if (main3DCanvas.width !== w) main3DCanvas.width = w;
+    if (main3DCanvas.height !== h) main3DCanvas.height = h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineCap = 'butt';
 
     // Reset canvas context state to ensure no transparency
     ctx.globalAlpha = 1.0;
@@ -8926,163 +7892,15 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       return;
     }
 
-    if (!wasmReady || !getTembeddingLevelJSON || !getOrigamiLevelJSON) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Loading...', fullRect.width / 2, fullRect.height / 2);
-      return;
-    }
-
-    // Get final level (k = n-2)
-    const finalK = Math.max(0, n - 2);
-
-    // Get T-embedding data for (x, y) coordinates
-    let tembData;
-    try {
-      tembData = getParsedTembLevel(finalK);
-    } catch (e) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Error parsing T-embedding', fullRect.width / 2, fullRect.height / 2);
-      return;
-    }
-
-    // Get origami data for z = Re[O(i,j)] or Im[O(i,j)]
-    let origamiData;
-    try {
-      origamiData = getParsedOrigamiLevel(finalK);
-    } catch (e) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Error parsing origami data', fullRect.width / 2, fullRect.height / 2);
-      return;
-    }
-
-    if (!tembData.vertices || tembData.vertices.length === 0 ||
-        !origamiData.vertices || origamiData.vertices.length === 0) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('No data. Click "Compute".', fullRect.width / 2, fullRect.height / 2);
-      return;
-    }
-
-    const k = tembData.k;
-
-    // Build vertex maps
-    const tembMap = new Map();
-    for (const v of tembData.vertices) {
-      tembMap.set(`${v.i},${v.j}`, v);
-    }
-    const origamiMap = new Map();
-    for (const v of origamiData.vertices) {
-      origamiMap.set(`${v.i},${v.j}`, v);
-    }
-
-    // Get vertex/edge size controls
+    if (!grid) return;
+    const { k } = grid;
+    const rect = fullRect;
     const vertexSizeControl = parseFloat(document.getElementById('main-2d-vertex-size').value) || 1.5;
     const edgeThicknessControl = parseFloat(document.getElementById('main-2d-edge-thickness').value) || 1.5;
-
-    const rect = { x: 0, y: 0, width: fullRect.width, height: fullRect.height };
-
-    // Define surface colors
-    const reColor = { r: preset.baseColor.r, g: preset.baseColor.g, b: preset.baseColor.b };
-    const imColor = { r: 100, g: 150, b: 255 };  // Im origami always blue tint
-
-    // Build 3D points for each surface
-    const surfaceData = [];
-
-    if (showRe) {
-      const points = [];
-      for (const v of tembData.vertices) {
-        const key = `${v.i},${v.j}`;
-        const origV = origamiMap.get(key);
-        if (origV) {
-          points.push({ i: v.i, j: v.j, x: v.re, y: v.im, z: origV.re });
-        }
-      }
-      surfaceData.push({ points, color: reColor, label: 'O.re', isRe: true });
+    if (grid.scene?.preset !== preset || grid.scene.showRe !== showRe || grid.scene.showIm !== showIm) {
+      grid.scene = buildOrigamiScene(grid, preset, showRe, showIm);
     }
-
-    if (showIm) {
-      // Transform Im to match Re at the boundary corners
-      // External corners: (k+1,0), (0,k+1), (-(k+1),0), (0,-(k+1))
-      const corner1 = origamiMap.get(`${k+1},0`);   // Right
-      const corner2 = origamiMap.get(`0,${k+1}`);   // Top
-      const corner3 = origamiMap.get(`${-(k+1)},0`); // Left
-      const corner4 = origamiMap.get(`0,${-(k+1)}`); // Bottom
-
-      // Re values at corners
-      const reCorner1 = corner1 ? corner1.re : 1;
-      const reCorner2 = corner2 ? corner2.re : 1;
-      const reCorner3 = corner3 ? corner3.re : 1;
-      const reCorner4 = corner4 ? corner4.re : 1;
-
-      // Im values at corners
-      const imCorner1 = corner1 ? corner1.im : 0;
-      const imCorner2 = corner2 ? corner2.im : 0;
-      const imCorner3 = corner3 ? corner3.im : 0;
-      const imCorner4 = corner4 ? corner4.im : 0;
-
-      // Compute linear transformation: transformedIm = scale * im + offset
-      // to match Re at corners using least squares fit
-      const imVals = [imCorner1, imCorner2, imCorner3, imCorner4];
-      const reVals = [reCorner1, reCorner2, reCorner3, reCorner4];
-
-      const n = 4;
-      const sumIm = imVals.reduce((a, b) => a + b, 0);
-      const sumRe = reVals.reduce((a, b) => a + b, 0);
-      const sumImIm = imVals.reduce((a, b) => a + b * b, 0);
-      const sumImRe = imVals.reduce((sum, im, i) => sum + im * reVals[i], 0);
-
-      const denom = n * sumImIm - sumIm * sumIm;
-      let scale = 1, offset = 0;
-      if (Math.abs(denom) > 1e-10) {
-        scale = (n * sumImRe - sumIm * sumRe) / denom;
-        offset = (sumRe - scale * sumIm) / n;
-      }
-
-      const points = [];
-      for (const v of tembData.vertices) {
-        const key = `${v.i},${v.j}`;
-        const origV = origamiMap.get(key);
-        if (origV) {
-          points.push({ i: v.i, j: v.j, x: v.re, y: v.im, z: scale * origV.im + offset });
-        }
-      }
-      surfaceData.push({ points, color: imColor, label: 'Im (scaled)', isRe: false });
-    }
-
-    if (surfaceData.length === 0 || surfaceData.every(s => s.points.length === 0)) {
-      ctx.fillStyle = '#666';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('No matching vertices', rect.width / 2, rect.height / 2);
-      return;
-    }
-
-    // Compute unified bounds across all surfaces
-    let minX = Infinity, maxX = -Infinity;
-    let minY = Infinity, maxY = -Infinity;
-    let minZ = Infinity, maxZ = -Infinity;
-    for (const surf of surfaceData) {
-      for (const p of surf.points) {
-        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-        minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
-      }
-    }
-
-    const rangeX = maxX - minX || 1;
-    const rangeY = maxY - minY || 1;
-    const rangeZ = maxZ - minZ || 1;
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
-    const centerZ = (minZ + maxZ) / 2;
-    const maxRange = Math.max(rangeX, rangeY, rangeZ);
+    const { surfaces, drawables, centerX, centerY, centerZ, maxRange } = grid.scene;
 
     // 3D to 2D projection with rotation
     const cosRX = Math.cos(view3DRotX), sinRX = Math.sin(view3DRotX);
@@ -9091,7 +7909,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const perspectiveFOV = 60;
     const perspectiveDist = 3.0;
 
-    function project(x, y, z) {
+    function project(x, y, z, out = {}) {
       const nx = (x - centerX) / maxRange;
       const ny = (y - centerY) / maxRange;
       const nz = (z - centerZ) / maxRange;
@@ -9118,298 +7936,43 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         screenY = rect.height / 2 - rx_y * baseScale + view3DPanY;
       }
 
-      return { screenX, screenY, depth: rx_z };
+      out.screenX = screenX;
+      out.screenY = screenY;
+      out.depth = rx_z;
+      return out;
     }
 
-    // Build all drawables for all surfaces
-    const allDrawables = [];
-
-    // Lights from preset
-    const lights = preset.lights.map(l => ({
-      dir: { ...l.dir },
-      intensity: l.intensity
-    }));
-    for (const light of lights) {
-      const len = Math.sqrt(light.dir.x**2 + light.dir.y**2 + light.dir.z**2);
-      light.dir.x /= len; light.dir.y /= len; light.dir.z /= len;
+    for (const points of surfaces) {
+      for (const p of points) project(p.x, p.y, p.z, p);
     }
-    const ambientIntensity = preset.ambient;
-
-    for (const surf of surfaceData) {
-      const points3D = surf.points;
-      const baseR = surf.color.r, baseG = surf.color.g, baseB = surf.color.b;
-      const isTinted = !surf.isRe && showRe;  // Im surface when Re also shown
-
-      // Project all vertices
-      const pointMap = new Map();
-      const projected = [];
-      for (const p of points3D) {
-        const proj = project(p.x, p.y, p.z);
-        const entry = { ...p, ...proj };
-        projected.push(entry);
-        pointMap.set(`${p.i},${p.j}`, entry);
-      }
-
-      // Build edges
-      const edges = [];
-      for (const p of points3D) {
-        const i = p.i, j = p.j;
-        const absSum = Math.abs(i) + Math.abs(j);
-        const rightKey = `${i+1},${j}`;
-        if (pointMap.has(rightKey)) {
-          const nAbsSum = Math.abs(i+1) + Math.abs(j);
-          if (absSum <= k && nAbsSum <= k) {
-            edges.push({ from: `${i},${j}`, to: rightKey });
-          }
-        }
-        const topKey = `${i},${j+1}`;
-        if (pointMap.has(topKey)) {
-          const nAbsSum = Math.abs(i) + Math.abs(j+1);
-          if (absSum <= k && nAbsSum <= k) {
-            edges.push({ from: `${i},${j}`, to: topKey });
-          }
-        }
-      }
-      edges.push({ from: `${k+1},0`, to: `0,${k+1}` });
-      edges.push({ from: `0,${k+1}`, to: `${-(k+1)},0` });
-      edges.push({ from: `${-(k+1)},0`, to: `0,${-(k+1)}` });
-      edges.push({ from: `0,${-(k+1)}`, to: `${k+1},0` });
-      edges.push({ from: `${k+1},0`, to: `${k},0` });
-      edges.push({ from: `${-(k+1)},0`, to: `${-k},0` });
-      edges.push({ from: `0,${k+1}`, to: `0,${k}` });
-      edges.push({ from: `0,${-(k+1)}`, to: `0,${-k}` });
-      for (let s = 0; s < k; s++) {
-        edges.push({ from: `${k-s},${s}`, to: `${k-s-1},${s+1}` });
-        edges.push({ from: `${-s},${k-s}`, to: `${-(s+1)},${k-s-1}` });
-        edges.push({ from: `${-(k-s)},${-s}`, to: `${-(k-s-1)},${-(s+1)}` });
-        edges.push({ from: `${s},${-(k-s)}`, to: `${s+1},${-(k-s-1)}` });
-      }
-
-      // Build faces
-      function tryAddFace(keys) {
-        const corners = keys.map(key => pointMap.get(key));
-        if (corners.every(c => c !== undefined)) {
-          const avgDepth = corners.reduce((sum, p) => sum + p.depth, 0) / corners.length;
-          const p0 = corners[0], p1 = corners[1], p2 = corners[2];
-          const e1 = { x: p1.x - p0.x, y: p1.y - p0.y, z: p1.z - p0.z };
-          const e2 = { x: p2.x - p0.x, y: p2.y - p0.y, z: p2.z - p0.z };
-          const normal = {
-            x: e1.y * e2.z - e1.z * e2.y,
-            y: e1.z * e2.x - e1.x * e2.z,
-            z: e1.x * e2.y - e1.y * e2.x
-          };
-          const normLen = Math.sqrt(normal.x*normal.x + normal.y*normal.y + normal.z*normal.z) || 1;
-          normal.x /= normLen; normal.y /= normLen; normal.z /= normLen;
-
-          let totalLight = ambientIntensity;
-          for (const light of lights) {
-            const dot = normal.x * light.dir.x + normal.y * light.dir.y + normal.z * light.dir.z;
-            totalLight += Math.max(0, dot) * light.intensity;
-          }
-          totalLight = Math.min(1.0, totalLight);
-
-          const r = Math.floor(baseR * totalLight);
-          const g = Math.floor(baseG * totalLight);
-          const b = Math.floor(baseB * totalLight);
-
-          allDrawables.push({ type: 'face', corners, depth: avgDepth, color: `rgb(${r},${g},${b})` });
-        }
-      }
-
-      // Interior quadrilateral faces
-      for (let i = -k; i < k; i++) {
-        for (let j = -k; j < k; j++) {
-          tryAddFace([`${i},${j}`, `${i+1},${j}`, `${i+1},${j+1}`, `${i},${j+1}`]);
-        }
-      }
-      // Boundary triangular faces
-      for (let s = 0; s < k; s++) tryAddFace([`${k+1},0`, `${k-s},${s}`, `${k-s-1},${s+1}`]);
-      tryAddFace([`${k+1},0`, `0,${k}`, `0,${k+1}`]);
-      for (let s = 0; s < k; s++) tryAddFace([`0,${k+1}`, `${-s},${k-s}`, `${-(s+1)},${k-s-1}`]);
-      tryAddFace([`0,${k+1}`, `${-k},0`, `${-(k+1)},0`]);
-      for (let s = 0; s < k; s++) tryAddFace([`${-(k+1)},0`, `${-(k-s)},${-s}`, `${-(k-s-1)},${-(s+1)}`]);
-      tryAddFace([`${-(k+1)},0`, `0,${-k}`, `0,${-(k+1)}`]);
-      for (let s = 0; s < k; s++) tryAddFace([`0,${-(k+1)}`, `${s},${-(k-s)}`, `${s+1},${-(k-s-1)}`]);
-      tryAddFace([`0,${-(k+1)}`, `${k},0`, `${k+1},0`]);
-      // Beta-beta-inner triangles
-      for (let s = 1; s < k; s++) tryAddFace([`${k-s-1},${s}`, `${k-s},${s}`, `${k-s-1},${s+1}`]);
-      for (let s = 1; s < k; s++) tryAddFace([`${-s},${k-s-1}`, `${-s},${k-s}`, `${-(s+1)},${k-s-1}`]);
-      for (let s = 1; s < k; s++) tryAddFace([`${-(k-s-1)},${-s}`, `${-(k-s)},${-s}`, `${-(k-s-1)},${-(s+1)}`]);
-      for (let s = 1; s < k; s++) tryAddFace([`${s},${-(k-s-1)}`, `${s},${-(k-s)}`, `${s+1},${-(k-s-1)}`]);
-      // Alpha-beta-inner triangles
-      tryAddFace([`${k-1},0`, `${k},0`, `${k-1},1`]);
-      tryAddFace([`0,${k-1}`, `0,${k}`, `-1,${k-1}`]);
-      tryAddFace([`${-k+1},0`, `${-k},0`, `${-k+1},-1`]);
-      tryAddFace([`0,${-k+1}`, `0,${-k}`, `1,${-k+1}`]);
-
-      // Add edges
-      const edgeColor = isTinted ? `rgb(${Math.floor(baseR * 0.3)},${Math.floor(baseG * 0.3)},${Math.floor(baseB * 0.3)})` : preset.edgeColor;
-      for (const edge of edges) {
-        const p1 = pointMap.get(edge.from);
-        const p2 = pointMap.get(edge.to);
-        if (!p1 || !p2) continue;
-        const avgDepth = (p1.depth + p2.depth) / 2;
-        allDrawables.push({ type: 'edge', p1, p2, depth: avgDepth, color: edgeColor });
-      }
-
-      // Add vertices
-      const vertexColor = isTinted ? `rgb(${Math.floor(baseR * 0.5)},${Math.floor(baseG * 0.5)},${Math.floor(baseB * 0.5)})` : preset.vertexColor;
-      for (const p of projected) {
-        allDrawables.push({ type: 'vertex', p, depth: p.depth, color: vertexColor });
+    // Preserve the original drawing order for equal depths on every frame.
+    const allDrawables = drawables.slice();
+    for (const item of allDrawables) {
+      if (item.type === 'face') {
+        let sum = 0;
+        for (const p of item.corners) sum += p.depth;
+        item.depth = sum / item.corners.length;
+      } else if (item.type === 'edge') {
+        item.depth = (item.p1.depth + item.p2.depth) / 2;
+      } else {
+        item.depth = item.p.depth;
       }
     }
 
     // Add dimer/double dimer lines if active (only on Re surface)
     if (tembDoubleDimerActive && tembDoubleDimerConfig1.length > 0 && showRe) {
-      const N = currentSimulationN;
-      const finalK = Math.max(0, N - 2);
-
-      // Build 2D vertex map for dual embedding
-      const vertexMap2D = new Map();
-      for (const v of tembData.vertices) {
-        vertexMap2D.set(`${v.i},${v.j}`, { re: v.re, im: v.im });
-      }
-
-      // 3D always uses naive (incenter) embedding for dimer face centers
-      const dualEmbedding = computeIncenterEmbedding(vertexMap2D, finalK);
-
-      // Build z-coordinate map from origami
-      const zMap = new Map();
-      for (const v of tembData.vertices) {
-        const key = `${v.i},${v.j}`;
-        const origV = origamiMap.get(key);
-        if (origV) {
-          zMap.set(key, origV.re);
-        }
-      }
-
-      // Face center: x,y from dual embedding, z from centroid of corner z-values
-      // faceKey is "i,j" but dualEmbedding uses "q:i,j" for quads
+      const { dominosToDraw, doubleDominoes } = getTembDimers();
+      // The 3D overlay always uses incenters, independent of the 2D dual setting.
+      if (!grid.incenters) grid.incenters = computeIncenterEmbedding(grid.temb.map, k);
       function getFaceCenter3D(faceKey) {
-        const cp = dualEmbedding.get(`q:${faceKey}`);
+        const cp = grid.incenters.get(`q:${faceKey}`);
         if (!cp) return null;
-
-        // Get z from corner centroid
-        const [fi, fj] = faceKey.split(',').map(Number);
-        const z0 = zMap.get(`${fi},${fj}`);
-        const z1 = zMap.get(`${fi+1},${fj}`);
-        const z2 = zMap.get(`${fi+1},${fj+1}`);
-        const z3 = zMap.get(`${fi},${fj+1}`);
-        if (z0 === undefined || z1 === undefined || z2 === undefined || z3 === undefined) return null;
-
-        return { x: cp.re, y: cp.im, z: (z0 + z1 + z2 + z3) / 4 };
-      }
-
-      // Coordinate mapping for Aztec diamond to T-graph faces
-      const xOffset = 0, yOffset = -2;
-      function aztecVertexToFace(vx, vy) {
-        const i = Math.floor(Math.round(vx + xOffset) / 2);
-        const j = Math.floor(Math.round(vy + yOffset) / 2);
-        return `${i},${j}`;
-      }
-
-      function dominoToFaces(d) {
-        const faces = [];
-        if (d.w > d.h) {
-          const cy = d.y + d.h / 2;
-          const cx1 = d.x + d.w / 4;
-          const cx2 = d.x + 3 * d.w / 4;
-          faces.push(aztecVertexToFace(cx1, cy));
-          faces.push(aztecVertexToFace(cx2, cy));
-        } else {
-          const cx = d.x + d.w / 2;
-          const cy1 = d.y + d.h / 4;
-          const cy2 = d.y + 3 * d.h / 4;
-          faces.push(aztecVertexToFace(cx, cy1));
-          faces.push(aztecVertexToFace(cx, cy2));
+        if (!cp.point3D) {
+          const [i, j] = faceKey.split(',').map(Number);
+          const z = (i, j) => grid.values[4*grid.index(i, j)+2];
+          cp.point3D = { x: cp.re, y: cp.im, z: (z(i,j)+z(i+1,j)+z(i+1,j+1)+z(i,j+1))/4 };
         }
-        return faces;
-      }
-
-      function dominoKey(d) {
-        return `${d.x},${d.y},${d.w},${d.h}`;
-      }
-
-      // Build domino sets
-      const dominoSet1 = new Map();
-      const dominoSet2 = new Map();
-      for (const d of tembDoubleDimerConfig1) dominoSet1.set(dominoKey(d), d);
-      for (const d of tembDoubleDimerConfig2) dominoSet2.set(dominoKey(d), d);
-
-      // Determine what to draw based on view mode
-      const viewMode = document.getElementById('dd-view-mode')?.value || 'double';
-      let dominosToDraw = [];
-      let doubleDominoes = [];
-
-      if (viewMode === 'single') {
-        dominosToDraw = tembDoubleDimerConfig1;
-      } else {
-        // Collect XOR and double edges
-        const xorDominoes = [];
-        for (const [key, d] of dominoSet1) {
-          if (dominoSet2.has(key)) {
-            doubleDominoes.push(d);
-          } else {
-            xorDominoes.push(d);
-          }
-        }
-        for (const [key, d] of dominoSet2) {
-          if (!dominoSet1.has(key)) {
-            xorDominoes.push(d);
-          }
-        }
-
-        // Get min loop length filter
-        const minLoopInput = document.getElementById('dd-min-loop-length');
-        const minLoopLength = minLoopInput ? parseInt(minLoopInput.value) || 2 : 2;
-
-        // Build adjacency graph for loop detection
-        const faceAdj = new Map();
-        for (const d of xorDominoes) {
-          const faces = dominoToFaces(d);
-          if (faces.length !== 2) continue;
-          const [f1, f2] = faces;
-          if (!faceAdj.has(f1)) faceAdj.set(f1, []);
-          if (!faceAdj.has(f2)) faceAdj.set(f2, []);
-          faceAdj.get(f1).push({ face: f2, domino: d });
-          faceAdj.get(f2).push({ face: f1, domino: d });
-        }
-
-        // Find loops using BFS and filter by min length
-        const visited = new Set();
-        const loops = [];
-
-        for (const startFace of faceAdj.keys()) {
-          if (visited.has(startFace)) continue;
-
-          const loopDominoes = [];
-          const queue = [startFace];
-          visited.add(startFace);
-
-          while (queue.length > 0) {
-            const face = queue.shift();
-            for (const { face: neighbor, domino } of (faceAdj.get(face) || [])) {
-              if (!loopDominoes.includes(domino)) {
-                loopDominoes.push(domino);
-              }
-              if (!visited.has(neighbor)) {
-                visited.add(neighbor);
-                queue.push(neighbor);
-              }
-            }
-          }
-
-          if (loopDominoes.length >= minLoopLength) {
-            loops.push(loopDominoes);
-          }
-        }
-
-        dominosToDraw = loops.flat();
-
-        // Filter double edges by min loop (they form 2-loops)
-        if (minLoopLength > 2) {
-          doubleDominoes = [];
-        }
+        return cp.point3D;
       }
 
       // Get thickness
@@ -9539,6 +8102,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   }
 
   function renderStepwiseTemb() {
+    if (currentSimulationN > STEP_BY_STEP_MAX_N) return;
     const dpr = window.devicePixelRatio || 1;
     const rect = stepwiseCanvas.getBoundingClientRect();
     stepwiseCanvas.width = rect.width * dpr;
@@ -9557,10 +8121,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       return;
     }
 
-    let ptr = getTembeddingLevelJSON(currentK);
-    let jsonStr = Module.UTF8ToString(ptr);
-    freeString(ptr);
-    const tembLevel = JSON.parse(jsonStr);
+    const tembLevel = getParsedTembLevel(currentK);
 
     if (!tembLevel || !tembLevel.vertices || tembLevel.vertices.length === 0) {
       stepwiseCtx.fillStyle = '#666';
@@ -9827,20 +8388,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // ========== EVENT LISTENERS ==========
 
-  // Helper to handle N changes - detects dimension change vs same-dimension recompute
-  function handlePotentialNChange(newN) {
-    if (newN !== currentSimulationN) {
-      // Dimension changed: Regenerate graph with uniform weights (user sets weights via Apply)
-      initAztecGraph(newN);
-      // Weights are uniform by default - user can change via "Apply Weights" button
-      currentSimulationN = newN;
-      currentK = 0;  // Reset K to 0 when dimension changes
-    } else {
-      // Same dimension: Preserve weights, just recompute T-embedding
-      resetAztecGraphPreservingWeights();
-    }
-  }
-
   // ========== WEIGHT PRESET HANDLING ==========
 
   const weightPresetSelect = document.getElementById('weight-preset-select');
@@ -9872,7 +8419,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Handle weight preset dropdown change - show/hide relevant params
   weightPresetSelect.addEventListener('change', () => {
-    manualWeightsActive = false;
     updateParamVisibility(weightPresetSelect.value);
     // Update time estimate based on new preset
     if (typeof updateTimeEstimate === 'function') updateTimeEstimate();
@@ -10186,23 +8732,15 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     return { regime, p1, p2, prob1, prob2 };
   }
 
-  // Time estimate display: t(n) = 1000 ns * n^3.8
   function updateTimeEstimate() {
     const n = parseInt(document.getElementById('n-input').value) || 6;
     const preset = document.getElementById('weight-preset-select').value;
     const estimateSpan = document.getElementById('time-estimate');
     if (!estimateSpan) return;
 
-    // All 1's preset is much faster - skip the heavy folding computation
-    if (preset === 'all-ones') {
-      estimateSpan.textContent = '(ready in a few seconds)';
-      return;
-    }
-
-    // Formula: t(n) = 1000 ns * n^4
-    const timeNs = 1000 * Math.pow(n, 4);
-    const timeSec = timeNs / 1e9;
-
+    // The grid recurrence visits sum(k^2) cells. Include the quadratic
+    // drawing cost. These are rough estimates, independent of user agent.
+    const timeSec = n*n * 0.000003 + n*n*n * (preset === 'all-ones' ? 3e-9 : 2e-8);
     if (timeSec < 10) {
       estimateSpan.textContent = `(~${timeSec.toFixed(1)}s)`;
     } else if (timeSec <= 60) {
@@ -10268,43 +8806,23 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   // Main compute button - initializes graph with weights and computes
   document.getElementById('compute-btn').addEventListener('click', () => {
     const n = parseN();
-    const preset = weightPresetSelect.value;
-
-    // Update V/E defaults based on n
     updateVEForN(n);
-
-    // Always treat as fresh simulation state
-    manualWeightsActive = false;
-    currentSimulationN = n;
-    currentK = 0;
-
-    // Clear double dimer state
-    tembDoubleDimerConfig1 = [];
-    tembDoubleDimerConfig2 = [];
-    tembDoubleDimerActive = false;
-    const ddControl = document.getElementById('dd-thickness-control');
-    if (ddControl) ddControl.style.display = 'none';
-
-    initAztecGraph(n);
-
-    // Apply weights using Master Weight Buffer (single source of truth)
-    applyMasterWeightsToGeometry(n);
-
     computeAndDisplay();
   });
 
   // Export edge weights to JSON (v2 format: edges with coordinates)
   document.getElementById('export-weights-btn').addEventListener('click', () => {
-    const n = parseN();
-    const { mode, params } = getCurrentWeightParams();
-
-    // Export edges with coordinates and weights
-    const edges = aztecEdges.map(e => ({
-      v1: [e.x1, e.y1],
-      v2: [e.x2, e.y2],
-      weight: e.weight,
-      isHorizontal: e.isHorizontal
-    }));
+    if (!computedWeights) return;
+    const { n, mode, params, weights } = computedWeights;
+    const edges = [];
+    forEachAztecEdge(n, (x, y, isHorizontal) => {
+      edges.push({
+        v1: [x, y],
+        v2: isHorizontal ? [x+1, y] : [x, y+1],
+        weight: weights ? Math.max(1e-10, weights[weightIndex(n, x, y, isHorizontal)]) : 1,
+        isHorizontal
+      });
+    });
 
     // Create export object
     const exportData = {
@@ -10343,80 +8861,26 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         const data = JSON.parse(event.target.result);
         const n = data.n;
 
-        if (!n) {
-          alert('Invalid file format: missing n');
-          return;
+        if (!Number.isInteger(n) || n < 1 || n > MAX_N ||
+            data.format !== 'aztec-edge-weights-v2' || !Array.isArray(data.edges)) {
+          throw new Error('Expected aztec-edge-weights-v2 with a valid n and edges array.');
         }
-
-        // Initialize Aztec graph with correct size
-        currentSimulationN = n;
-        currentK = 0;
+        if (isComputing) throw new Error('Wait for the current computation to finish.');
+        const weights = new Float64Array(4*n*n).fill(1);
+        for (const { v1, v2, weight } of data.edges) {
+          const [x1, y1] = v1, [x2, y2] = v2;
+          if (![x1, y1, x2, y2].every(v => Number.isInteger(v - 0.5)) ||
+              Math.abs(x1-x2) + Math.abs(y1-y2) !== 1 ||
+              Math.max(Math.abs(x1)+Math.abs(y1), Math.abs(x2)+Math.abs(y2)) > n) continue;
+          if (!Number.isFinite(weight) || weight < 0) throw new Error('Invalid imported weight.');
+          weights[weightIndex(n, Math.min(x1,x2), Math.min(y1,y2), y1 === y2)] = weight;
+        }
+        document.getElementById('n-input').value = n;
         updateVEForN(n);
-        initAztecGraph(n);
-
-        // Validate v2 format
-        if (data.format !== 'aztec-edge-weights-v2' || !data.edges) {
-          alert('Invalid file format: expected aztec-edge-weights-v2 with edges array');
-          return;
-        }
-
-        // Build a lookup map for current edges by coordinate key
-        const edgeMap = new Map();
-        aztecEdges.forEach((e, idx) => {
-          // Normalize edge key (smaller coord first)
-          const key = [[e.x1, e.y1], [e.x2, e.y2]]
-            .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-            .map(v => `${v[0]},${v[1]}`).join('|');
-          edgeMap.set(key, idx);
-        });
-
-        // Apply weights from imported edges
-        let matched = 0;
-        data.edges.forEach(importedEdge => {
-          const key = [importedEdge.v1, importedEdge.v2]
-            .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-            .map(v => `${v[0]},${v[1]}`).join('|');
-          if (edgeMap.has(key)) {
-            aztecEdges[edgeMap.get(key)].weight = importedEdge.weight;
-            matched++;
-          }
-        });
-
-        console.log(`Imported ${matched}/${data.edges.length} edges`);
-
-        // Apply to C++ geometry engine
-        if (wasmReady) {
-          const N = n;
-          const dim = 4 * N;
-          const masterWeights = new Float64Array(dim * dim).fill(1.0);
-
-          // Convert edge weights to matrix format for applyExternalWeights
-          aztecEdges.forEach(e => {
-            const midX = (e.x1 + e.x2) / 2;
-            const midY = (e.y1 + e.y2) / 2;
-            const matI = Math.floor(2 * (midY + N));
-            const matJ = Math.floor(2 * (midX + N));
-            if (matI >= 0 && matI < dim && matJ >= 0 && matJ < dim) {
-              masterWeights[matI * dim + matJ] = e.weight;
-            }
-          });
-
-          const ptr = Module._malloc(dim * dim * 8);
-          try {
-            if (!ptr) throw new Error('Could not allocate WASM heap space for imported weights.');
-            (Module.HEAPF64 || HEAPF64).set(masterWeights, ptr >> 3);
-            applyExternalWeights(ptr, dim * dim);
-          } finally {
-            Module._free(ptr);
-          }
-        }
-
-        // Switch to "All 1's" preset so manual weights aren't overwritten on next compute
-        manualWeightsActive = true;
         weightPresetSelect.value = 'all-ones';
         updateParamVisibility(weightPresetSelect.value);
-
-        computeAndDisplay();
+        updateTimeEstimate();
+        computeAndDisplay({ n, mode: data.mode || 'uniform', params: data.params || {}, weights });
       } catch (err) {
         alert('Error parsing JSON file: ' + err.message);
       }
@@ -10767,7 +9231,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
     // Re-render
     if (wasmReady && getTembeddingLevelJSON) {
-      renderMain2DTemb();
+      requestMainFrame();
     }
   }
 
@@ -10910,7 +9374,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     main2DPanY += dy;
     main2DLastPanX = e.clientX;
     main2DLastPanY = e.clientY;
-    renderMain2DTemb();
+    requestMainFrame();
   });
 
   main2DCanvas.addEventListener('mouseup', () => {
@@ -10931,7 +9395,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     e.preventDefault();
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
     main2DZoom = Math.max(0.02, Math.min(50, main2DZoom * factor));
-    renderMain2DTemb();
+    requestMainFrame();
   }, { passive: false });
 
   // Main 2D canvas click handler for vertex info
@@ -10953,16 +9417,27 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
     const clickThreshold = 20;
     let closestVertex = null;
-    let closestDist = Infinity;
-
-    for (const vp of main2DVertexScreenPositions) {
-      const vdx = clickX - vp.screenX;
-      const vdy = clickY - vp.screenY;
-      const dist = Math.sqrt(vdx * vdx + vdy * vdy);
-      if (dist < clickThreshold && dist < closestDist) {
-        closestDist = dist;
-        closestVertex = vp.vertex;
+    if (!finalGrid?.screen) return;
+    const { k, screen, rows, values } = finalGrid;
+    let best = -1, distance = clickThreshold ** 2;
+    for (let p = 0; p < screen.length; p += 2) {
+      const d = (clickX-screen[p])**2 + (clickY-screen[p+1])**2;
+      if (d < distance) {
+        distance = d;
+        best = p / 2;
       }
+    }
+    if (best !== -1) {
+      let i, j;
+      if (best < 4) {
+        i = [k+1, -k-1, 0, 0][best];
+        j = [0, 0, k+1, -k-1][best];
+      } else {
+        i = -k;
+        while (best > rows[i+k] + k - Math.abs(i)) ++i;
+        j = best - rows[i+k];
+      }
+      closestVertex = { i, j, re: values[4*best], im: values[4*best+1] };
     }
 
     main2DSelectedVertex = closestVertex;
@@ -10995,14 +9470,14 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       main2DPanY += dy;
       main2DLastPanX = e.touches[0].clientX;
       main2DLastPanY = e.touches[0].clientY;
-      renderMain2DTemb();
+      requestMainFrame();
     } else if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (main2DTouchStartDist > 0) {
         main2DZoom = Math.max(0.02, Math.min(50, main2DTouchStartZoom * (dist / main2DTouchStartDist)));
-        renderMain2DTemb();
+        requestMainFrame();
       }
     }
   }, { passive: false });
@@ -11038,7 +9513,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     }
     view3DLastX = e.clientX;
     view3DLastY = e.clientY;
-    renderMain3D();
+    requestMainFrame();
   });
 
   main3DCanvas.addEventListener('mouseup', () => {
@@ -11057,7 +9532,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     e.preventDefault();
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
     view3DZoom = Math.max(0.05, Math.min(20, view3DZoom * factor));
-    renderMain3D();
+    requestMainFrame();
   }, { passive: false });
 
   // 3D canvas touch handlers for iOS
@@ -11087,14 +9562,14 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       view3DRotX += dy * 0.01;  // No clamping - allow view from below
       view3DLastX = e.touches[0].clientX;
       view3DLastY = e.touches[0].clientY;
-      renderMain3D();
+      requestMainFrame();
     } else if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (view3DTouchStartDist > 0) {
         view3DZoom = Math.max(0.05, Math.min(20, view3DTouchStartZoom * (dist / view3DTouchStartDist)));
-        renderMain3D();
+        requestMainFrame();
       }
     }
   }, { passive: false });
@@ -11280,7 +9755,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Generate export filename with n and weight parameters
   function generateExportFilename(extension) {
-    const n = parseInt(document.getElementById('n-input').value) || 6;
+    const n = currentSimulationN;
     const weightPreset = document.getElementById('weight-preset-select').value || 'unknown';
 
     let weightStr = weightPreset;
@@ -11329,7 +9804,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Generate SVG from T-embedding data (respects current 2D controls)
   function generateSVG() {
-    const n = parseInt(document.getElementById('n-input').value) || 6;
+    const n = currentSimulationN;
     const finalK = Math.max(0, n - 2);
 
     // Read current 2D overlay controls
@@ -11382,11 +9857,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const uniformEdgeWidth = Math.max(edgeThicknessControl, scale / 300 * edgeThicknessControl);
     const radius = Math.max(vertexSizeControl, scale / 800 * vertexSizeControl);
 
-    // Build vertex map
-    const vertexMap = new Map();
-    for (const v of data.vertices) {
-      vertexMap.set(`${v.i},${v.j}`, v);
-    }
+    const vertexMap = data.map;
     const k = data.k;
 
     // SVG elements array
@@ -11619,7 +10090,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       }
 
       // Insert at beginning so faces are behind edges
-      svgElements.unshift(...checkerElements);
+      // Avoid exceeding the call argument limit on large diamonds.
+      svgElements.unshift(checkerElements.join(''));
     }
 
     // Dual graph overlay
@@ -11633,111 +10105,40 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
     // Compute dual embedding - either naive (incenter) or proper (reflection-based)
     let dualEmbedding;
-    if (useNaiveEmbedding) {
-      dualEmbedding = computeIncenterEmbedding(vertexMap, k);
-    } else {
-      // Default position: centroid of NE diagonal chain vertices T(k,0), T(k-1,1), ..., T(0,k)
-      let defaultRe = 0, defaultIm = 0;
-      let defaultCount = 0;
-      for (let s = 0; s <= k; s++) {
-        const v = vertexMap.get(`${k-s},${s}`);
-        if (v) {
-          defaultRe += v.re;
-          defaultIm += v.im;
-          defaultCount++;
+    if (showDualGraph || tembDoubleDimerActive) {
+      if (useNaiveEmbedding) {
+        dualEmbedding = finalGrid.incenters ||= computeIncenterEmbedding(vertexMap, k);
+      } else {
+        // Default position: centroid of NE diagonal chain vertices T(k,0), T(k-1,1), ..., T(0,k)
+        let defaultRe = 0, defaultIm = 0;
+        let defaultCount = 0;
+        for (let s = 0; s <= k; s++) {
+          const v = vertexMap.get(`${k-s},${s}`);
+          if (v) {
+            defaultRe += v.re;
+            defaultIm += v.im;
+            defaultCount++;
+          }
         }
+        if (defaultCount > 0) {
+          defaultRe /= defaultCount;
+          defaultIm /= defaultCount;
+        }
+        // Offset from default position
+        const offsetRe = parseFloat(document.getElementById('dual-start-re').value) || 0;
+        const offsetIm = parseFloat(document.getElementById('dual-start-im').value) || 0;
+        dualEmbedding = computeDualEmbedding(finalGrid, defaultRe + offsetRe, defaultIm + offsetIm);
       }
-      if (defaultCount > 0) {
-        defaultRe /= defaultCount;
-        defaultIm /= defaultCount;
-      }
-      // Offset from default position
-      const offsetRe = parseFloat(document.getElementById('dual-start-re').value) || 0;
-      const offsetIm = parseFloat(document.getElementById('dual-start-im').value) || 0;
-      dualEmbedding = computeDualEmbedding(vertexMap, k, defaultRe + offsetRe, defaultIm + offsetIm);
     }
 
     // Draw dual graph (if enabled)
     if (showDualGraph && dualEmbedding) {
-      // Build edge-to-face adjacency and draw dual edges
-      const edgeToFaces = new Map();
-      const addFaceToEdge = (i1, j1, i2, j2, faceKey) => {
-        const v1 = `${i1},${j1}`, v2 = `${i2},${j2}`;
-        const edgeKey = v1 < v2 ? `${v1}|${v2}` : `${v2}|${v1}`;
-        if (!edgeToFaces.has(edgeKey)) edgeToFaces.set(edgeKey, []);
-        edgeToFaces.get(edgeKey).push(faceKey);
-      };
-
-      // Register faces with edges (simplified - quads and triangles)
-      for (const [faceKey, c] of dualEmbedding) {
-        if (faceKey.startsWith('q:')) {
-          const m = faceKey.match(/q:(-?\d+),(-?\d+)/);
-          if (m) {
-            const i = parseInt(m[1]), j = parseInt(m[2]);
-            addFaceToEdge(i, j, i+1, j, faceKey);
-            addFaceToEdge(i+1, j, i+1, j+1, faceKey);
-            addFaceToEdge(i+1, j+1, i, j+1, faceKey);
-            addFaceToEdge(i, j+1, i, j, faceKey);
-          }
-        } else if (faceKey.startsWith('t:')) {
-          const m = faceKey.match(/t:(-?\d+),(-?\d+)/);
-          if (m) {
-            const fi = parseInt(m[1]), fj = parseInt(m[2]);
-            const c00 = vertexMap.has(`${fi},${fj}`);
-            const c10 = vertexMap.has(`${fi+1},${fj}`);
-            const c11 = vertexMap.has(`${fi+1},${fj+1}`);
-            const c01 = vertexMap.has(`${fi},${fj+1}`);
-            if (c00 && c10) addFaceToEdge(fi, fj, fi+1, fj, faceKey);
-            if (c10 && c11) addFaceToEdge(fi+1, fj, fi+1, fj+1, faceKey);
-            if (c11 && c01) addFaceToEdge(fi+1, fj+1, fi, fj+1, faceKey);
-            if (c01 && c00) addFaceToEdge(fi, fj+1, fi, fj, faceKey);
-            if (c10 && c01 && (c00 !== c11)) addFaceToEdge(fi+1, fj, fi, fj+1, faceKey);
-            if (c00 && c11 && (c10 !== c01)) addFaceToEdge(fi, fj, fi+1, fj+1, faceKey);
-          }
-        } else if (faceKey === 'b:NE') {
-          // Interior diagonal chain: (k,0) -> (k-1,1) -> ... -> (0,k)
-          for (let s = 0; s < k; s++) addFaceToEdge(k-s, s, k-s-1, s+1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(k+1, 0, k, 0, faceKey);  // rightTip to (k,0) - shared with b:SE
-          addFaceToEdge(0, k+1, 0, k, faceKey);  // topTip to (0,k) - shared with b:NW
-        } else if (faceKey === 'b:NW') {
-          // Interior diagonal chain: (0,k) -> (-1,k-1) -> ... -> (-k,0)
-          for (let s = 0; s < k; s++) addFaceToEdge(-s, k-s, -s-1, k-s-1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(0, k+1, 0, k, faceKey);  // topTip to (0,k) - shared with b:NE
-          addFaceToEdge(-(k+1), 0, -k, 0, faceKey);  // leftTip to (-k,0) - shared with b:SW
-        } else if (faceKey === 'b:SW') {
-          // Interior diagonal chain: (-k,0) -> (-k+1,-1) -> ... -> (0,-k)
-          for (let s = 0; s < k; s++) addFaceToEdge(-k+s, -s, -k+s+1, -s-1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(-(k+1), 0, -k, 0, faceKey);  // leftTip to (-k,0) - shared with b:NW
-          addFaceToEdge(0, -(k+1), 0, -k, faceKey);  // bottomTip to (0,-k) - shared with b:SE
-        } else if (faceKey === 'b:SE') {
-          // Interior diagonal chain: (0,-k) -> (1,-k+1) -> ... -> (k,0)
-          for (let s = 0; s < k; s++) addFaceToEdge(s, -k+s, s+1, -k+s+1, faceKey);
-          // Spoke edges to tips (shared with adjacent boundary polygons)
-          addFaceToEdge(0, -(k+1), 0, -k, faceKey);  // bottomTip to (0,-k) - shared with b:SW
-          addFaceToEdge(k+1, 0, k, 0, faceKey);  // rightTip to (k,0) - shared with b:NE
-        }
-      }
-
-      // Draw dual edges
-      const drawnEdges = new Set();
-      for (const [edgeKey, faces] of edgeToFaces) {
-        if (faces.length === 2) {
-          const [f1, f2] = faces;
-          const dualEdgeId = [f1, f2].sort().join('|');
-          if (!drawnEdges.has(dualEdgeId)) {
-            const c1 = dualEmbedding.get(f1);
-            const c2 = dualEmbedding.get(f2);
-            if (c1 && c2) {
-              const p1 = toScreen(c1.re, c1.im);
-              const p2 = toScreen(c2.re, c2.im);
-              svgElements.push(`<line x1="${p1.x.toFixed(2)}" y1="${p1.y.toFixed(2)}" x2="${p2.x.toFixed(2)}" y2="${p2.y.toFixed(2)}" stroke="${dualColor}" stroke-width="${dualEdgeWidth.toFixed(2)}" stroke-linecap="round"/>`);
-              drawnEdges.add(dualEdgeId);
-            }
-          }
-        }
+      const edges = getDualEdges(finalGrid, dualEmbedding);
+      for (let i = 0; i < edges.length; i += 2) {
+        const c1 = edges[i], c2 = edges[i+1];
+        const p1 = toScreen(c1.re, c1.im);
+        const p2 = toScreen(c2.re, c2.im);
+        svgElements.push(`<line x1="${p1.x.toFixed(2)}" y1="${p1.y.toFixed(2)}" x2="${p2.x.toFixed(2)}" y2="${p2.y.toFixed(2)}" stroke="${dualColor}" stroke-width="${dualEdgeWidth.toFixed(2)}" stroke-linecap="round"/>`);
       }
 
       // Draw dual vertices (regular ones first)
@@ -11785,78 +10186,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
     // Double dimer XOR on T-graph (if active)
     if (tembDoubleDimerActive && tembDoubleDimerConfig1.length > 0 && tembDoubleDimerConfig2.length > 0) {
-      const N = currentSimulationN;
-
-      // Offset to align domino coords with T-graph face indices
-      // Found empirically: X=0, Y=-2 works for various n values
-      const xOffset = 0;
-      const yOffset = -2;
-
-      // Map Aztec diamond vertex (unit square center) to T-graph face lower-left corner
-      function aztecVertexToFace(vx, vy) {
-        const i = Math.floor(Math.round(vx + xOffset) / 2);
-        const j = Math.floor(Math.round(vy + yOffset) / 2);
-        return `${i},${j}`;
-      }
-
-      // Extract the two unit square centers covered by a domino
-      function dominoToFaces(d) {
-        const faces = [];
-        if (d.w > d.h) {
-          const cy = d.y + d.h / 2;
-          const cx1 = d.x + d.w / 4;
-          const cx2 = d.x + 3 * d.w / 4;
-          faces.push(aztecVertexToFace(cx1, cy));
-          faces.push(aztecVertexToFace(cx2, cy));
-        } else {
-          const cx = d.x + d.w / 2;
-          const cy1 = d.y + d.h / 4;
-          const cy2 = d.y + 3 * d.h / 4;
-          faces.push(aztecVertexToFace(cx, cy1));
-          faces.push(aztecVertexToFace(cx, cy2));
-        }
-        return faces;
-      }
-
-      // Create domino key for edge identification
-      function dominoKey(d) {
-        return `${d.x},${d.y},${d.w},${d.h}`;
-      }
-
-      // Build domino (edge) sets for both configurations
-      const dominoSet1 = new Map();
-      const dominoSet2 = new Map();
-      for (const d of tembDoubleDimerConfig1) {
-        dominoSet1.set(dominoKey(d), d);
-      }
-      for (const d of tembDoubleDimerConfig2) {
-        dominoSet2.set(dominoKey(d), d);
-      }
-
-      // Check view mode: single (config1 only) or double (XOR)
-      const viewMode = document.getElementById('dd-view-mode')?.value || 'double';
-      let dominosToDraw;
-
-      let doubleDominoes = [];  // edges appearing in both configs
-      if (viewMode === 'single') {
-        dominosToDraw = tembDoubleDimerConfig1;
-      } else {
-        // XOR: dominoes in exactly one configuration (symmetric difference)
-        const xorDominoes = [];
-        for (const [key, d] of dominoSet1) {
-          if (dominoSet2.has(key)) {
-            doubleDominoes.push(d);  // in both configs
-          } else {
-            xorDominoes.push(d);
-          }
-        }
-        for (const [key, d] of dominoSet2) {
-          if (!dominoSet1.has(key)) {
-            xorDominoes.push(d);
-          }
-        }
-        dominosToDraw = xorDominoes;
-      }
+      const { dominosToDraw, doubleDominoes } = getTembDimers();
 
       // Get face center from dual embedding
       // faceKey is "i,j" but dualEmbedding uses "q:i,j" for quads
@@ -11993,7 +10323,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
   // Export OBJ (3D model with all faces, double-sided)
   function exportOBJ() {
-    const n = parseInt(document.getElementById('n-input').value) || 6;
+    const n = currentSimulationN;
     const finalK = Math.max(0, n - 2);
 
     if (!wasmReady || !getTembeddingLevelJSON || !getOrigamiLevelJSON) {
@@ -12242,7 +10572,7 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       const offCanvas = document.createElement('canvas');
       offCanvas.width = gifWidth;
       offCanvas.height = gifHeight;
-      const offCtx = offCanvas.getContext('2d');
+      const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
 
       // Initialize GIF encoder
       const gif = new GIF({
@@ -12253,43 +10583,14 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         workerScript: '/js/gif.worker.js'
       });
 
-      // Save current state
-      const savedN = currentSimulationN;
-
-      // Calculate actual max n that will be rendered (accounting for skip)
+      // Generate one environment and keep its entire trajectory local.
+      // Export cannot invalidate the live graph, step history or weights.
       const actualMaxN = minN + Math.floor((maxN - minN) / skipCount) * skipCount;
-
-      // IMPORTANT: Initialize graph ONCE for actualMaxN, apply weights, fold, then compute all levels
-      // This ensures random weights are consistent across all frames
-      progressEl.textContent = `Initializing for n=${actualMaxN}...`;
-      await new Promise(r => setTimeout(r, 10));
-
-      initAztecGraph(actualMaxN);
-      applyMasterWeightsToGeometry(actualMaxN);
-      clearTembLevels();
-      clearParsedLevelCaches();
-
-      // Run folding for non-uniform weights (once for the full graph)
-      const preset = document.getElementById('weight-preset-select').value;
-      if (preset !== 'all-ones' && preset !== 'uniform') {
-        progressEl.textContent = `Folding...`;
-        await new Promise(r => setTimeout(r, 10));
-        while (canAztecStepDown()) {
-          aztecGraphStepDown();
-        }
-        while (canAztecStepUp()) {
-          aztecGraphStepUp();
-        }
-      }
-
-      // Compute ALL T-embedding levels up to maxK = actualMaxN - 2
-      progressEl.textContent = `Computing T-embedding levels...`;
-      await new Promise(r => setTimeout(r, 10));
-      const maxK = Math.max(0, actualMaxN - 2);
-      for (let k = 0; k <= maxK; k++) {
-        let ptr = getTembeddingLevelJSON(k);
-        freeString(ptr);
-      }
+      const { mode, params } = getCurrentWeightParams();
+      progressEl.textContent = 'Computing T-embedding levels...';
+      await delay(10);
+      const weights = generateWeights(actualMaxN, mode, params);
+      const levels = computeTembGrid(actualMaxN, weights, true);
 
       // Now render frames for each requested n value
       for (let n = minN; n <= actualMaxN; n += skipCount) {
@@ -12304,253 +10605,26 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         offCtx.fillRect(0, 0, gifWidth, gifHeight);
 
         // Get T-embedding data for this frame's level
-        let ptr = getTembeddingLevelJSON(frameK);
-        let json = Module.UTF8ToString(ptr);
-        freeString(ptr);
-        let data;
-        try {
-          data = JSON.parse(json);
-        } catch (e) {
-          continue;
-        }
-
-        if (!data.vertices || data.vertices.length === 0) continue;
-
-        const k = data.k;
-
-        // Build vertex map
-        const vertexMap = new Map();
-        for (const v of data.vertices) {
-          vertexMap.set(`${v.i},${v.j}`, v);
-        }
-
-        // Compute bounds
-        let minRe = Infinity, maxRe = -Infinity;
-        let minIm = Infinity, maxIm = -Infinity;
-        for (const v of data.vertices) {
-          minRe = Math.min(minRe, v.re);
-          maxRe = Math.max(maxRe, v.re);
-          minIm = Math.min(minIm, v.im);
-          maxIm = Math.max(maxIm, v.im);
-        }
-
-        const padding = 40;
-        const rangeRe = maxRe - minRe || 1;
-        const rangeIm = maxIm - minIm || 1;
-        const scale = Math.min(
-          (gifWidth - 2 * padding) / rangeRe,
-          (gifHeight - 2 * padding) / rangeIm
-        );
-
-        const centerX = gifWidth / 2;
-        const centerY = gifHeight / 2;
-        const centerRe = (minRe + maxRe) / 2;
-        const centerIm = (minIm + maxIm) / 2;
-
-        // Transform: T-embedding coords -> canvas pixels
-        function toCanvas(re, im) {
-          return {
-            x: centerX + (re - centerRe) * scale,
-            y: centerY - (im - centerIm) * scale
-          };
-        }
-
-        const uniformEdgeWidth = Math.max(edgeThickness, scale / 300 * edgeThickness);
-
-        // Draw checkerboard if enabled (before edges so it's behind)
+        const start = tembLevelOffset(frameK);
+        const frame = makeGrid(frameK, levels.subarray(start, start + tembLevelSize(frameK)));
+        const { centerRe, centerIm, rangeRe, rangeIm } = gridBounds(frame, false);
+        const scale = Math.min((gifWidth - 80)/rangeRe, (gifHeight - 80)/rangeIm);
+        const view = {
+          width: gifWidth, height: gifHeight, centerX: gifWidth/2, centerY: gifHeight/2,
+          centerRe, centerIm, scale
+        };
+        const xy = projectGrid(frame, view, 'screen');
+        const width = Math.max(edgeThickness, scale / 300 * edgeThickness);
         if (showCheckerboard) {
-          const fillColor = 'rgba(0, 0, 0, 0.3)';
-
-          const tips = {
-            right: vertexMap.get(`${k+1},0`),
-            left: vertexMap.get(`${-(k+1)},0`),
-            top: vertexMap.get(`0,${k+1}`),
-            bottom: vertexMap.get(`0,${-(k+1)}`)
-          };
-
-          // Interior faces: quadrilaterals and triangles
-          const allFaces = [];
-          for (let fi = -k; fi <= k; fi++) {
-            for (let fj = -k; fj <= k; fj++) {
-              const corners = [];
-              const isInterior = [
-                Math.abs(fi) + Math.abs(fj) <= k,
-                Math.abs(fi+1) + Math.abs(fj) <= k,
-                Math.abs(fi+1) + Math.abs(fj+1) <= k,
-                Math.abs(fi) + Math.abs(fj+1) <= k
-              ];
-              const verts = [
-                vertexMap.get(`${fi},${fj}`),
-                vertexMap.get(`${fi+1},${fj}`),
-                vertexMap.get(`${fi+1},${fj+1}`),
-                vertexMap.get(`${fi},${fj+1}`)
-              ];
-              for (let i = 0; i < 4; i++) {
-                if (isInterior[i] && verts[i]) corners.push(verts[i]);
-              }
-              if (corners.length >= 3) {
-                allFaces.push({
-                  corners: corners,
-                  parity: (fi + fj + n) % 2
-                });
-              }
-            }
-          }
-
-          // 4 boundary faces: large polygons
-          if (tips.right && tips.top) {
-            const neCorners = [tips.right, tips.top];
-            for (let s = 0; s <= k; s++) {
-              const v = vertexMap.get(`${s},${k-s}`);
-              if (v) neCorners.push(v);
-            }
-            allFaces.push({ corners: neCorners, parity: (k + n) % 2 });
-          }
-
-          if (tips.top && tips.left) {
-            const nwCorners = [tips.top, tips.left];
-            for (let s = 0; s <= k; s++) {
-              const v = vertexMap.get(`${-k+s},${s}`);
-              if (v) nwCorners.push(v);
-            }
-            allFaces.push({ corners: nwCorners, parity: (k + 1 + n) % 2 });
-          }
-
-          if (tips.left && tips.bottom) {
-            const swCorners = [tips.left, tips.bottom];
-            for (let s = 0; s <= k; s++) {
-              const v = vertexMap.get(`${-s},${-k+s}`);
-              if (v) swCorners.push(v);
-            }
-            allFaces.push({ corners: swCorners, parity: (k + n) % 2 });
-          }
-
-          if (tips.bottom && tips.right) {
-            const seCorners = [tips.bottom, tips.right];
-            for (let s = 0; s <= k; s++) {
-              const v = vertexMap.get(`${k-s},${-s}`);
-              if (v) seCorners.push(v);
-            }
-            allFaces.push({ corners: seCorners, parity: (k + 1 + n) % 2 });
-          }
-
-          // Draw all faces with parity 1
-          for (const face of allFaces) {
-            if (face.parity === 1) {
-              const sc = face.corners.map(v => toCanvas(v.re, v.im));
-              offCtx.fillStyle = fillColor;
-              offCtx.beginPath();
-              offCtx.moveTo(sc[0].x, sc[0].y);
-              for (let i = 1; i < sc.length; i++) {
-                offCtx.lineTo(sc[i].x, sc[i].y);
-              }
-              offCtx.closePath();
-              offCtx.fill();
-            }
-          }
+          shadeGrid(offCtx, frame, xy, n, 1, 'rgba(0, 0, 0, 0.3)');
+          shadeBoundary(offCtx, frame, xy, n);
         }
-
-        // Helper to draw edge
-        function drawEdge(i1, j1, i2, j2, color) {
-          const v1 = vertexMap.get(`${i1},${j1}`);
-          const v2 = vertexMap.get(`${i2},${j2}`);
-          if (v1 && v2) {
-            const p1 = toCanvas(v1.re, v1.im);
-            const p2 = toCanvas(v2.re, v2.im);
-            offCtx.strokeStyle = color;
-            offCtx.beginPath();
-            offCtx.moveTo(p1.x, p1.y);
-            offCtx.lineTo(p2.x, p2.y);
-            offCtx.stroke();
-          }
+        drawGridEdges(offCtx, frame, xy, view, '#333', width);
+        if (showOrigami) {
+          const origami = projectGrid(frame, view, 'overlay', 2);
+          drawGridEdges(offCtx, frame, origami, view, 'rgba(41, 98, 255, 0.5)', width * 0.7, true);
         }
-
-        // Draw T-embedding edges
-        offCtx.lineWidth = uniformEdgeWidth;
-        for (const v of data.vertices) {
-          const i = v.i, j = v.j;
-          const absSum = Math.abs(i) + Math.abs(j);
-          if (vertexMap.has(`${i+1},${j}`)) {
-            const nAbsSum = Math.abs(i+1) + Math.abs(j);
-            if (absSum <= k && nAbsSum <= k) drawEdge(i, j, i+1, j, '#333');
-          }
-          if (vertexMap.has(`${i},${j+1}`)) {
-            const nAbsSum = Math.abs(i) + Math.abs(j+1);
-            if (absSum <= k && nAbsSum <= k) drawEdge(i, j, i, j+1, '#333');
-          }
-        }
-
-        // Boundary edges
-        drawEdge(k+1, 0, 0, k+1, '#333');
-        drawEdge(0, k+1, -(k+1), 0, '#333');
-        drawEdge(-(k+1), 0, 0, -(k+1), '#333');
-        drawEdge(0, -(k+1), k+1, 0, '#333');
-        drawEdge(k+1, 0, k, 0, '#333');
-        drawEdge(-(k+1), 0, -k, 0, '#333');
-        drawEdge(0, k+1, 0, k, '#333');
-        drawEdge(0, -(k+1), 0, -k, '#333');
-
-        // Diagonal boundary edges
-        for (let s = 0; s < k; s++) {
-          drawEdge(k-s, s, k-s-1, s+1, '#333');
-          drawEdge(-s, k-s, -(s+1), k-s-1, '#333');
-          drawEdge(-(k-s), -s, -(k-s-1), -(s+1), '#333');
-          drawEdge(s, -(k-s), s+1, -(k-s-1), '#333');
-        }
-
-        // Draw origami if enabled
-        if (showOrigami && getOrigamiLevelJSON) {
-          ptr = getOrigamiLevelJSON(frameK);
-          json = Module.UTF8ToString(ptr);
-          freeString(ptr);
-          let origamiData;
-          try { origamiData = JSON.parse(json); } catch (e) { origamiData = null; }
-
-          if (origamiData && origamiData.vertices && origamiData.vertices.length > 0) {
-            const origamiMap = new Map();
-            for (const v of origamiData.vertices) {
-              origamiMap.set(`${v.i},${v.j}`, v);
-            }
-
-            function drawOrigamiEdge(i1, j1, i2, j2) {
-              const v1 = origamiMap.get(`${i1},${j1}`);
-              const v2 = origamiMap.get(`${i2},${j2}`);
-              if (v1 && v2) {
-                const p1 = toCanvas(v1.re, v1.im);
-                const p2 = toCanvas(v2.re, v2.im);
-                offCtx.beginPath();
-                offCtx.moveTo(p1.x, p1.y);
-                offCtx.lineTo(p2.x, p2.y);
-                offCtx.stroke();
-              }
-            }
-
-            offCtx.strokeStyle = 'rgba(41, 98, 255, 0.5)';
-            offCtx.lineWidth = uniformEdgeWidth * 0.7;
-            for (const v of origamiData.vertices) {
-              const i = v.i, j = v.j;
-              const absSum = Math.abs(i) + Math.abs(j);
-              if (origamiMap.has(`${i+1},${j}`)) {
-                const nAbsSum = Math.abs(i+1) + Math.abs(j);
-                if (absSum <= k && nAbsSum <= k) drawOrigamiEdge(i, j, i+1, j);
-              }
-              if (origamiMap.has(`${i},${j+1}`)) {
-                const nAbsSum = Math.abs(i) + Math.abs(j+1);
-                if (absSum <= k && nAbsSum <= k) drawOrigamiEdge(i, j, i, j+1);
-              }
-            }
-          }
-        }
-
-        // Draw vertices
-        offCtx.fillStyle = '#333';
-        const radius = Math.max(vertexSize, scale / 800 * vertexSize);
-        for (const v of data.vertices) {
-          const p = toCanvas(v.re, v.im);
-          offCtx.beginPath();
-          offCtx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
-          offCtx.fill();
-        }
+        drawGridVertices(offCtx, xy, view, '#333', Math.max(vertexSize, scale / 800 * vertexSize));
 
         // Draw n label (if enabled)
         if (showNLabel) {
@@ -12603,11 +10677,6 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         link.href = URL.createObjectURL(blob);
         link.click();
         URL.revokeObjectURL(link.href);
-
-        // Restore state
-        initAztecGraph(savedN);
-        currentSimulationN = savedN;
-        clearParsedLevelCaches();
 
         progressEl.style.display = 'none';
         gifBtn.disabled = false;
@@ -12664,7 +10733,9 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   });
   document.getElementById('recompute-mathematica-btn').addEventListener('click', function() {
     clearTembLevels();  // Clear T-embedding cache to force recomputation
-    clearParsedLevelCaches();
+    stepLevels.clear();
+    finalGrid = null;
+    finalGrid = getGrid(maxK);
     renderStepwiseTemb();  // Recompute T from stored face weights
     updateMathematicaOutput();
     updateVerifyOutput();
@@ -12672,8 +10743,17 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     setTimeout(() => { this.textContent = 'Recompute'; }, 1000);
   });
 
+  document.getElementById('stepwise-section').addEventListener('toggle', function() {
+    if (this.open) {
+      renderStepwiseTemb();
+      renderAztecGraph();
+    }
+  });
+
   // Resize handler
   window.addEventListener('resize', () => {
+    requestMainFrame();
+    requestTgraphFrame();
     renderStepwiseTemb();
     renderAztecGraph();
   });
@@ -12832,24 +10912,17 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
         status.textContent = `Running n=${n}...`;
         await delay(50);  // Yield to UI
 
-        // Set n and run full computation
-        document.getElementById('n-input').value = n;
-        setN(n);
-
-        // Generate graph with current weight selection
-        generateAztecGraph(n);
-
-        // Run all reduction steps
-        while (canAztecStepDown()) {
-          aztecGraphStepDown();
-        }
-        while (canAztecStepUp()) {
-          aztecGraphStepUp();
-        }
-
-        // Get compute time in nanoseconds for more readable constant
-        const timeMs = getComputeTimeMs();
-        const timeNs = timeMs * 1e6;
+        // Use the live preset without disturbing the displayed graph.
+        // Batch sub-millisecond cases to reduce clock quantization.
+        const { mode, params } = getCurrentWeightParams();
+        const weights = generateWeights(n, mode, params);
+        const start = performance.now();
+        let runs = 0;
+        do {
+          computeTembGrid(n, weights);
+          runs++;
+        } while (performance.now() - start < 5 && runs < 500);
+        const timeNs = (performance.now() - start) * 1e6 / runs;
         results.push({ n, time: timeNs });
 
         // Update plot

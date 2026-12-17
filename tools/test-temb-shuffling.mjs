@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
+import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -215,13 +216,85 @@ function allocateWeights(module, weights) {
 function assertDominoCount(dominoes, n, label) {
   assert(Array.isArray(dominoes), `${label} should return an array of dominoes`);
   assert(dominoes.length === n * (n + 1), `${label} should return ${n * (n + 1)} dominoes for N=${n}, got ${dominoes.length}`);
+  const occupied = new Uint8Array(4 * n * n);
   for (const domino of dominoes) {
     assert(Number.isFinite(domino.x), `${label} domino x coordinate should be numeric`);
     assert(Number.isFinite(domino.y), `${label} domino y coordinate should be numeric`);
     assert(Number.isFinite(domino.w) && domino.w > 0, `${label} domino width should be positive`);
     assert(Number.isFinite(domino.h) && domino.h > 0, `${label} domino height should be positive`);
+    const { x, y, w, h } = domino;
+    assert((w === 4 && h === 2) || (w === 2 && h === 4), "expected a domino");
+    assert(x % 2 === 0 && y % 2 === 0, "expected integral lattice coordinates");
+    for (let i = x/2; i < (x+w)/2; i++) {
+      for (let j = y/2 - 1; j < (y+h)/2 - 1; j++) {
+        assert(Math.abs(i+0.5) + Math.abs(j+0.5) <= n, "domino outside diamond");
+        assert(!occupied[(j+n)*2*n+i+n]++, "overlapping dominoes");
+      }
+    }
     assert(typeof domino.color === "string" && domino.color.length > 0, `${label} domino color should be present`);
   }
+}
+
+// Cross-check the dense kernel and every animation level against the
+// independent interactive graph reduction, including both lattice parities.
+async function checkEmbeddingGrid() {
+  const context = vm.createContext({
+    console, performance, TextDecoder, TextEncoder, URL, atob, btoa, setTimeout, clearTimeout,
+    window: {}, document: { currentScript: { src: "http://localhost/" } }
+  });
+  const bundle = shufflingBundlePath.replace("-shuffling.js", "-arbitrary-weights.js");
+  await new Promise((resolve, reject) => {
+    context.Module = { onRuntimeInitialized: resolve, onAbort: reject };
+    vm.runInContext(fs.readFileSync(bundle, "utf8"), context);
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, "js", "temb-grid.js"), "utf8"), context);
+  const m = context.Module;
+  for (const n of [1, 2, 3, 4, 5, 6, 9, 15, 16, 25]) {
+    const k = Math.max(0, n - 2);
+    const cells = createDeterministicWeights(n, 12483 + n);
+    const all = context.computeTembGrid(n, cells, true);
+    const final = context.computeTembGrid(n, cells);
+    assert(final.every((v, i) => v === all[all.length - final.length + i]), "final grid differs from GIF");
+
+    // The graph uses a 4n by 4n array indexed by doubled edge midpoints.
+    m._setN(n);
+    m._generateAztecGraph(n);
+    const ptr = m._malloc(16 * n * n * 8);
+    try {
+      let p = 0;
+      for (let a = 0; a < n; a++) {
+        for (let b = 0; b < n; b++) {
+          const x = a + b - n + 1, y = a - b;
+          const center = ptr / 8 + 2 * (x + n) + 8 * n * (y + n);
+          for (const side of [-4*n, 1, 4*n, -1]) m.HEAPF64[center + side] = cells[p++];
+        }
+      }
+      m._applyExternalWeights(ptr, 16 * n * n);
+    } finally {
+      m._free(ptr);
+    }
+    while (m._canAztecStepDown()) m._aztecGraphStepDown();
+    while (m._canAztecStepUp()) m._aztecGraphStepUp();
+    for (let level = k; level >= 0; level--) {
+      const offset = context.tembLevelOffset(level);
+      const start = m._getGraphLevelData(level) / 8;
+      for (let i = 0; i < context.tembLevelSize(level); i++) {
+        const ref = m.HEAPF64[start + i];
+        assert(Math.abs(all[offset + i] - ref) < 1e-10 * (1 + Math.abs(ref)),
+          `grid differs from graph at N=${n}, level ${level}, component ${i}`);
+      }
+    }
+    const uniform = context.computeTembGrid(n, null);
+    const ones = context.computeTembGrid(n, cells.fill(1));
+    assert(uniform.every((v, i) => Math.abs(v - ones[i]) < 1e-10), "uniform fold shortcut differs");
+  }
+
+  // Cross the checkpoint threshold with a known answer. The shortcut never
+  // folds, whereas the explicit array must replay the upper range.
+  const n = 340;
+  const uniform = context.computeTembGrid(n, null);
+  const replayed = context.computeTembGrid(n, new Float64Array(4*n*n).fill(1));
+  assert(uniform.every((v, i) => Math.abs(v - replayed[i]) < 1e-10), "checkpoint replay differs");
 }
 
 async function runStandaloneWasmSmoke() {
@@ -255,6 +328,27 @@ async function runStandaloneWasmSmoke() {
     sawIndependentConfigurations,
     "simulateAztecDoubleDimer should not accidentally return identical configurations for generic random weights"
   );
+
+  // In order one the two products directly determine orientation. Literal
+  // zero and an extremely small positive entry must remain distinguishable.
+  for (const [a, b] of [[1, 0], [1e-305, 0], [1e-180, 1e-290], [1e305, 1e170]]) {
+    for (const horizontal of [true, false]) {
+      const weights = new Float64Array(horizontal ? [a, b, b, a] : [b, a, a, b]);
+      const sample = await callWeightedSampler(module, simulateAztecWithWeightMatrix, 1, weights);
+      assert(sample.length === 2 && sample.every(d => (d.w > d.h) === horizontal),
+        "extreme creation odds should select the dominant orientation");
+    }
+  }
+
+  // These spreads used to produce zero or infinite creation denominators.
+  const n = 48;
+  const base = createDeterministicWeights(n, 0x1badcafe);
+  for (const spread of [50, 650, 0]) {
+    const weights = base.map(v => spread ? Math.exp(spread * (v - 1.55) / 1.2) : Number(v > 1));
+    const pair = await callWeightedSampler(module, simulateAztecDoubleDimer, n, weights);
+    assertDominoCount(pair.config1, n, "extreme first sample");
+    assertDominoCount(pair.config2, n, "extreme second sample");
+  }
 
   const invalidNWeights = createDeterministicWeights(1, 0xabcdef01);
   const invalidNPtr = allocateWeights(module, invalidNWeights);
@@ -1047,6 +1141,37 @@ async function runBrowserSmoke() {
     assert(!/will appear/i.test(collateralSmoke.verificationText), "Mathematica verification section should be populated");
     assert(collateralSmoke.errors.length === 0, `collateral T-embedding smoke should not report browser errors: ${collateralSmoke.errors.join("; ")}`);
 
+    // Both Gamma presets used to intermittently abort on the same seeds.
+    // Exercise the page's packed decoder and both configurations, as well
+    // as the worker-sized main calculation.
+    const stress = await evaluate(client, `(async () => {
+      const select = document.getElementById("weight-preset-select");
+      const previous = select.value;
+      const cases = [];
+      for (const preset of ["random-gamma", "gamma-periodic-2x2"]) {
+        select.value = preset;
+        select.dispatchEvent(new Event("change"));
+        const run = await window.tembShuffledSamplerBenchmark({
+          cases: [{ n: 200, doubleDimer: true }], restore: false
+        });
+        const { dominoes, dominoes2 } = window.tembSample2DRenderer;
+        ${assert.toString()}
+        ${assertDominoCount.toString()}
+        assertDominoCount(dominoes, 200, preset + " first");
+        assertDominoCount(dominoes2, 200, preset + " second");
+        cases.push(run.cases[0].status === "ok");
+      }
+      document.getElementById("n-input").value = 120;
+      const button = document.getElementById("compute-btn");
+      button.click();
+      while (button.disabled) await new Promise(resolve => setTimeout(resolve, 10));
+      select.value = previous;
+      select.dispatchEvent(new Event("change"));
+      return { cases, time: document.getElementById("compute-time").textContent };
+    })()`, 120000);
+    assert(stress.cases.every(Boolean), "Gamma presets should return complete disjoint packed tilings");
+    assert(/^[0-9]+\.[0-9]{2}s$/.test(stress.time), "large Gamma T-embedding should compute");
+
     if (process.env.TEMB_SHUFFLED_BENCHMARK === "1") {
       const benchmark = await evaluate(client, `window.tembShuffledSamplerBenchmark({ stopOnError: false, restore: true })`, 900000);
       console.log("TEMB_SHUFFLED_BENCHMARK_JSON=" + JSON.stringify(benchmark));
@@ -1054,12 +1179,13 @@ async function runBrowserSmoke() {
   } finally {
     await shutdownBrowser(client, chrome);
     server.close();
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
 checkShufflingSourceAndBundle();
 checkPageSource();
+await checkEmbeddingGrid();
 await runStandaloneWasmSmoke();
 await runBrowserSmoke();
 console.log("T-embedding shuffling smoke test passed.");
