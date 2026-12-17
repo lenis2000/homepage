@@ -1,12 +1,12 @@
 /*
 THREADED BUILD - Requires COOP/COEP headers for SharedArrayBuffer
 
-emcc 2025-11-28-ultimate-lozenge-threaded.cpp -o 2025-11-28-ultimate-lozenge-threaded.js \
+em++ 2025-11-28-ultimate-lozenge-threaded.cpp -o 2025-11-28-ultimate-lozenge-threaded.js \
   -s WASM=1 \
   -pthread \
   -s PTHREAD_POOL_SIZE=4 \
   -s SHARED_MEMORY=1 \
-  -s "EXPORTED_FUNCTIONS=['_initFromTriangles','_performGlauberSteps','_exportDimers','_getTotalSteps','_getFlipCount','_getAcceptRate','_setQBias','_getQBias','_setPeriodicQBias','_setPeriodicK','_setUsePeriodicWeights','_setUseRandomSweeps','_getUseRandomSweeps','_freeString','_runCFTP','_initCFTP','_stepCFTP','_finalizeCFTP','_exportCFTPMaxDimers','_exportCFTPMinDimers','_repairRegion','_setDimers','_getHoleCount','_getAllHolesInfo','_adjustHoleWindingExport','_setHoleBaseHeight','_recomputeHoleInfo','_getVerticalCutInfo','_getHardwareConcurrency','_initFluctuationsCFTP','_stepFluctuationsCFTP','_getFluctuationsResult','_exportFluctuationSample','_getRawGridData','_getGridBounds','_getCFTPMinGridData','_getCFTPMaxGridData','_loadDimersForLoops','_detectLoopSizes','_filterLoopsBySize','_malloc','_free']" \
+  -s "EXPORTED_FUNCTIONS=['_initFromTriangles','_performGlauberSteps','_exportDimers','_exportGeometry','_getDimerTypes','_getTotalSteps','_getFlipCount','_getAcceptRate','_setQBias','_getQBias','_setPeriodicQBias','_setPeriodicK','_setUsePeriodicWeights','_setUseRandomSweeps','_getUseRandomSweeps','_freeString','_runCFTP','_initCFTP','_stepCFTP','_finalizeCFTP','_exportCFTPMaxDimers','_exportCFTPMinDimers','_repairRegion','_setDimers','_getHoleCount','_getAllHolesInfo','_adjustHoleWindingExport','_setHoleBaseHeight','_recomputeHoleInfo','_getVerticalCutInfo','_getHardwareConcurrency','_initFluctuationsCFTP','_stepFluctuationsCFTP','_getFluctuationsResult','_exportFluctuationSample','_getRawGridData','_getGridBounds','_getCFTPMinGridData','_getCFTPMaxGridData','_loadDimersForLoops','_detectLoopSizes','_filterLoopsBySize','_malloc','_free']" \
   -s "EXPORTED_RUNTIME_METHODS=['ccall','cwrap','UTF8ToString','setValue','getValue','lengthBytesUTF8','stringToUTF8']" \
   -s ALLOW_MEMORY_GROWTH=1 \
   -s INITIAL_MEMORY=32MB \
@@ -18,14 +18,16 @@ mv 2025-11-28-ultimate-lozenge-threaded.js ../../js/
 
 Ultimate Lozenge Tiling Sampler - THREADED VERSION
 - Arbitrary topology support (holes, disconnected regions)
-- Dinic's Max Flow algorithm for robust perfect matching initialization
+- Hopcroft-Karp matching for initialization, Dinic's flow for winding changes
 - User-drawn triangular lattice regions
 - Glauber dynamics and CFTP for sampling
 - PARALLEL: CFTP chains, Fluctuations (Glauber is sequential)
 - Requires SharedArrayBuffer (COOP/COEP HTTP headers)
 */
 
+#include "lozenge-matching.h"
 #include <emscripten.h>
+#include <array>
 #include <cstdio>
 #include <vector>
 #include <unordered_map>
@@ -177,6 +179,7 @@ struct Triangle {
     double cx, cy;
 };
 
+TriangleMatching initialMatching;
 std::vector<Triangle> blackTriangles;
 std::vector<Triangle> whiteTriangles;
 std::unordered_map<long long, int> blackMap;
@@ -373,30 +376,26 @@ std::vector<std::vector<Vertex>> computedBoundaries;
 void computeBoundary() {
     computedBoundaries.clear();
 
-    // Collect all triangle edges with count
-    std::map<Edge, int> edgeCount;
-
-    // Black triangles R(n,j): vertices (n,j), (n,j-1), (n+1,j-1)
-    for (const auto& bt : blackTriangles) {
-        Vertex v1 = getVertex(bt.n, bt.j);
-        Vertex v2 = getVertex(bt.n, bt.j - 1);
-        Vertex v3 = getVertex(bt.n + 1, bt.j - 1);
-        edgeCount[makeOrderedEdge(v1, v2)]++;
-        edgeCount[makeOrderedEdge(v2, v3)]++;
-        edgeCount[makeOrderedEdge(v3, v1)]++;
+    // An edge is exposed exactly when the opposite triangle is absent.
+    // Only order the exposed edges, preserving the loop traversal order.
+    std::set<Edge> boundaryEdges;
+    for (const auto& b : blackTriangles) {
+        const Vertex a = getVertex(b.n, b.j);
+        const Vertex c = getVertex(b.n, b.j - 1);
+        const Vertex d = getVertex(b.n + 1, b.j - 1);
+        if (!whiteMap.count(makeKey(b.n - 1, b.j))) boundaryEdges.insert(makeOrderedEdge(a, c));
+        if (!whiteMap.count(makeKey(b.n, b.j - 1))) boundaryEdges.insert(makeOrderedEdge(c, d));
+        if (!whiteMap.count(makeKey(b.n, b.j))) boundaryEdges.insert(makeOrderedEdge(d, a));
+    }
+    for (const auto& w : whiteTriangles) {
+        const Vertex a = getVertex(w.n, w.j);
+        const Vertex c = getVertex(w.n + 1, w.j);
+        const Vertex d = getVertex(w.n + 1, w.j - 1);
+        if (!blackMap.count(makeKey(w.n, w.j + 1))) boundaryEdges.insert(makeOrderedEdge(a, c));
+        if (!blackMap.count(makeKey(w.n + 1, w.j))) boundaryEdges.insert(makeOrderedEdge(c, d));
+        if (!blackMap.count(makeKey(w.n, w.j))) boundaryEdges.insert(makeOrderedEdge(d, a));
     }
 
-    // White triangles L(n,j): vertices (n,j), (n+1,j), (n+1,j-1)
-    for (const auto& wt : whiteTriangles) {
-        Vertex v1 = getVertex(wt.n, wt.j);
-        Vertex v2 = getVertex(wt.n + 1, wt.j);
-        Vertex v3 = getVertex(wt.n + 1, wt.j - 1);
-        edgeCount[makeOrderedEdge(v1, v2)]++;
-        edgeCount[makeOrderedEdge(v2, v3)]++;
-        edgeCount[makeOrderedEdge(v3, v1)]++;
-    }
-
-    // Boundary edges appear exactly once - store as directed edges
     // Use edge key for tracking which edges have been used
     auto toIntPair = [](const Vertex& v) {
         return std::make_pair((int)std::round(v.x * 1000), (int)std::round(v.y * 1000));
@@ -413,19 +412,12 @@ void computeBoundary() {
     std::map<IntPair, std::vector<IntPair>> adj;
     std::set<EdgeKey> unusedEdges;
 
-    for (const auto& [edge, count] : edgeCount) {
-        if (count == 1) {
-            auto p1 = toIntPair(edge.v1);
-            auto p2 = toIntPair(edge.v2);
-            adj[p1].push_back(p2);
-            adj[p2].push_back(p1);
-            // Store edge in canonical order
-            if (p1 < p2) {
-                unusedEdges.insert({p1, p2});
-            } else {
-                unusedEdges.insert({p2, p1});
-            }
-        }
+    for (const auto& edge : boundaryEdges) {
+        auto p1 = toIntPair(edge.v1);
+        auto p2 = toIntPair(edge.v2);
+        adj[p1].push_back(p2);
+        adj[p2].push_back(p1);
+        unusedEdges.insert({p1, p2});
     }
 
     if (adj.empty()) return;
@@ -786,13 +778,10 @@ void computeAllWindings() {
 void computeWindingBounds() {
     if (holes.empty()) return;
 
-    // Build cut for hole 0
-    buildCutForHole(0);
-
+    // The cut and current windings were computed together by the caller.
     // Min winding = 0, Max winding = number of cut edges
     holes[0].minWinding = 0;
     holes[0].maxWinding = (int)holeCutEdges.size();
-    holes[0].currentWinding = computeWindingForHole(0);
 }
 
 // ============================================================================
@@ -1738,7 +1727,7 @@ void coupledStep(GridState& lower, GridState& upper, uint64_t seed) {
 
 extern "C" {
 
-// Initialize from user-drawn triangles using Dinic's algorithm
+// Initialize from user-drawn triangles
 // Input: Flat int array [n, j, type, n, j, type, ...]
 // type: 1 = Black (right-facing), 2 = White (left-facing)
 EMSCRIPTEN_KEEPALIVE
@@ -1794,87 +1783,46 @@ char* initFromTriangles(int* data, int count) {
     gridStrideJ = (gridMaxJ - gridMinJ + 1);
     dimerGrid.assign((gridMaxN - gridMinN + 1) * gridStrideJ, -1);
 
-    // 3. Build Flow Network using Dinic's Algorithm
-    int numBlack = blackTriangles.size();
-    int numWhite = whiteTriangles.size();
-    int S = numBlack + numWhite;     // Source
-    int T = S + 1;                    // Sink
-
-    flowAdj.assign(T + 1, std::vector<FlowEdge>());
-    level.resize(T + 1);
-    ptr.resize(T + 1);
-
-    // Edges: Source -> Black triangles
-    for (int i = 0; i < numBlack; i++) {
-        add_flow_edge(S, i, 1);
-    }
-
-    // Edges: White triangles -> Sink
-    for (int i = 0; i < numWhite; i++) {
-        add_flow_edge(numBlack + i, T, 1);
-    }
-
-    // Edges: Black -> White neighbors
-    // Neighbors of Black(n,j) are White(n,j), White(n,j-1), White(n-1,j)
-    for (int i = 0; i < numBlack; i++) {
-        int bn = blackTriangles[i].n;
-        int bj = blackTriangles[i].j;
-
-        int neighbors[3][2] = {
-            {bn, bj},      // Type 0: diagonal
-            {bn, bj - 1},  // Type 1: bottom
-            {bn - 1, bj}   // Type 2: left vertical
-        };
-
-        for (int k = 0; k < 3; k++) {
-            long long key = makeKey(neighbors[k][0], neighbors[k][1]);
-            auto it = whiteMap.find(key);
-            if (it != whiteMap.end()) {
-                add_flow_edge(i, numBlack + it->second, 1);
-            }
+    // 3. Match opposite triangles in dimer type order.
+    const int numBlack = blackTriangles.size();
+    const int numWhite = whiteTriangles.size();
+    std::vector<std::array<int, 3>> neighbors(numBlack);
+    for (int i = 0; i < numBlack; ++i) {
+        const auto& b = blackTriangles[i];
+        for (int type = 0; type < 3; ++type) {
+            int wn, wj;
+            getWhiteFromType(b.n, b.j, type, wn, wj);
+            auto it = whiteMap.find(makeKey(wn, wj));
+            neighbors[i][type] = it == whiteMap.end() ? -1 : it->second;
         }
     }
+    const int maxFlow = initialMatching.solve(neighbors, numWhite);
+    const bool tileable = numBlack == numWhite && maxFlow == numBlack && numBlack > 0;
 
-    // 4. Run Dinic's Algorithm
-    int maxFlow = dinic(S, T);
-    bool tileable = (numBlack == numWhite && maxFlow == numBlack && numBlack > 0);
-
-    // 5. Extract matching and populate dimer grid
     if (tileable) {
-        for (int i = 0; i < numBlack; i++) {
-            for (const auto& e : flowAdj[i]) {
-                if (e.to >= numBlack && e.to < S && e.flow == 1) {
-                    int wIdx = e.to - numBlack;
-                    int type = getDimerType(blackTriangles[i].n, blackTriangles[i].j,
-                                          whiteTriangles[wIdx].n, whiteTriangles[wIdx].j);
-                    currentDimers.push_back({blackTriangles[i].n, blackTriangles[i].j,
-                                           whiteTriangles[wIdx].n, whiteTriangles[wIdx].j, type});
+        for (int i = 0; i < numBlack; ++i) {
+            const auto& b = blackTriangles[i];
+            const auto& w = whiteTriangles[initialMatching.whiteForBlack[i]];
+            const int type = getDimerType(b.n, b.j, w.n, w.j);
+            currentDimers.push_back({b.n, b.j, w.n, w.j, type});
+            dimerGrid[getGridIdx(b.n, b.j)] = static_cast<int8_t>(type);
+        }
 
-                    size_t idx = getGridIdx(blackTriangles[i].n, blackTriangles[i].j);
-                    if (idx < dimerGrid.size()) {
-                        dimerGrid[idx] = static_cast<int8_t>(type);
-                    }
-                    break;
-                }
+        // A byte per grid point deduplicates vertices. Scan in (n,j) order
+        // to preserve the Glauber sweep order of the old ordered set.
+        std::vector<uint8_t> vertices(dimerGrid.size());
+        for (const auto& b : blackTriangles) {
+            const size_t k = getGridIdx(b.n, b.j);
+            vertices[k] = vertices[k - 1] = vertices[k + gridStrideJ - 1] = 1;
+        }
+        for (const auto& w : whiteTriangles) {
+            const size_t k = getGridIdx(w.n, w.j);
+            vertices[k] = vertices[k + gridStrideJ] = vertices[k + gridStrideJ - 1] = 1;
+        }
+        for (int n = gridMinN; n <= gridMaxN; ++n) {
+            for (int j = gridMinJ; j <= gridMaxJ; ++j) {
+                if (vertices[getGridIdx(n, j)]) triangularVertices.push_back({n, j});
             }
-        }
-
-        // Build triangular vertices for Glauber dynamics
-        std::set<std::pair<int,int>> vertexSet;
-        for (const auto& bt : blackTriangles) {
-            // Black triangle R(n,j) has vertices (n,j), (n,j-1), (n+1,j-1)
-            vertexSet.insert({bt.n, bt.j});
-            vertexSet.insert({bt.n, bt.j - 1});
-            vertexSet.insert({bt.n + 1, bt.j - 1});
-        }
-        for (const auto& wt : whiteTriangles) {
-            // White triangle L(n,j) has vertices (n,j), (n+1,j), (n+1,j-1)
-            vertexSet.insert({wt.n, wt.j});
-            vertexSet.insert({wt.n + 1, wt.j});
-            vertexSet.insert({wt.n + 1, wt.j - 1});
-        }
-        for (const auto& [n, j] : vertexSet) {
-            triangularVertices.push_back({n, j});
         }
 
         // Initialize edge lookup table (idempotent - only runs once)
@@ -1899,13 +1847,9 @@ char* initFromTriangles(int* data, int count) {
         recomputeProbabilities();
     }
 
-    // 6. Compute boundary
+    // 4. Compute boundary, segments for length labels and hole windings.
     computeBoundary();
-
-    // 6.1. Compute boundary segments for length labels
     computeSegments();
-
-    // 6.5. Detect holes and compute winding numbers
     identifyHolesFromBoundaries();
     if (!holes.empty() && tileable) {
         buildCutForHole(0);
@@ -1917,7 +1861,7 @@ char* initFromTriangles(int* data, int count) {
         }
     }
 
-    // 7. Calculate initial volume
+    // 5. Calculate initial volume
     long long volume = 0;
     for (const auto& bt : blackTriangles) {
         size_t gridIdx = getGridIdx(bt.n, bt.j);
@@ -1926,7 +1870,7 @@ char* initFromTriangles(int* data, int count) {
         }
     }
 
-    // 8. Return JSON result
+    // 6. Return JSON result
     std::string json = "{\"status\":\"" + std::string(tileable ? "valid" : "invalid") + "\""
         ",\"flow\":" + std::to_string(maxFlow) +
         ",\"blackCount\":" + std::to_string(numBlack) +
@@ -1966,24 +1910,20 @@ char* performGlauberSteps(int numSteps) {
     return out;
 }
 
+// The page already has the triangle coordinates in input order. Transfer
+// just the orientations, one byte per black triangle. The caller frees them.
 EMSCRIPTEN_KEEPALIVE
-char* exportDimers() {
-    // Rebuild currentDimers from dimerGrid
-    currentDimers.clear();
-    for (const auto& bt : blackTriangles) {
-        if (bt.n >= gridMinN && bt.n <= gridMaxN && bt.j >= gridMinJ && bt.j <= gridMaxJ) {
-            size_t gridIdx = getGridIdx(bt.n, bt.j);
-            if (gridIdx < dimerGrid.size()) {
-                int8_t type = dimerGrid[gridIdx];
-                if (type != -1) {
-                    int whiteN, whiteJ;
-                    getWhiteFromType(bt.n, bt.j, type, whiteN, whiteJ);
-                    currentDimers.push_back({bt.n, bt.j, whiteN, whiteJ, type});
-                }
-            }
-        }
+int8_t* getDimerTypes() {
+    auto* types = static_cast<int8_t*>(malloc(blackTriangles.size()));
+    if (!types) return nullptr;
+    for (size_t i = 0; i < blackTriangles.size(); ++i) {
+        const auto& b = blackTriangles[i];
+        types[i] = dimerGrid[getGridIdx(b.n, b.j)];
     }
+    return types;
+}
 
+static std::string geometryJson() {
     // Export boundaries (array of arrays for multiple loops)
     std::string json = "{\"boundaries\":[";
     for (size_t b = 0; b < computedBoundaries.size(); b++) {
@@ -2014,7 +1954,37 @@ char* exportDimers() {
         json += "]";
     }
 
-    json += "],\"dimers\":[";
+    json += "]}";
+    return json;
+}
+
+EMSCRIPTEN_KEEPALIVE
+char* exportGeometry() {
+    return strdup(geometryJson().c_str());
+}
+
+// Full snapshot for region repair and other consumers of this WASM module.
+EMSCRIPTEN_KEEPALIVE
+char* exportDimers() {
+    // Rebuild currentDimers from dimerGrid
+    currentDimers.clear();
+    for (const auto& bt : blackTriangles) {
+        if (bt.n >= gridMinN && bt.n <= gridMaxN && bt.j >= gridMinJ && bt.j <= gridMaxJ) {
+            size_t gridIdx = getGridIdx(bt.n, bt.j);
+            if (gridIdx < dimerGrid.size()) {
+                int8_t type = dimerGrid[gridIdx];
+                if (type != -1) {
+                    int whiteN, whiteJ;
+                    getWhiteFromType(bt.n, bt.j, type, whiteN, whiteJ);
+                    currentDimers.push_back({bt.n, bt.j, whiteN, whiteJ, type});
+                }
+            }
+        }
+    }
+
+    std::string json = geometryJson();
+    json.pop_back(); // Append to the same object.
+    json += ",\"dimers\":[";
 
     // Export dimers
     for (size_t i = 0; i < currentDimers.size(); i++) {
@@ -2369,21 +2339,6 @@ char* repairRegion() {
 
     int numBlack = blackTriangles.size();
     int numWhite = whiteTriangles.size();
-    int S = numBlack + numWhite;
-
-    // Find which triangles are matched in the current max flow
-    std::unordered_set<int> matchedBlack;
-    std::unordered_set<int> matchedWhite;
-
-    for (int i = 0; i < numBlack; i++) {
-        for (const auto& e : flowAdj[i]) {
-            if (e.to >= numBlack && e.to < S && e.flow == 1) {
-                matchedBlack.insert(i);
-                matchedWhite.insert(e.to - numBlack);
-                break;
-            }
-        }
-    }
 
     // Use a set to track all triangles (existing + new) to avoid duplicates
     std::set<std::tuple<int,int,int>> triangleSet;
@@ -2398,7 +2353,7 @@ char* repairRegion() {
 
     // For each unmatched black triangle, add an exterior white neighbor
     for (int i = 0; i < numBlack; i++) {
-        if (matchedBlack.find(i) != matchedBlack.end()) continue;
+        if (initialMatching.whiteForBlack[i] >= 0) continue;
 
         int bn = blackTriangles[i].n;
         int bj = blackTriangles[i].j;
@@ -2425,7 +2380,7 @@ char* repairRegion() {
 
     // For each unmatched white triangle, add an exterior black neighbor
     for (int i = 0; i < numWhite; i++) {
-        if (matchedWhite.find(i) != matchedWhite.end()) continue;
+        if (initialMatching.blackForWhite[i] >= 0) continue;
 
         int wn = whiteTriangles[i].n;
         int wj = whiteTriangles[i].j;

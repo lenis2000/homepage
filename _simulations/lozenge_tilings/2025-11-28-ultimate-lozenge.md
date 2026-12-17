@@ -11,6 +11,8 @@ code:
     txt: 'Parallel sampler for uniform lozenge tilings'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/2025-11-28-ultimate-lozenge.cpp'
     txt: 'C++ code for the simulation (compiled to WebAssembly)'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/lozenge-matching.h'
+    txt: 'Bipartite matching for the initial tiling'
 a11y-description: "Full-featured interactive lozenge tiling generator. Draw arbitrary regions on a triangular grid or use presets like hexagons and letter shapes. Supports multiple rendering modes including 2D lozenge view, path view, dimer view, and 3D height function. Sampling methods include Glauber dynamics and coupling from the past, with options for periodic weights and export to PNG, PDF, SVG, and animated GIF."
 ---
 
@@ -3143,6 +3145,7 @@ function initLozengeApp() {
             this.blackTriangles = [];
             this.whiteTriangles = [];
             this.isValid = false;
+            this.vertexCount = 0;
 
             this.initFromTrianglesWasm = Module.cwrap('initFromTriangles', 'number', ['number', 'number']);
             this.performGlauberStepsWasm = Module.cwrap('performGlauberSteps', 'number', ['number']);
@@ -3209,41 +3212,52 @@ function initLozengeApp() {
         setUseRandomSweeps(use) { this.setUseRandomSweepsWasm(use ? 1 : 0); }
 
         initFromTriangles(trianglesMap) {
-            // Convert Map to flat array [n, j, type, n, j, type, ...]
-            const arr = [];
-            for (const [key, tri] of trianglesMap) {
-                arr.push(tri.n, tri.j, tri.type);
-            }
-
-            if (arr.length === 0) {
+            this.blackTriangles = [];
+            this.whiteTriangles = [];
+            this.boundaries = [];
+            this.segments = [];
+            this.dimers = [];
+            if (trianglesMap.size === 0) {
+                this.vertexCount = 0;
                 this.isValid = false;
-                this.boundaries = [];
-                this.dimers = [];
-                this.blackTriangles = [];
-                this.whiteTriangles = [];
                 return { status: 'empty', blackCount: 0, whiteCount: 0 };
             }
 
-            const dataPtr = Module._malloc(arr.length * 4);
-            // Write array to WASM memory using setValue
-            for (let i = 0; i < arr.length; i++) {
-                Module.setValue(dataPtr + i * 4, arr[i], 'i32');
+            // Write [n, j, type] triples directly into the input buffer.
+            const count = trianglesMap.size * 3;
+            const dataPtr = Module._malloc(count * 4);
+            let offset = dataPtr;
+            for (const tri of trianglesMap.values()) {
+                const black = tri.type === 1;
+                const center = black ? getRightTriangleCentroid(tri.n, tri.j) : getLeftTriangleCentroid(tri.n, tri.j);
+                const list = black ? this.blackTriangles : this.whiteTriangles;
+                list.push({ n: tri.n, j: tri.j, cx: center.x, cy: center.y });
+                Module.setValue(offset, tri.n, 'i32');
+                Module.setValue(offset + 4, tri.j, 'i32');
+                Module.setValue(offset + 8, tri.type, 'i32');
+                offset += 12;
             }
 
-            const ptr = this.initFromTrianglesWasm(dataPtr, arr.length);
+            const ptr = this.initFromTrianglesWasm(dataPtr, count);
             const jsonStr = Module.UTF8ToString(ptr);
             this.freeStringWasm(ptr);
             Module._free(dataPtr);
 
             const result = JSON.parse(jsonStr);
             this.isValid = result.status === 'valid';
+            this.vertexCount = result.vertexCount || 0;
             this.totalSteps = 0;
             this.flipCount = 0;
 
-            if (this.isValid) {
+            if (Module._exportGeometry) {
+                const geometryPtr = Module._exportGeometry();
+                const geometry = JSON.parse(Module.UTF8ToString(geometryPtr));
+                this.freeStringWasm(geometryPtr);
+                this.boundaries = geometry.boundaries;
+                this.segments = geometry.segments;
                 this.refreshDimers();
             } else {
-                this.dimers = [];
+                this.refreshRegion(); // Older cached WASM bundle.
             }
 
             return result;
@@ -3302,7 +3316,8 @@ function initLozengeApp() {
             this.freeStringWasm(ptr);
             const result = JSON.parse(jsonStr);
             this.isValid = result.status === 'valid';
-            this.refreshDimers();
+            this.vertexCount = result.vertexCount || 0;
+            this.refreshRegion(); // Repair changes the triangles inside WASM.
             return result;
         }
 
@@ -3331,6 +3346,21 @@ function initLozengeApp() {
         }
 
         refreshDimers() {
+            if (!this.isValid) return;
+            const ptr = Module._getDimerTypes?.();
+            if (!ptr) return this.refreshRegion();
+            const dimers = [];
+            for (let i = 0; i < this.blackTriangles.length; ++i) {
+                const { n, j } = this.blackTriangles[i];
+                const t = Module.getValue(ptr + i, 'i8');
+                if (t < 0) continue;
+                dimers.push({ bn: n, bj: j, wn: t === 2 ? n - 1 : n, wj: t === 1 ? j - 1 : j, t });
+            }
+            Module._free(ptr);
+            this.dimers = dimers;
+        }
+
+        refreshRegion() {
             const ptr = this.exportDimersWasm();
             const jsonStr = Module.UTF8ToString(ptr);
             this.freeStringWasm(ptr);
@@ -3604,11 +3634,9 @@ function initLozengeApp() {
 
         for (let dir = 0; dir < 6; dir++) {
             const [dn, dj] = directions[dir];
-            for (let step = 0; step < sideLengths[dir]; step++) {
-                boundary.push(getVertex(n, j));
-                n += dn;
-                j += dj;
-            }
+            boundary.push(getVertex(n, j));
+            n += dn * sideLengths[dir];
+            j += dj * sideLengths[dir];
         }
 
         return generateTrianglesInPolygon(boundary);
@@ -3695,120 +3723,49 @@ function initLozengeApp() {
         return endPos;
     }
 
-    // Scale mesh by scaling ALL boundaries (including holes) ensuring INTEGER LATTICE alignment
+    // Keep the original integer anchor at the center of the largest outline.
     function doubleMesh(triangles) {
-        if (triangles.size === 0) return new Map();
+        if (!triangles.size || !sim.boundaries.length) return triangles;
 
-        // 1. Safety Check: We need valid boundaries from the WASM engine
-        // The simulation MUST be valid (have boundaries) to be scaled.
-        if (!sim.boundaries || sim.boundaries.length === 0) {
-            console.warn('No valid boundary available. The shape must be valid (tilable) to be doubled.');
-            return triangles;
-        }
-
-        // 2. Topology Analysis: Distinguish Outer Boundary from Holes
-        // We assume the Outer Boundary is the one with the largest bounding box diagonal.
-        let outerIdx = 0;
-        let maxDiag = -1;
-
-        // Convert all boundaries from World (x,y) to Lattice (n,j) integers
-        const latticeBoundaries = sim.boundaries.map(b => b.map(v => worldToLattice(v.x, v.y)));
-
-        latticeBoundaries.forEach((b, i) => {
-            let mn = Infinity, mxn = -Infinity, mj = Infinity, mxj = -Infinity;
-            for(const v of b) {
-                mn = Math.min(mn, v.n); mxn = Math.max(mxn, v.n);
-                mj = Math.min(mj, v.j); mxj = Math.max(mxj, v.j);
+        let anchorN = 0, anchorJ = 0, maxDiag = -1;
+        for (const boundary of sim.boundaries) {
+            let minN = Infinity, maxN = -Infinity, minJ = Infinity, maxJ = -Infinity;
+            let sumN = 0, sumJ = 0;
+            for (const v of boundary) {
+                const { n, j } = worldToLattice(v.x, v.y);
+                minN = Math.min(minN, n); maxN = Math.max(maxN, n);
+                minJ = Math.min(minJ, j); maxJ = Math.max(maxJ, j);
+                sumN += n;
+                sumJ += j;
             }
-            const diag = (mxn - mn) ** 2 + (mxj - mj) ** 2;
+            const diag = (maxN - minN) ** 2 + (maxJ - minJ) ** 2;
             if (diag > maxDiag) {
                 maxDiag = diag;
-                outerIdx = i;
-            }
-        });
-
-        // 3. Integer Anchoring: Calculate the Scaling Origin
-        // CRITICAL: We calculate the centroid, but ROUND it to the nearest integer.
-        // This ensures that Integer + (Integer - Integer)*2 = Integer.
-        const outerLattice = latticeBoundaries[outerIdx];
-        let cenN = 0, cenJ = 0;
-        for (const v of outerLattice) { cenN += v.n; cenJ += v.j; }
-
-        const anchorN = Math.round(cenN / outerLattice.length);
-        const anchorJ = Math.round(cenJ / outerLattice.length);
-
-        // 4. Transformation: Scale all boundaries relative to the Anchor
-        const scaledBoundaries = latticeBoundaries.map(b => {
-             // Scale in Lattice Space, then convert to World Space for the point-in-poly check
-             return b.map(v => {
-                 // The scaling formula: New = Anchor + (Old - Anchor) * 2
-                 const newN = anchorN + (v.n - anchorN) * 2;
-                 const newJ = anchorJ + (v.j - anchorJ) * 2;
-                 return getVertex(newN, newJ);
-             });
-        });
-
-        const scaledOuter = scaledBoundaries[outerIdx];
-        const scaledHoles = scaledBoundaries.filter((_, i) => i !== outerIdx);
-
-        // 5. Rasterization: Fill the new geometry
-        // Determine the scan range (Bounding Box of the new scaled outer boundary)
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (const v of scaledOuter) {
-            minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
-            minY = Math.min(minY, v.y); maxY = Math.max(maxY, v.y);
-        }
-
-        const newTriangles = new Map();
-
-        // Add padding to ensuring we catch the jagged edges of the boundary
-        const searchMinN = Math.floor(minX) - 2;
-        const searchMaxN = Math.ceil(maxX) + 2;
-
-        // Heuristic for J range based on C++ slope constants
-        const nRange = searchMaxN - searchMinN;
-        const searchMinJ = Math.floor(minY / deltaC) - nRange - 5;
-        const searchMaxJ = Math.ceil(maxY / deltaC) + nRange + 5;
-
-        for (let n = searchMinN; n <= searchMaxN; n++) {
-            for (let j = searchMinJ; j <= searchMaxJ; j++) {
-
-                // --- Check Type 1 (Black/Right-Facing) ---
-                const rc = getRightTriangleCentroid(n, j);
-                if (pointInPolygonPreset(rc.x, rc.y, scaledOuter)) {
-                    // Inclusion Logic: Must be in Outer AND NOT in any Hole
-                    let inHole = false;
-                    for (const hole of scaledHoles) {
-                        if (pointInPolygonPreset(rc.x, rc.y, hole)) {
-                            inHole = true;
-                            break;
-                        }
-                    }
-                    if (!inHole) {
-                        const key = `${n},${j},1`;
-                        newTriangles.set(key, { n, j, type: 1 });
-                    }
-                }
-
-                // --- Check Type 2 (White/Left-Facing) ---
-                const lc = getLeftTriangleCentroid(n, j);
-                if (pointInPolygonPreset(lc.x, lc.y, scaledOuter)) {
-                    let inHole = false;
-                    for (const hole of scaledHoles) {
-                        if (pointInPolygonPreset(lc.x, lc.y, hole)) {
-                            inHole = true;
-                            break;
-                        }
-                    }
-                    if (!inHole) {
-                        const key = `${n},${j},2`;
-                        newTriangles.set(key, { n, j, type: 2 });
-                    }
-                }
+                anchorN = Math.round(sumN / boundary.length);
+                anchorJ = Math.round(sumJ / boundary.length);
             }
         }
 
-        return newTriangles;
+        // Each doubled triangle has three corners of its original type and
+        // one inverted center. Missing triangles (including holes) stay missing.
+        const children = [];
+        for (const tri of triangles.values()) {
+            const n = 2 * tri.n - anchorN;
+            const j = 2 * tri.j - anchorJ;
+            const type = tri.type;
+            children.push({ n, j, type }, { n: n + 1, j: j - 1, type });
+            if (type === 1) {
+                children.push({ n, j: j - 1, type: 1 }, { n, j: j - 1, type: 2 });
+            } else {
+                children.push({ n: n + 1, j, type: 1 }, { n: n + 1, j, type: 2 });
+            }
+        }
+
+        // Match the old scan order: the initial matching depends on it.
+        children.sort((a, b) => a.n - b.n || a.j - b.j || a.type - b.type);
+        const result = new Map();
+        for (const tri of children) result.set(`${tri.n},${tri.j},${tri.type}`, tri);
+        return result;
     }
 
     // Scale mesh DOWN using segment-based boundary halving
@@ -3981,7 +3938,11 @@ function initLozengeApp() {
         }
 
         init() {
-            const gl = this.glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: true });
+            const gl = this.glCanvas.getContext('webgl2', {
+                alpha: true, premultipliedAlpha: false, antialias: true,
+                // Software WebGL can be much slower than the Canvas 2D fallback.
+                failIfMajorPerformanceCaveat: true
+            });
             if (!gl) return false;
             this.gl = gl;
 
@@ -4408,19 +4369,14 @@ function initLozengeApp() {
             let minX = Infinity, maxX = -Infinity;
             let minY = Infinity, maxY = -Infinity;
 
-            for (const [key, tri] of activeTriangles) {
-                let verts;
-                if (tri.type === 1) {
-                    verts = [getVertex(tri.n, tri.j), getVertex(tri.n, tri.j - 1), getVertex(tri.n + 1, tri.j - 1)];
-                } else {
-                    verts = [getVertex(tri.n, tri.j), getVertex(tri.n + 1, tri.j), getVertex(tri.n + 1, tri.j - 1)];
-                }
-                for (const v of verts) {
-                    minX = Math.min(minX, v.x);
-                    maxX = Math.max(maxX, v.x);
-                    minY = Math.min(minY, v.y);
-                    maxY = Math.max(maxY, v.y);
-                }
+            for (const { n, j, type } of activeTriangles.values()) {
+                // Both orientations span [n, n+1]. The vertical edge is on
+                // the left for type 1 and on the right for type 2.
+                const top = slope * (type === 1 ? n : n + 1) + j * deltaC;
+                minX = Math.min(minX, n);
+                maxX = Math.max(maxX, n + 1);
+                minY = Math.min(minY, top - deltaC);
+                maxY = Math.max(maxY, top);
             }
 
             // Add padding
@@ -4602,24 +4558,21 @@ function initLozengeApp() {
             }
         }
 
+        traceTriangle(ctx, tri, centerX, centerY, scale) {
+            const { n, j, type } = tri;
+            const a = getVertex(n, j);
+            const b = type === 1 ? getVertex(n, j - 1) : getVertex(n + 1, j);
+            const c = getVertex(n + 1, j - 1);
+            ctx.beginPath();
+            ctx.moveTo(...this.toCanvas(a.x, a.y, centerX, centerY, scale));
+            ctx.lineTo(...this.toCanvas(b.x, b.y, centerX, centerY, scale));
+            ctx.lineTo(...this.toCanvas(c.x, c.y, centerX, centerY, scale));
+            ctx.closePath();
+        }
+
         drawActiveTriangles(ctx, activeTriangles, centerX, centerY, scale, isValid, outlinesOnly = false) {
             for (const [key, tri] of activeTriangles) {
-                let verts;
-                if (tri.type === 1) {
-                    // Black (right-facing): (n,j), (n,j-1), (n+1,j-1)
-                    verts = [getVertex(tri.n, tri.j), getVertex(tri.n, tri.j - 1), getVertex(tri.n + 1, tri.j - 1)];
-                } else {
-                    // White (left-facing): (n,j), (n+1,j), (n+1,j-1)
-                    verts = [getVertex(tri.n, tri.j), getVertex(tri.n + 1, tri.j), getVertex(tri.n + 1, tri.j - 1)];
-                }
-
-                const canvasVerts = verts.map(v => this.toCanvas(v.x, v.y, centerX, centerY, scale));
-
-                ctx.beginPath();
-                ctx.moveTo(canvasVerts[0][0], canvasVerts[0][1]);
-                ctx.lineTo(canvasVerts[1][0], canvasVerts[1][1]);
-                ctx.lineTo(canvasVerts[2][0], canvasVerts[2][1]);
-                ctx.closePath();
+                this.traceTriangle(ctx, tri, centerX, centerY, scale);
 
                 // Skip fills for outlines-only mode (e.g., double dimer view)
                 if (!outlinesOnly) {
@@ -4657,20 +4610,30 @@ function initLozengeApp() {
                 if (ok) return;
             }
 
-            // Canvas 2D fallback
-            for (const dimer of sim.dimers) {
-                const verts = this.getLozengeVertices(dimer);
-                const canvasVerts = verts.map(v => this.toCanvas(v.x, v.y, centerX, centerY, scale));
-                ctx.fillStyle = colors[dimer.t];
-                ctx.beginPath();
-                ctx.moveTo(canvasVerts[0][0], canvasVerts[0][1]);
-                for (let i = 1; i < canvasVerts.length; i++) ctx.lineTo(canvasVerts[i][0], canvasVerts[i][1]);
-                ctx.closePath();
-                ctx.fill();
-                if (outlineWidth > 0) {
-                    ctx.strokeStyle = outlineColor;
-                    ctx.lineWidth = outlineWidth;
-                    ctx.stroke();
+            // Batch nearby tiles by color on software Canvas. Keep the paths
+            // short: filling one huge compound path can stall the rasterizer.
+            const batchSize = dimerCount > 1000 ? 32 : 1;
+            ctx.strokeStyle = outlineColor;
+            if (outlineWidth > 0) ctx.lineWidth = outlineWidth;
+            for (let start = 0; start < sim.dimers.length; start += batchSize) {
+                const paths = [];
+                const end = Math.min(start + batchSize, sim.dimers.length);
+                for (let i = start; i < end; ++i) {
+                    const dimer = sim.dimers[i];
+                    const path = paths[dimer.t] ??= new Path2D();
+                    const verts = this.getLozengeVertices(dimer);
+                    for (let v = 0; v < 4; ++v) {
+                        const [x, y] = this.toCanvas(verts[v].x, verts[v].y, centerX, centerY, scale);
+                        if (v === 0) path.moveTo(x, y);
+                        else path.lineTo(x, y);
+                    }
+                    path.closePath();
+                }
+                for (let t = 0; t < paths.length; ++t) {
+                    if (!paths[t]) continue;
+                    ctx.fillStyle = colors[t];
+                    ctx.fill(paths[t]);
+                    if (outlineWidth > 0) ctx.stroke(paths[t]);
                 }
             }
         }
@@ -4730,21 +4693,34 @@ function initLozengeApp() {
             }
         }
 
+        // Both endpoints are already identified by the dimer's lattice coordinates.
+        getDimerLine(dimer, centerX, centerY, scale) {
+            const b = getRightTriangleCentroid(dimer.bn, dimer.bj);
+            const w = getLeftTriangleCentroid(dimer.wn, dimer.wj);
+            const [bx, by] = this.toCanvas(b.x, b.y, centerX, centerY, scale);
+            const [wx, wy] = this.toCanvas(w.x, w.y, centerX, centerY, scale);
+            return [bx, by, wx, wy];
+        }
+
         drawDimerView(ctx, sim, centerX, centerY, scale, activeTriangles) {
             // Draw dimer edges
             ctx.strokeStyle = '#000';
             // Use thinner lines for large polygons (>1000 black triangles)
             const isLargePolygon = sim.blackTriangles && sim.blackTriangles.length > 1000;
             ctx.lineWidth = isLargePolygon ? 1 : 3;
+            ctx.beginPath();
+            let edges = 0;
             for (const dimer of sim.dimers) {
-                const bc = sim.blackTriangles.find(b => b.n === dimer.bn && b.j === dimer.bj);
-                const wc = sim.whiteTriangles.find(w => w.n === dimer.wn && w.j === dimer.wj);
-                if (bc && wc) {
-                    const [bcx, bcy] = this.toCanvas(bc.cx, bc.cy, centerX, centerY, scale);
-                    const [wcx, wcy] = this.toCanvas(wc.cx, wc.cy, centerX, centerY, scale);
-                    ctx.beginPath(); ctx.moveTo(bcx, bcy); ctx.lineTo(wcx, wcy); ctx.stroke();
+                const [bcx, bcy, wcx, wcy] = this.getDimerLine(dimer, centerX, centerY, scale);
+                ctx.moveTo(bcx, bcy);
+                ctx.lineTo(wcx, wcy);
+                if (++edges === 256) {
+                    ctx.stroke();
+                    ctx.beginPath();
+                    edges = 0;
                 }
             }
+            if (edges) ctx.stroke();
 
             // Draw periodic weights at face centers if enabled
             if (this.usePeriodicWeights && activeTriangles) {
@@ -4818,34 +4794,29 @@ function initLozengeApp() {
                 const inMin = minSet.has(key);
                 const inMax = maxSet.has(key);
 
-                const bc = sim.blackTriangles.find(b => b.n === dimer.bn && b.j === dimer.bj);
-                const wc = sim.whiteTriangles.find(w => w.n === dimer.wn && w.j === dimer.wj);
-                if (bc && wc) {
-                    const [bcx, bcy] = this.toCanvas(bc.cx, bc.cy, centerX, centerY, scale);
-                    const [wcx, wcy] = this.toCanvas(wc.cx, wc.cy, centerX, centerY, scale);
+                const [bcx, bcy, wcx, wcy] = this.getDimerLine(dimer, centerX, centerY, scale);
 
-                    if (inMin && inMax) {
-                        // Coalesced dimers - solid black
-                        ctx.strokeStyle = '#000';
-                        ctx.lineWidth = lineWidth;
-                        ctx.setLineDash([]);
-                    } else if (inMax) {
-                        // Only in max (upper bound) - blue
-                        ctx.strokeStyle = '#2196F3';
-                        ctx.lineWidth = lineWidth;
-                        ctx.setLineDash([]);
-                    } else {
-                        // Only in min (lower bound) - red
-                        ctx.strokeStyle = '#F44336';
-                        ctx.lineWidth = lineWidth;
-                        ctx.setLineDash([]);
-                    }
-
-                    ctx.beginPath();
-                    ctx.moveTo(bcx, bcy);
-                    ctx.lineTo(wcx, wcy);
-                    ctx.stroke();
+                if (inMin && inMax) {
+                    // Coalesced dimers - solid black
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = lineWidth;
+                    ctx.setLineDash([]);
+                } else if (inMax) {
+                    // Only in max (upper bound) - blue
+                    ctx.strokeStyle = '#2196F3';
+                    ctx.lineWidth = lineWidth;
+                    ctx.setLineDash([]);
+                } else {
+                    // Only in min (lower bound) - red
+                    ctx.strokeStyle = '#F44336';
+                    ctx.lineWidth = lineWidth;
+                    ctx.setLineDash([]);
                 }
+
+                ctx.beginPath();
+                ctx.moveTo(bcx, bcy);
+                ctx.lineTo(wcx, wcy);
+                ctx.stroke();
             }
             ctx.setLineDash([]);
         }
@@ -6883,6 +6854,7 @@ function initLozengeApp() {
 
     let activeTriangles = new Map();
     let isDrawing = false;
+    let strokeNeedsMatching = false;
     // Tools: 'draw', 'erase', 'lassoFill', 'lassoErase', 'belowFill', 'belowErase'
     let currentTool = 'draw';
     let running = false;
@@ -7367,8 +7339,7 @@ function initLozengeApp() {
         // Show warning for large regions (>30K vertices)
         const dimerWarning = document.getElementById('dimerWarning');
         if (dimerWarning) {
-            const vertexCount = countVertices();
-            dimerWarning.style.display = (isValid && vertexCount > 30000) ? 'inline' : 'none';
+            dimerWarning.style.display = (isValid && sim.vertexCount > 30000) ? 'inline' : 'none';
         }
         el.stepCount.textContent = formatNumber(sim.getTotalSteps());
 
@@ -7405,29 +7376,10 @@ function initLozengeApp() {
         updateScaleUpWarning();
     }
 
-    function countVertices() {
-        // Count unique vertices from active triangles
-        const vertices = new Set();
-        for (const tri of activeTriangles.values()) {
-            const { n, j, t } = tri;
-            if (t === 0) {
-                vertices.add(`${n},${j}`);
-                vertices.add(`${n+1},${j}`);
-                vertices.add(`${n+1},${j-1}`);
-            } else {
-                vertices.add(`${n},${j}`);
-                vertices.add(`${n+1},${j}`);
-                vertices.add(`${n+1},${j-1}`);
-            }
-        }
-        return vertices.size;
-    }
-
     function updateScaleUpWarning() {
         const btn = document.getElementById('doubleMeshBtn');
         if (!btn) return;
-        const vertexCount = countVertices();
-        if (vertexCount > 5000) {
+        if (sim.vertexCount > 5000) {
             btn.textContent = 'Scale Up Region ⚠️';
             btn.title = 'Double the region size (may take a moment)';
         } else {
@@ -7555,6 +7507,8 @@ function initLozengeApp() {
 
         if (is3DView && renderer3D && isValid && sim.dimers.length > 0 && !inFluctuationMode) {
             renderer3D.renderDimers(sim.dimers, sim.boundaries);
+            updateHoleOverlayPositions();
+            return;
         }
 
         renderer.draw(sim, activeTriangles, isValid);
@@ -7575,7 +7529,8 @@ function initLozengeApp() {
     // Track if simulation should auto-restart when shape becomes valid
     let wasRunningBeforeInvalid = false;
 
-    function reinitialize() {
+    function reinitialize({ holeHeights = [], dimers = null } = {}) {
+        strokeNeedsMatching = false;
         uniformRun?.abort();
         const wasRunning = running;
 
@@ -7596,8 +7551,20 @@ function initLozengeApp() {
         }
 
         const result = sim.initFromTriangles(activeTriangles);
-        const wasValid = isValid;
         isValid = result.status === 'valid';
+
+        // Restore the final matching before syncing the GPU, labels and canvas.
+        if (isValid && dimers?.length) {
+            sim.setDimers(dimers);
+            sim.refreshDimers();
+        }
+        if (isValid && holeHeights.some(h => h !== 0)) {
+            const count = Math.min(holeHeights.length, sim.getHoleCount());
+            for (let i = 0; i < count; i++) {
+                if (holeHeights[i] !== 0) sim.adjustHoleWinding(i, holeHeights[i]);
+            }
+            sim.refreshDimers();
+        }
 
         // Sync grid data to WebGPU if available and valid
         // Check gpuEngine.isReady (GPU initialized) rather than isInitialized() (which also requires gridBuffer)
@@ -7648,20 +7615,13 @@ function initLozengeApp() {
         }
 
         updateUI();
-        draw();
+        if (!running) draw(); // loop() already drew the first frame when resumed.
     }
 
     function saveState() {
-        // Save both triangles and current dimers
+        // The undo stack serializes immediately, so it needs no deep copy.
         sim.refreshDimers();
-        const state = {
-            triangles: [],
-            dimers: sim.dimers ? sim.dimers.slice() : null
-        };
-        for (const [key, tri] of activeTriangles) {
-            state.triangles.push({ n: tri.n, j: tri.j, type: tri.type });
-        }
-        undoStack.push(state);
+        undoStack.push({ triangles: Array.from(activeTriangles.values()), dimers: sim.dimers });
     }
 
     function loadState(state) {
@@ -7674,14 +7634,7 @@ function initLozengeApp() {
             const key = `${tri.n},${tri.j},${tri.type}`;
             activeTriangles.set(key, { n: tri.n, j: tri.j, type: tri.type });
         }
-        reinitialize();
-
-        // Restore dimers if we have them
-        if (dimers && dimers.length > 0) {
-            sim.setDimers(dimers);
-            sim.refreshDimers();
-            draw();
-        }
+        reinitialize({ dimers });
     }
 
     // ========================================================================
@@ -7847,9 +7800,27 @@ function initLozengeApp() {
             changed = handleErase(tri);
         }
 
-        if (changed) {
+        if (!changed) return;
+
+        // Preview the edited cell during a large stroke. Solve once when the
+        // pointer lifts, instead of rebuilding the whole graph on every move.
+        if (activeTriangles.size > 2000 && !running && !uniformRun && !isGpuBusy &&
+            !inFluctuationMode && !inDoubleDimerMode) {
+            strokeNeedsMatching = true;
+            const { centerX, centerY, scale } = renderer.getTransform(activeTriangles);
+            const ctx = renderer.ctx;
+            renderer.traceTriangle(ctx, tri, centerX, centerY, scale);
+            const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            ctx.fillStyle = tool === 'erase' ? (dark ? '#1a1a1a' : '#fff') : '#c83232';
+            ctx.fill();
+        } else {
             reinitialize();
         }
+    }
+
+    function finishStroke() {
+        isDrawing = false;
+        if (strokeNeedsMatching) reinitialize();
     }
 
     // Mouse wheel zoom
@@ -7872,6 +7843,7 @@ function initLozengeApp() {
     let shiftHeld = false;
 
     document.addEventListener('keydown', (e) => {
+        if (strokeNeedsMatching && e.key !== 'Shift') finishStroke();
         if (e.metaKey || e.ctrlKey) cmdHeld = true;
         if (e.shiftKey) shiftHeld = true;
     });
@@ -7886,6 +7858,7 @@ function initLozengeApp() {
     });
     // Reset on focus loss to prevent stuck state
     window.addEventListener('blur', () => {
+        finishStroke();
         cmdHeld = false;
         shiftHeld = false;
     });
@@ -8033,13 +8006,13 @@ function initLozengeApp() {
 
     canvas.addEventListener('mouseup', (e) => {
         // Lasso doesn't complete on mouseup anymore (click-based)
-        isDrawing = false;
+        finishStroke();
         isPanning = false;
         canvas.classList.remove('panning');
     });
 
     canvas.addEventListener('mouseleave', () => {
-        isDrawing = false;
+        finishStroke();
         isPanning = false;
         canvas.classList.remove('panning');
     });
@@ -8051,6 +8024,7 @@ function initLozengeApp() {
     canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         if (e.touches.length === 2) {
+            finishStroke();
             // Two-finger: start pinch zoom
             const t1 = e.touches[0], t2 = e.touches[1];
             touchStartDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -8136,6 +8110,7 @@ function initLozengeApp() {
         if (isDrawing) handleInput(e);
     }, { passive: false });
 
+    canvas.addEventListener('touchcancel', finishStroke);
     canvas.addEventListener('touchend', (e) => {
         if (e.touches.length === 0) {
             if (isLassoing) {
@@ -8145,7 +8120,7 @@ function initLozengeApp() {
                 else draw();
             }
 
-            isDrawing = false;
+            finishStroke();
             isPanning = false;
             isLassoing = false;
             touchStartDist = 0;
@@ -8228,41 +8203,13 @@ function initLozengeApp() {
     doubleMeshBtn.addEventListener('click', () => {
         if (activeTriangles.size === 0) return;
         if (doubleMeshBtn.disabled) return;
-        const dimerCount = sim.dimers ? sim.dimers.length : 0;
-        // Capture hole relative heights before scaling
-        let savedHoleHeights = [];
-        if (isValid) {
-            const holesInfo = sim.getAllHolesInfo();
-            const wasmHoles = holesInfo.holes || [];
-            savedHoleHeights = wasmHoles.map(h => h.currentWinding - h.baseHeight);
-        }
+        const holeHeights = isValid
+            ? sim.getAllHolesInfo().holes.map(h => 2 * (h.currentWinding - h.baseHeight))
+            : [];
         saveState();
         activeTriangles = doubleMesh(activeTriangles);
-        reinitialize();
-        // Restore hole heights scaled by 2x
-        if (isValid && savedHoleHeights.length > 0) {
-            const newHoleCount = sim.getHoleCount();
-            const count = Math.min(savedHoleHeights.length, newHoleCount);
-            for (let i = 0; i < count; i++) {
-                const scaledHeight = savedHoleHeights[i] * 2;
-                if (scaledHeight !== 0) {
-                    sim.adjustHoleWinding(i, scaledHeight);
-                }
-            }
-            if (count > 0) {
-                sim.refreshDimers();
-            }
-        }
         renderer.fitToRegion(activeTriangles);
-        draw();
-        // Prevent multi-clicking for large regions
-        if (dimerCount > 5000) {
-            doubleMeshBtn.disabled = true;
-            setTimeout(() => {
-                doubleMeshBtn.disabled = false;
-                updateScaleUpWarning();
-            }, 1000);
-        }
+        reinitialize({ holeHeights });
     });
 
     document.getElementById('halveMeshBtn').addEventListener('click', () => {
@@ -10477,13 +10424,8 @@ function initLozengeApp() {
                 const lineW = isLarge ? 1 : 3;
                 svg += `<g stroke="#000" stroke-width="${lineW}" fill="none">`;
                 for (const dimer of sim.dimers) {
-                    const bc = sim.blackTriangles.find(b => b.n === dimer.bn && b.j === dimer.bj);
-                    const wc = sim.whiteTriangles.find(w => w.n === dimer.wn && w.j === dimer.wj);
-                    if (bc && wc) {
-                        const [bcx, bcy] = renderer.toCanvas(bc.cx, bc.cy, centerX, centerY, scale);
-                        const [wcx, wcy] = renderer.toCanvas(wc.cx, wc.cy, centerX, centerY, scale);
-                        svg += `<line x1="${bcx}" y1="${bcy}" x2="${wcx}" y2="${wcy}"/>`;
-                    }
+                    const [bcx, bcy, wcx, wcy] = renderer.getDimerLine(dimer, centerX, centerY, scale);
+                    svg += `<line x1="${bcx}" y1="${bcy}" x2="${wcx}" y2="${wcy}"/>`;
                 }
                 svg += '</g>';
             } else {
@@ -11145,20 +11087,11 @@ function initLozengeApp() {
                     }
                 }
 
-                reinitialize();
-
-                // Restore dimers if present in JSON (skips need for CFTP)
-                if (data.dimers && Array.isArray(data.dimers) && data.dimers.length > 0) {
-                    const dimers = data.dimers.map(d => ({
-                        bn: d[0], bj: d[1], wn: d[2], wj: d[3], t: d[4]
-                    }));
-                    sim.setDimers(dimers);
-                    sim.refreshDimers();
-                    console.log('Restored ' + dimers.length + ' dimers from JSON');
-                }
-
+                const dimers = Array.isArray(data.dimers) ? data.dimers.map(d => ({
+                    bn: d[0], bj: d[1], wn: d[2], wj: d[3], t: d[4]
+                })) : null;
                 renderer.fitToRegion(activeTriangles);
-                draw();
+                reinitialize({ dimers });
             } catch (err) {
                 alert('Failed to parse shape file: ' + err.message);
             }
@@ -11329,7 +11262,6 @@ function initLozengeApp() {
             const doubleMeshBtn = document.getElementById('doubleMeshBtn');
             if (doubleMeshBtn && !doubleMeshBtn.disabled) {
                 doubleMeshBtn.click();
-                draw(); // Ensure full redraw after scale up
             }
         });
     }
@@ -11520,10 +11452,8 @@ function initLozengeApp() {
         // U - Scale Up region (2×)
         if (key === 'u' && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
-            const btn = document.getElementById('doubleMeshBtn');
-            if (btn && !btn.disabled) {
-                btn.click();
-            }
+            // Key repeat would quadruple the region on every event.
+            if (!e.repeat) doubleMeshBtn.click();
             return;
         }
 
@@ -11689,7 +11619,7 @@ function initLozengeApp() {
         console.log('History cleared');
     };
 
-    console.log('Ultimate Lozenge Tiling ready (WASM with Dinic\'s Algorithm) - ' + (window.LOZENGE_THREADED ? 'THREADED' : 'single-threaded'));
+    console.log('Ultimate Lozenge Tiling ready (WASM with Hopcroft-Karp matching) - ' + (window.LOZENGE_THREADED ? 'THREADED' : 'single-threaded'));
 }
 
 // Handle both fresh loads and bfcache restoration (iOS Firefox/Safari)
