@@ -73,6 +73,9 @@ a11y-description: "Interactive visualization of t-embeddings of the Aztec diamon
   </li>
 </ul>
 
+<h5>T-embedding to T-graph interpolation</h5>
+<p>The <strong>T + s·O</strong> slider in the T-graph section draws $\mathcal{T} + s\,\mathcal{O}$ for $s \in [0,1]$: $s=0$ is the T-embedding, $s=1$ is the T-graph. On each face $f$ of one bipartite class, $d\mathcal{O} = \eta_f^2\, d\overline{\mathcal{T}}$ along its edges with $|\eta_f| = 1$, so $\mathcal{T} + s\,\mathcal{O}$ moves $f$ by the real-linear map $z \mapsto z + s\,\eta_f^2 \bar z$. This map stretches the direction $\eta_f$ by $1+s$ and compresses the orthogonal direction by $1-s$, so at $s=1$ these faces degenerate into segments. <strong>Shade</strong> fills exactly these faces. The slider runs over $s \in [-1,1]$. At $s=-1$ the same faces degenerate again, now into segments in the direction $i\eta_f$, which gives the second T-graph $\mathcal{T} - \mathcal{O}$.</p>
+
 <h5>Dimer Covering on T-Graph</h5>
 <p>The <strong>Dimer covering</strong> button samples dimer configurations on an Aztec diamond of size N = n − 3, where n is the T-embedding order. The key correspondence is:</p>
 
@@ -982,6 +985,16 @@ This "matched" Im surface can be overlaid with Re to visualize how the two compo
         <label style="display: flex; align-items: center; gap: 5px;">
           <span style="font-size: 11px; font-weight: 600; color: #232D4B; text-transform: uppercase; letter-spacing: 0.3px;">Edge</span>
           <input type="number" id="tgraph-edge-thickness" value="0.7" min="0.1" max="5" step="0.1" style="width: 55px; padding: 5px 8px; font-size: 12px; font-family: monospace; border: 1px solid #ccc; border-radius: 4px; transition: border-color 0.15s;" aria-label="T-graph edge thickness">
+        </label>
+        <label style="display: flex; align-items: center; gap: 5px;">
+          <span style="font-size: 11px; font-weight: 600; color: #232D4B; letter-spacing: 0.3px;">T + s·O</span>
+          <input type="range" id="tgraph-interp" min="-1" max="1" step="0.01" value="1" style="width: 220px; accent-color: #E57200;" aria-label="Interpolation parameter s: T-embedding at s=0, T-graph at s=1">
+          <span style="font-family: monospace; color: #232D4B;">s =</span>
+          <input type="number" id="tgraph-interp-value" min="-1" max="1" step="0.01" value="1" style="width: 65px; padding: 5px 8px; font-size: 12px; font-family: monospace; border: 1px solid #ccc; border-radius: 4px;" aria-label="Interpolation parameter s value">
+        </label>
+        <label style="display: flex; align-items: center; gap: 5px; cursor: pointer;">
+          <input type="checkbox" id="tgraph-shade-chk" checked aria-label="Shade the faces that collapse to segments in the T-graph">
+          <span style="font-size: 11px; font-weight: 600; color: #232D4B; text-transform: uppercase; letter-spacing: 0.3px;">Shade</span>
         </label>
       </div>
     </div>
@@ -8380,6 +8393,71 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
   let tgraphPanX = 0;
   let tgraphPanY = 0;
 
+  // Vertices T + s·O for the interpolation slider s ∈ [-1,1], plus the interior faces.
+  // Bounds are taken over s=-1 and s=1 together: T + s·O is affine in s, so this box
+  // contains every intermediate position and the view stays fixed while s moves.
+  // Faces of the class that degenerates into segments at s=1 are returned as shadeFaces.
+  function buildTgraphGeometry(tembData, origamiData, n) {
+    const k = tembData.k;
+    const s = parseFloat(document.getElementById('tgraph-interp').value);
+    const origamiMap = new Map();
+    for (const v of origamiData.vertices) origamiMap.set(`${v.i},${v.j}`, v);
+
+    const tgraphVertices = [];
+    const fullMap = new Map();
+    let minRe = Infinity, maxRe = -Infinity, minIm = Infinity, maxIm = -Infinity;
+    for (const tv of tembData.vertices) {
+      const ov = origamiMap.get(`${tv.i},${tv.j}`);
+      if (!ov) continue;
+      const fullRe = tv.re + ov.re, fullIm = tv.im + ov.im;
+      fullMap.set(`${tv.i},${tv.j}`, { re: fullRe, im: fullIm });
+      const minusRe = tv.re - ov.re, minusIm = tv.im - ov.im;
+      tgraphVertices.push({ i: tv.i, j: tv.j, re: tv.re + s * ov.re, im: tv.im + s * ov.im });
+      minRe = Math.min(minRe, minusRe, fullRe); maxRe = Math.max(maxRe, minusRe, fullRe);
+      minIm = Math.min(minIm, minusIm, fullIm); maxIm = Math.max(maxIm, minusIm, fullIm);
+    }
+    const tgraphMap = new Map();
+    for (const v of tgraphVertices) tgraphMap.set(`${v.i},${v.j}`, v);
+
+    const faces = [];
+    for (let fi = -k; fi <= k; fi++) {
+      for (let fj = -k; fj <= k; fj++) {
+        const keys = [[fi, fj], [fi+1, fj], [fi+1, fj+1], [fi, fj+1]]
+          .filter(([a, b]) => Math.abs(a) + Math.abs(b) <= k && tgraphMap.has(`${a},${b}`))
+          .map(([a, b]) => `${a},${b}`);
+        if (keys.length >= 3) faces.push({ keys, parity: (fi + fj + n) % 2 });
+      }
+    }
+
+    const areaAtFull = [0, 0];
+    for (const f of faces) {
+      let a = 0;
+      for (let t = 0; t < f.keys.length; t++) {
+        const p = fullMap.get(f.keys[t]), q = fullMap.get(f.keys[(t + 1) % f.keys.length]);
+        a += p.re * q.im - q.re * p.im;
+      }
+      areaAtFull[f.parity] += Math.abs(a) / 2;
+    }
+    const collapsingParity = areaAtFull[0] <= areaAtFull[1] ? 0 : 1;
+    const shadeFaces = faces.filter(f => f.parity === collapsingParity);
+
+    return { k, s, tgraphVertices, tgraphMap, shadeFaces, minRe, maxRe, minIm, maxIm };
+  }
+
+  function fillTgraphFaces(ctx, geom, toScreen) {
+    if (!document.getElementById('tgraph-shade-chk').checked) return;
+    ctx.fillStyle = 'rgba(120, 160, 170, 0.6)';
+    for (const f of geom.shadeFaces) {
+      ctx.beginPath();
+      f.keys.forEach((key, t) => {
+        const p = toScreen(geom.tgraphMap.get(key));
+        if (t === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   function renderTgraph() {
     const canvas = document.getElementById('tgraph-canvas');
     if (!canvas) return;
@@ -8442,41 +8520,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
       return;
     }
 
-    const k = tembData.k;
-
-    // Build vertex maps
-    const tembMap = new Map();
-    for (const v of tembData.vertices) {
-      tembMap.set(`${v.i},${v.j}`, v);
-    }
-    const origamiMap = new Map();
-    for (const v of origamiData.vertices) {
-      origamiMap.set(`${v.i},${v.j}`, v);
-    }
-
-    // Compute T-graph vertices: TG(i,j) = T(i,j) + O(i,j)
-    const tgraphVertices = [];
-    for (const tv of tembData.vertices) {
-      const ov = origamiMap.get(`${tv.i},${tv.j}`);
-      if (ov) {
-        tgraphVertices.push({
-          i: tv.i,
-          j: tv.j,
-          re: tv.re + ov.re,
-          im: tv.im + ov.im
-        });
-      }
-    }
-
-    // Compute bounds
-    let minRe = Infinity, maxRe = -Infinity;
-    let minIm = Infinity, maxIm = -Infinity;
-    for (const v of tgraphVertices) {
-      minRe = Math.min(minRe, v.re);
-      maxRe = Math.max(maxRe, v.re);
-      minIm = Math.min(minIm, v.im);
-      maxIm = Math.max(maxIm, v.im);
-    }
+    const geom = buildTgraphGeometry(tembData, origamiData, n);
+    const { k, tgraphVertices, tgraphMap, minRe, maxRe, minIm, maxIm } = geom;
 
     const padding = 20;
     const rangeRe = maxRe - minRe || 1;
@@ -8492,11 +8537,10 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const centerRe = (minRe + maxRe) / 2;
     const centerIm = (minIm + maxIm) / 2;
 
-    // Build T-graph vertex map
-    const tgraphMap = new Map();
-    for (const v of tgraphVertices) {
-      tgraphMap.set(`${v.i},${v.j}`, v);
-    }
+    fillTgraphFaces(ctx, geom, v => ({
+      x: centerX + (v.re - centerRe) * scale,
+      y: centerY - (v.im - centerIm) * scale
+    }));
 
     // Get T-graph-specific size controls
     // Scale sizes based on n for better visibility: larger n = smaller features
@@ -8773,29 +8817,8 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
 
     if (!tembData.vertices || !origamiData.vertices) return;
 
-    const k = tembData.k;
-
-    // Build vertex maps
-    const tembMap = new Map();
-    for (const v of tembData.vertices) tembMap.set(`${v.i},${v.j}`, v);
-    const origamiMap = new Map();
-    for (const v of origamiData.vertices) origamiMap.set(`${v.i},${v.j}`, v);
-
-    // Compute T-graph vertices
-    const tgraphVertices = [];
-    for (const tv of tembData.vertices) {
-      const ov = origamiMap.get(`${tv.i},${tv.j}`);
-      if (ov) {
-        tgraphVertices.push({ i: tv.i, j: tv.j, re: tv.re + ov.re, im: tv.im + ov.im });
-      }
-    }
-
-    // Compute bounds
-    let minRe = Infinity, maxRe = -Infinity, minIm = Infinity, maxIm = -Infinity;
-    for (const v of tgraphVertices) {
-      minRe = Math.min(minRe, v.re); maxRe = Math.max(maxRe, v.re);
-      minIm = Math.min(minIm, v.im); maxIm = Math.max(maxIm, v.im);
-    }
+    const geom = buildTgraphGeometry(tembData, origamiData, n);
+    const { k, tgraphVertices, tgraphMap, minRe, maxRe, minIm, maxIm } = geom;
 
     const padding = 20;
     const rangeRe = maxRe - minRe || 1;
@@ -8808,8 +8831,10 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     const centerRe = (minRe + maxRe) / 2;
     const centerIm = (minIm + maxIm) / 2;
 
-    const tgraphMap = new Map();
-    for (const v of tgraphVertices) tgraphMap.set(`${v.i},${v.j}`, v);
+    fillTgraphFaces(ctx, geom, v => ({
+      x: centerX + (v.re - centerRe) * scale,
+      y: centerY - (v.im - centerIm) * scale
+    }));
 
     const edgeThicknessControl = parseFloat(document.getElementById('tgraph-edge-thickness').value) || 0.7;
     const vertexSizeControl = parseFloat(document.getElementById('tgraph-vertex-size').value) || 1;
@@ -10489,6 +10514,21 @@ input[type="number"]:focus, input[type="text"]:focus, select:focus {
     if (document.getElementById('tgraph-section').open) renderTgraph();
   });
   document.getElementById('tgraph-edge-thickness').addEventListener('input', () => {
+    if (document.getElementById('tgraph-section').open) renderTgraph();
+  });
+  document.getElementById('tgraph-interp').addEventListener('input', function() {
+    document.getElementById('tgraph-interp-value').value = parseFloat(this.value).toFixed(2);
+    if (document.getElementById('tgraph-section').open) renderTgraph();
+  });
+  document.getElementById('tgraph-interp-value').addEventListener('change', function() {
+    const s = parseFloat(this.value);
+    if (!Number.isFinite(s)) return;
+    const slider = document.getElementById('tgraph-interp');
+    slider.value = Math.max(-1, Math.min(1, s));
+    this.value = parseFloat(slider.value).toFixed(2);
+    if (document.getElementById('tgraph-section').open) renderTgraph();
+  });
+  document.getElementById('tgraph-shade-chk').addEventListener('change', () => {
     if (document.getElementById('tgraph-section').open) renderTgraph();
   });
 
