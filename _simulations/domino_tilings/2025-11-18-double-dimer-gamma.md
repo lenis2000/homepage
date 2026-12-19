@@ -8,6 +8,10 @@ code:
     txt: 'Interactive simulation source code'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/2025-11-18-double-dimer-gamma.cpp'
     txt: 'C++ backend code'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/double-dimer.h'
+    txt: 'Sampling two tilings with shared weights'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/aztec-shuffling.h'
+    txt: 'Weighted domino shuffling'
 a11y-description: "Interactive simulation of the gamma-disordered Aztec diamond with edge weights drawn from Gamma distributions. Two independent tilings are overlaid to form the double dimer model, creating loops colored by type. Adjust size n, alpha, and beta parameters; toggle double-dimer and weight matrix views."
 ---
 

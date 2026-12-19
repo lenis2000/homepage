@@ -27,7 +27,8 @@ function parseSampleUiMax(source) {
 
 function checkShufflingSourceAndBundle() {
   const pageSource = fs.readFileSync(pageSourcePath, "utf8");
-  const cppSource = fs.readFileSync(shufflingCppPath, "utf8");
+  const cppSource = fs.readFileSync(shufflingCppPath, "utf8") +
+    fs.readFileSync(path.join(path.dirname(shufflingCppPath), "aztec-shuffling.h"), "utf8");
   const wasmBundle = fs.readFileSync(shufflingBundlePath);
   const sampleUiMax = parseSampleUiMax(pageSource);
   const maxSupportedMatch = cppSource.match(/kMaxSupportedN\s*=\s*(\d+)/);

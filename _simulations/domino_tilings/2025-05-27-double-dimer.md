@@ -7,6 +7,10 @@ code:
     txt: 'This simulation is interactive, written in JavaScript, see the source code of this page at the link'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/2025-05-27-double-dimer.cpp'
     txt: 'C++ code for the simulation'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/double-dimer.h'
+    txt: 'Sampling two tilings with shared weights'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/aztec-shuffling.h'
+    txt: 'Weighted domino shuffling'
 a11y-description: "Displays two superimposed dimer configurations on an Aztec diamond. Black and red edges show the two independent tilings; purple marks doubled edges present in both. Random IID weights (Bernoulli, Gaussian, or Gamma) control the tiling distribution. Controls set size, weight type, and display options."
 ---
 
