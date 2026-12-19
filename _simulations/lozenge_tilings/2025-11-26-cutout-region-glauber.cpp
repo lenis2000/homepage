@@ -1,8 +1,8 @@
 /*
-emcc 2025-11-26-cutout-region-glauber.cpp -o 2025-11-26-cutout-region-glauber.js \
+em++ 2025-11-26-cutout-region-glauber.cpp -o 2025-11-26-cutout-region-glauber.js \
  -s WASM=1 \
  -s "EXPORTED_FUNCTIONS=['_initDomain','_performGlauberSteps','_exportHeights','_updateCutoutParams','_updateCutoutHeight','_setMode','_updateBias','_freeString','_getTotalCubes','_getAcceptRate']" \
- -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString"]' \
+ -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","HEAP32","HEAPU8"]' \
  -s ALLOW_MEMORY_GROWTH=1 \
  -s INITIAL_MEMORY=32MB \
  -s ENVIRONMENT=web \
@@ -368,6 +368,12 @@ char* performGlauberSteps(int numSteps) {
         return out;
     }
 }
+
+EMSCRIPTEN_KEEPALIVE
+const int* heightData() { return heights.data(); }
+
+EMSCRIPTEN_KEEPALIVE
+const uint8_t* maskData() { return mask.data(); }
 
 EMSCRIPTEN_KEEPALIVE
 char* exportHeights() {

@@ -7,6 +7,8 @@ code:
     txt: 'This simulation is interactive, written in JavaScript, see the source code of this page at the link'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/2025-11-26-cutout-region-q-racah.cpp'
     txt: 'C++ code for the simulation (compiled to WebAssembly)'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/js/cutout-surface.js'
+    txt: '3D surface and fold lines'
 a11y-description: "Animated lozenge tiling of a convex cutout region evolving under q-Racah weighted Glauber dynamics. The Markov chain uses q-Racah orthogonal polynomial weights to bias the tiling distribution. Sliders control grid size, cutout geometry, q and S weight parameters; 2D and 3D views available with palette selection."
 ---
 
@@ -374,7 +376,8 @@ a11y-description: "Animated lozenge tiling of a convex cutout region evolving un
 <script src="/js/three.min.js"></script>
 <script src="/js/OrbitControls.js"></script>
 <script src="/js/colorschemes.js"></script>
-<script src="/js/2025-11-26-cutout-region-q-racah.js"></script>
+<script src="/js/cutout-surface.js"></script>
+<script src="/js/2025-11-26-cutout-region-q-racah.js?v=2"></script>
 
 <a href="#lozenge-canvas" class="skip-link">Skip to simulation canvas</a>
 
@@ -578,7 +581,6 @@ Module.onRuntimeInitialized = async function() {
             this.initDomain = Module.cwrap('initDomain', 'number',
                 ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'number', 'number', 'number']);
             this.performGlauberSteps = Module.cwrap('performGlauberSteps', 'number', ['number']);
-            this.exportHeights = Module.cwrap('exportHeights', 'number', []);
             this.updateCutoutParams = Module.cwrap('updateCutoutParams', 'number',
                 ['number', 'number', 'number', 'number']);
             this.setMode = Module.cwrap('setMode', 'number', ['number', 'number', 'number']);
@@ -626,17 +628,12 @@ Module.onRuntimeInitialized = async function() {
         }
 
         async refreshHeights() {
-            const ptr = this.exportHeights();
-            const jsonStr = Module.UTF8ToString(ptr);
-            this.freeString(ptr);
-
-            const result = JSON.parse(jsonStr);
-            if (!result.error) {
-                this.heights = result.heights;
-                this.mask = result.mask;
-                this.n = result.n;
-                this.maxHeight = result.maxHeight;
-            }
+            // Reacquire both views after any resize or WASM memory growth.
+            const start = Module._heightData() >>> 2;
+            const maskStart = Module._maskData();
+            const size = this.n * this.n;
+            this.heights = Module.HEAP32.subarray(start, start + size);
+            this.mask = Module.HEAPU8.subarray(maskStart, maskStart + size);
         }
 
         async updateCutout(cutX, cutY1, cutY2) {
@@ -1180,269 +1177,6 @@ Module.onRuntimeInitialized = async function() {
         }
     }
 
-    // === 3D Visualizer ===
-    class Visualizer3D {
-        constructor(container) {
-            this.container = container;
-            this.colors = {
-                top: '#E57200',
-                right: '#232D4B',
-                left: '#F9DCBF',
-                border: '#333333'
-            };
-
-            // Three.js setup
-            this.scene = new THREE.Scene();
-            this.scene.background = new THREE.Color(0xffffff);
-
-            // Camera
-            this.camera = new THREE.PerspectiveCamera(
-                45,
-                container.clientWidth / container.clientHeight,
-                0.1,
-                10000
-            );
-            this.camera.up.set(0, 0, 1);
-
-            // Renderer
-            this.renderer = new THREE.WebGLRenderer({
-                canvas: document.getElementById('three-canvas'),
-                antialias: true
-            });
-            this.renderer.setSize(container.clientWidth, container.clientHeight);
-
-            // Controls
-            this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
-            this.controls.enableDamping = true;
-            this.controls.dampingFactor = 0.05;
-            this.controls.enablePan = true;
-            this.controls.screenSpacePanning = false;
-            this.controls.mouseButtons = {
-                LEFT: THREE.MOUSE.ROTATE,
-                MIDDLE: THREE.MOUSE.DOLLY,
-                RIGHT: THREE.MOUSE.PAN
-            };
-
-            // Lighting
-            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-            this.scene.add(ambientLight);
-
-            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
-            directionalLight.position.set(10, 10, 15);
-            this.scene.add(directionalLight);
-
-            const directionalLight2 = new THREE.DirectionalLight(0xffffff, 0.3);
-            directionalLight2.position.set(-10, -10, 10);
-            this.scene.add(directionalLight2);
-
-            // Group for geometry
-            this.meshGroup = new THREE.Group();
-            this.scene.add(this.meshGroup);
-
-            // Handle window resize
-            window.addEventListener('resize', () => this.handleResize());
-
-            // Start animation loop
-            this.animate();
-        }
-
-        handleResize() {
-            if (this.container.style.display === 'none') return;
-            const width = this.container.clientWidth;
-            const height = this.container.clientHeight;
-            this.camera.aspect = width / height;
-            this.camera.updateProjectionMatrix();
-            this.renderer.setSize(width, height);
-        }
-
-        animate() {
-            requestAnimationFrame(() => this.animate());
-            this.controls.update();
-            this.renderer.render(this.scene, this.camera);
-        }
-
-        updateColors(palette) {
-            this.colors = {
-                top: palette.colors[0],
-                right: palette.colors[1],
-                left: palette.colors[2],
-                border: palette.colors[3] || '#333333'
-            };
-        }
-
-        buildFromHeights(heights, mask, n, maxHeight) {
-            // Clear existing geometry
-            while (this.meshGroup.children.length > 0) {
-                const child = this.meshGroup.children[0];
-                if (child.geometry) child.geometry.dispose();
-                if (child.material) child.material.dispose();
-                this.meshGroup.remove(child);
-            }
-
-            const geometry = new THREE.BufferGeometry();
-            const vertices = [];
-            const normals = [];
-            const colors = [];
-            const indices = [];
-
-            const topColor = new THREE.Color(this.colors.top);
-            const rightColor = new THREE.Color(this.colors.right);
-            const leftColor = new THREE.Color(this.colors.left);
-
-            // Helper to add a quad face
-            const addFace = (v1, v2, v3, v4, normal, color) => {
-                const baseIndex = vertices.length / 3;
-                vertices.push(...v1, ...v2, ...v3, ...v4);
-                for (let i = 0; i < 4; i++) {
-                    normals.push(...normal);
-                    colors.push(color.r, color.g, color.b);
-                }
-                indices.push(
-                    baseIndex, baseIndex + 1, baseIndex + 2,
-                    baseIndex, baseIndex + 2, baseIndex + 3
-                );
-            };
-
-            // Build visible faces for each cell
-            for (let gy = 0; gy < n; gy++) {
-                for (let gx = 0; gx < n; gx++) {
-                    const idx = gy * n + gx;
-                    if (mask[idx] === 0) continue;
-
-                    const h = heights[idx];
-                    if (h === 0) continue;
-
-                    const hRight = (gx < n - 1 && mask[gy * n + (gx + 1)] === 1) ? heights[gy * n + (gx + 1)] : 0;
-                    const hDown = (gy < n - 1 && mask[(gy + 1) * n + gx] === 1) ? heights[(gy + 1) * n + gx] : 0;
-
-                    const wx = gx;
-                    const wy = gy;
-
-                    // Top face (horizontal, at height h) - orange
-                    addFace(
-                        [wx, wy, h],
-                        [wx + 1, wy, h],
-                        [wx + 1, wy + 1, h],
-                        [wx, wy + 1, h],
-                        [0, 0, 1],
-                        topColor
-                    );
-
-                    // Face at x+1 boundary (visible when h > hRight) - blue
-                    if (h > hRight) {
-                        for (let z = hRight; z < h; z++) {
-                            addFace(
-                                [wx + 1, wy, z],
-                                [wx + 1, wy + 1, z],
-                                [wx + 1, wy + 1, z + 1],
-                                [wx + 1, wy, z + 1],
-                                [1, 0, 0],
-                                rightColor
-                            );
-                        }
-                    }
-
-                    // Face at y+1 boundary (visible when h > hDown) - beige
-                    if (h > hDown) {
-                        for (let z = hDown; z < h; z++) {
-                            addFace(
-                                [wx, wy + 1, z],
-                                [wx, wy + 1, z + 1],
-                                [wx + 1, wy + 1, z + 1],
-                                [wx + 1, wy + 1, z],
-                                [0, 1, 0],
-                                leftColor
-                            );
-                        }
-                    }
-
-                    // Back wall at x=0 boundary
-                    if (gx === 0 || mask[gy * n + (gx - 1)] === 0) {
-                        const hLeft = (gx > 0 && mask[gy * n + (gx - 1)] === 1) ? heights[gy * n + (gx - 1)] : 0;
-                        for (let z = hLeft; z < h; z++) {
-                            addFace(
-                                [wx, wy, z],
-                                [wx, wy, z + 1],
-                                [wx, wy + 1, z + 1],
-                                [wx, wy + 1, z],
-                                [-1, 0, 0],
-                                rightColor
-                            );
-                        }
-                    }
-
-                    // Back wall at y=0 boundary
-                    if (gy === 0 || mask[(gy - 1) * n + gx] === 0) {
-                        const hUp = (gy > 0 && mask[(gy - 1) * n + gx] === 1) ? heights[(gy - 1) * n + gx] : 0;
-                        for (let z = hUp; z < h; z++) {
-                            addFace(
-                                [wx, wy, z],
-                                [wx + 1, wy, z],
-                                [wx + 1, wy, z + 1],
-                                [wx, wy, z + 1],
-                                [0, -1, 0],
-                                leftColor
-                            );
-                        }
-                    }
-                }
-            }
-
-            if (vertices.length === 0) return;
-
-            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-            geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-            geometry.setIndex(indices);
-
-            const material = new THREE.MeshPhongMaterial({
-                vertexColors: true,
-                side: THREE.DoubleSide,
-                flatShading: true
-            });
-
-            const mesh = new THREE.Mesh(geometry, material);
-            this.meshGroup.add(mesh);
-
-            // Add edges
-            const edgesGeometry = new THREE.EdgesGeometry(geometry, 1);
-            const edgesMaterial = new THREE.LineBasicMaterial({
-                color: this.colors.border,
-                linewidth: 1
-            });
-            const edges = new THREE.LineSegments(edgesGeometry, edgesMaterial);
-            this.meshGroup.add(edges);
-
-            // Center camera on first build
-            if (!this.cameraInitialized) {
-                this.centerCamera(n, n, maxHeight);
-                this.cameraInitialized = true;
-            }
-        }
-
-        centerCamera(maxX, maxY, maxZ) {
-            const centerX = maxX / 2;
-            const centerY = maxY / 2;
-            const centerZ = maxZ / 2;
-
-            const maxDim = Math.max(maxX, maxY, maxZ);
-            const distance = maxDim * 2.5;
-
-            this.camera.position.set(
-                centerX + distance * 0.7,
-                centerY - distance * 0.7,
-                centerZ + distance * 0.5
-            );
-
-            this.controls.target.set(centerX, centerY, centerZ);
-            this.controls.update();
-        }
-
-        resetCamera() {
-            this.cameraInitialized = false;
-        }
-    }
-
     // === Main Application ===
     const canvas = document.getElementById('lozenge-canvas');
     const threeContainer = document.getElementById('three-container');
@@ -1559,7 +1293,7 @@ Module.onRuntimeInitialized = async function() {
         if (is3DView) {
             // Initialize 3D visualizer if needed
             if (!visualizer3D) {
-                visualizer3D = new Visualizer3D(threeContainer);
+                visualizer3D = new CutoutVisualizer3D(threeContainer);
                 visualizer3D.updateColors(renderer.getCurrentPalette());
             }
 
