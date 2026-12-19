@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import THREE from '../js/three.min.js';
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const name = '2025-11-28-ultimate-lozenge';
@@ -16,9 +17,9 @@ await ready;
 // Use the page's actual sampler and lattice helpers without starting the DOM.
 const page = read(`_simulations/lozenge_tilings/${name}.md`);
 const helpers = page.slice(page.indexOf('function initLozengeApp() {'), page.indexOf('function halveMesh('));
-const { sim, doubleMesh, generateHexagon } = new Function('Module', `${helpers}
+const { sim, doubleMesh, generateHexagon, computeHeightFunction } = new Function('Module', `${helpers}
     const sim = new UltimateLozengeSampler();
-    return { sim, doubleMesh, generateHexagon };
+    return { sim, doubleMesh, generateHexagon, computeHeightFunction };
 }
 return initLozengeApp();`)(Module);
 
@@ -91,6 +92,62 @@ test('separate components survive doubling and repair uses the partial matching'
     assert.equal(sim.initFromTriangles(doubled).status, 'invalid');
     assert.equal(sim.repair().status, 'valid');
     assert.equal(sim.dimers.length, 4 * triangles.size / 2);
+});
+
+const surface = new Function('THREE', read('js/lozenge-surface.js') +
+    '\nreturn buildLozengeSurface;')(THREE);
+
+function segments(lines) {
+    const p = lines.attributes.position;
+    const vertex = i => new THREE.Vector3().fromBufferAttribute(p, lines.index ? lines.index.getX(i) : i).toArray().join();
+    const result = [];
+    for (let i = 0; i < (lines.index || p).count; i += 2) {
+        result.push([vertex(i), vertex(i + 1)].sort().join('|'));
+    }
+    return result.sort();
+}
+
+test('3D heights, exposed sides and folds agree with the export traversal and Three.js', () => {
+    const colors = ['#ff0000', '#00ff00', '#0000ff'];
+    const hex = translate(generateHexagon(7, 7, 7), -7, 0);
+    const holes = new Map(hex);
+    assert.ok(holes.delete('-2,0,1'));
+    assert.ok(holes.delete('2,0,2'));
+    for (const region of [hex, holes]) {
+        assert.equal(sim.initFromTriangles(region).status, 'valid');
+        sim.step(10);
+        const tiles = sim.dimers;
+        for (const order of [tiles, tiles.slice().reverse()]) {
+            const expected = computeHeightFunction(order);
+            const {geometry, edgesGeometry, cameraHeights} = surface(order, colors);
+            assert.deepEqual([...cameraHeights()], [...expected]);
+            assert.equal(geometry.index.count, 6 * tiles.length);
+            assert.deepEqual(segments(edgesGeometry), segments(new THREE.EdgesGeometry(geometry, 10)));
+            const bound = surface(order, colors, {bound: true, brightness: 0.7}).geometry;
+            const p = bound.attributes.position;
+            for (let i = 0; i < p.count; ++i) {
+                const h = p.getX(i), n = -p.getY(i) - h, j = p.getZ(i) + h;
+                assert.equal(h, expected.get(`${n},${j}`));
+                const t = order[i >> 2].t;
+                assert.equal(geometry.attributes.color.array[3*i + t], 1);
+                assert.equal(bound.attributes.color.array[3*i + t], Math.fround(0.7));
+            }
+            if (region === hex) assert.deepEqual(p.array, geometry.attributes.position.array);
+            else assert.notDeepEqual(p.array, geometry.attributes.position.array);
+        }
+    }
+});
+
+test('sparse components keep the standard and CFTP visibility rules, and large meshes use wide indices', () => {
+    const colors = [0, 1, 2];
+    const apart = [{bn: -1000000, bj: 8, t: 1}, {bn: 1000000, bj: -90000, t: 0}];
+    assert.equal(surface(apart, colors).geometry.index.count, 6);
+    assert.equal(surface(apart, colors, {bound: true}).geometry.index.count, 12);
+    const strip = Array.from({length: 17000}, (_, bn) => ({bn, bj: 0, t: 0}));
+    const {geometry, edgesGeometry} = surface(strip, colors);
+    assert.equal(geometry.index.array.at(-1), 67999);
+    assert.equal(edgesGeometry.index.count, 2 * (2 * strip.length + 2));
+    assert.ok(edgesGeometry.index.array.includes(67999));
 });
 
 // Independent augmenting paths, one black triangle at a time.

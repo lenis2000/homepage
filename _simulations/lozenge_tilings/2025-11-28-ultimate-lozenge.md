@@ -9,6 +9,8 @@ code:
     txt: 'This simulation is interactive, written in JavaScript, see the source code of this page at the link'
   - link: 'https://github.com/lenis2000/homepage/blob/master/js/lozenge-cftp.js'
     txt: 'Parallel sampler for uniform lozenge tilings'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/js/lozenge-surface.js'
+    txt: '3D height integration and surface geometry'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/2025-11-28-ultimate-lozenge.cpp'
     txt: 'C++ code for the simulation (compiled to WebAssembly)'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/lozenge-matching.h'
@@ -2378,6 +2380,7 @@ a11y-description: "Full-featured interactive lozenge tiling generator. Draw arbi
 
 <script src="/js/colorschemes.js"></script>
 <script src="/js/three.min.js"></script>
+<script src="/js/lozenge-surface.js"></script>
 <script src="/js/OrbitControls.js"></script>
 <script>
 // Dynamic WASM loader: use threaded version if SharedArrayBuffer is available
@@ -5164,14 +5167,16 @@ function initLozengeApp() {
             // Handle window resize
             window.addEventListener('resize', () => this.handleResize());
 
-            // Start animation loop
-            this.animate();
+            this.controls.addEventListener('change', () => this.requestRender());
+            this.renderer.domElement.addEventListener('webglcontextrestored', () => this.requestRender());
+            this.requestRender();
         }
 
         get legoMode() { return this.renderMode === 'lego'; }
         set legoMode(v) { this.renderMode = v ? 'lego' : 'standard'; }
 
         applyPreset(index) {
+            this.requestRender();
             this.currentPresetIndex = index % VISUAL_PRESETS_3D.length;
             const preset = VISUAL_PRESETS_3D[this.currentPresetIndex];
 
@@ -5227,6 +5232,8 @@ function initLozengeApp() {
             this.camera.lookAt(target);
             this.controls.dispose();
             this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+            this.controls.addEventListener('change', () => this.requestRender());
+            this.controls.addEventListener('change', updateHoleOverlayPositions);
             this.controls.target.copy(target);
             this.controls.enableDamping = true;
             this.controls.dampingFactor = 0.05;
@@ -5270,6 +5277,7 @@ function initLozengeApp() {
 
         setAutoRotate(enabled) {
             this.autoRotate = enabled;
+            if (enabled) this.requestRender();
         }
 
         // Convert lattice coords (n, j) + height to screen coords for hole labels
@@ -5284,7 +5292,7 @@ function initLozengeApp() {
         }
 
         handleResize() {
-            if (!this.container) return;
+            if (!this.container || !is3DView) return;
             const width = this.container.clientWidth;
             const height = this.container.clientHeight;
             const aspect = width / height;
@@ -5300,10 +5308,19 @@ function initLozengeApp() {
             }
             this.camera.updateProjectionMatrix();
             this.renderer.setSize(width, height);
+            this.requestRender();
+        }
+
+        // Coalesce changes. OrbitControls emits further changes while damping.
+        requestRender() {
+            if (this.framePending || !is3DView) return;
+            this.framePending = true;
+            requestAnimationFrame(() => this.animate());
         }
 
         animate() {
-            requestAnimationFrame(() => this.animate());
+            this.framePending = false;
+            if (!is3DView) return;
 
             // Manual auto-rotate around vertical axis through figure center
             if (this.autoRotate) {
@@ -5322,9 +5339,11 @@ function initLozengeApp() {
 
             this.controls.update();
             this.renderer.render(this.scene, this.camera);
+            if (this.autoRotate) this.requestRender();
         }
 
         dimersTo3D(dimers, boundaries) {
+            this.requestRender();
             // Clear existing geometry
             while (this.meshGroup.children.length > 0) {
                 const child = this.meshGroup.children[0];
@@ -5337,149 +5356,7 @@ function initLozengeApp() {
 
             const colors = this.getPermutedColors();
 
-            // Vertex keys for each dimer type
-            const getVertexKeys = (dimer) => {
-                const { bn, bj, t } = dimer;
-                if (t === 0) {
-                    return [[bn, bj], [bn+1, bj], [bn+1, bj-1], [bn, bj-1]];
-                } else if (t === 1) {
-                    return [[bn, bj], [bn+1, bj-1], [bn+1, bj-2], [bn, bj-1]];
-                } else {
-                    return [[bn-1, bj], [bn, bj], [bn+1, bj-1], [bn, bj-1]];
-                }
-            };
-
-            // Height patterns (relative z-heights of the 4 vertices)
-            const getHeightPattern = (t) => {
-                if (t === 0) return [0, 0, 0, 0];
-                if (t === 1) return [1, 0, 0, 1];
-                return [1, 1, 0, 0];
-            };
-
-            // 1. Build Vertex-to-Dimer Map
-            const vertexToDimers = new Map();
-            for (const dimer of dimers) {
-                const verts = getVertexKeys(dimer);
-                for (const [n, j] of verts) {
-                    const key = `${n},${j}`;
-                    if (!vertexToDimers.has(key)) vertexToDimers.set(key, []);
-                    vertexToDimers.get(key).push(dimer);
-                }
-            }
-
-            // 2. BFS to calculate Height Function h(n,j)
-            const heights = new Map();
-            if (dimers.length > 0) {
-                const firstDimer = dimers[0];
-                const firstVerts = getVertexKeys(firstDimer);
-                const startKey = `${firstVerts[0][0]},${firstVerts[0][1]}`;
-                heights.set(startKey, 0);
-
-                const queue = [startKey];
-                const visited = new Set();
-
-                while (queue.length > 0) {
-                    const currentKey = queue.shift();
-                    if (visited.has(currentKey)) continue;
-                    visited.add(currentKey);
-
-                    const currentH = heights.get(currentKey);
-                    const [cn, cj] = currentKey.split(',').map(Number);
-
-                    for (const dimer of vertexToDimers.get(currentKey) || []) {
-                        const verts = getVertexKeys(dimer);
-                        const pattern = getHeightPattern(dimer.t);
-
-                        // Find index of current vertex in this dimer
-                        let myIdx = -1;
-                        for (let i = 0; i < 4; i++) {
-                            if (verts[i][0] === cn && verts[i][1] === cj) {
-                                myIdx = i;
-                                break;
-                            }
-                        }
-
-                        if (myIdx >= 0) {
-                            for (let i = 0; i < 4; i++) {
-                                const [vn, vj] = verts[i];
-                                const vkey = `${vn},${vj}`;
-                                if (!heights.has(vkey)) {
-                                    const newH = currentH + (pattern[i] - pattern[myIdx]);
-                                    heights.set(vkey, newH);
-                                    queue.push(vkey);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Coordinate Transformation
-            // Maps abstract lattice (n, j, h) to Cartesian (x, y, z)
-            // Using x = n - h and y = j + h ensures that the "vertical drop" vector (1, -1)
-            // maps to a constant (x, y) position, creating perfect vertical walls.
-            // Height is negated (z = -h) to match 2D "empty room" interpretation.
-            const to3D = (n, j, h) => {
-                return {
-                    x: h,
-                    y: -n - h,
-                    z: j - h
-                };
-            };
-
-            const geometry = new THREE.BufferGeometry();
-            const vertices = [];
-            const normals = [];
-            const vertexColors = [];
-            const indices = [];
-
-            const addQuad = (v1, v2, v3, v4, color) => {
-                const baseIndex = vertices.length / 3;
-                vertices.push(v1.x, v1.y, v1.z);
-                vertices.push(v2.x, v2.y, v2.z);
-                vertices.push(v3.x, v3.y, v3.z);
-                vertices.push(v4.x, v4.y, v4.z);
-
-                // Compute flat normal
-                const edge1 = { x: v2.x - v1.x, y: v2.y - v1.y, z: v2.z - v1.z };
-                const edge2 = { x: v4.x - v1.x, y: v4.y - v1.y, z: v4.z - v1.z }; // Use v4 for consistent winding
-                const nx = edge1.y * edge2.z - edge1.z * edge2.y;
-                const ny = edge1.z * edge2.x - edge1.x * edge2.z;
-                const nz = edge1.x * edge2.y - edge1.y * edge2.x;
-                const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-
-                for (let i = 0; i < 4; i++) {
-                    normals.push(nx / len, ny / len, nz / len);
-                }
-
-                const c = new THREE.Color(color);
-                for (let i = 0; i < 4; i++) {
-                    vertexColors.push(c.r, c.g, c.b);
-                }
-
-                indices.push(baseIndex, baseIndex + 1, baseIndex + 2);
-                indices.push(baseIndex, baseIndex + 2, baseIndex + 3);
-            };
-
-            // 4. Generate Geometry
-            for (const dimer of dimers) {
-                const verts = getVertexKeys(dimer);
-                const h0 = heights.get(`${verts[0][0]},${verts[0][1]}`);
-                if (h0 === undefined) continue;
-
-                // Use locally-consistent heights from vertex 0 + tile pattern
-                // to avoid branch-cut distortion around holes
-                const pattern = getHeightPattern(dimer.t);
-                const baseH = h0 - pattern[0];
-                const v3d = verts.map(([n, j], i) => to3D(n, j, baseH + pattern[i]));
-                addQuad(v3d[0], v3d[1], v3d[2], v3d[3], colors[dimer.t]);
-            }
-
-            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-            geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-            geometry.setAttribute('color', new THREE.Float32BufferAttribute(vertexColors, 3));
-            geometry.setIndex(indices);
-            geometry.computeBoundingSphere(); // Helps with camera centering
+            const { geometry, edgesGeometry, cameraHeights } = buildLozengeSurface(dimers, colors);
 
             // Create material based on current preset
             const preset = this.getCurrentPreset();
@@ -5510,7 +5387,6 @@ function initLozengeApp() {
             const mesh = new THREE.Mesh(geometry, material);
             this.meshGroup.add(mesh);
 
-            const edgesGeometry = new THREE.EdgesGeometry(geometry, 10);
             const edgesMaterial = new THREE.LineBasicMaterial({
                 color: preset.edges.color,
                 linewidth: 2,
@@ -5521,12 +5397,13 @@ function initLozengeApp() {
             this.meshGroup.add(edges);
 
             if (!this.cameraInitialized && dimers.length > 0) {
-                this.centerCamera(heights);
+                this.centerCamera(cameraHeights());
                 this.cameraInitialized = true;
             }
         }
 
         dimersToLego3D(dimers, boundaries) {
+            this.requestRender();
             // Clear existing geometry
             while (this.meshGroup.children.length > 0) {
                 const child = this.meshGroup.children[0];
@@ -5997,6 +5874,7 @@ function initLozengeApp() {
         }
 
         dimersToMinecraft3D(dimers, boundaries) {
+            this.requestRender();
             // Clear existing geometry
             while (this.meshGroup.children.length > 0) {
                 const child = this.meshGroup.children[0];
@@ -6222,6 +6100,7 @@ function initLozengeApp() {
 
         // Render both min and max CFTP surfaces with transparency
         cftpBoundsTo3D(minDimers, maxDimers) {
+            this.requestRender();
             while (this.meshGroup.children.length > 0) {
                 const child = this.meshGroup.children[0];
                 if (child.geometry) child.geometry.dispose();
@@ -6233,88 +6112,8 @@ function initLozengeApp() {
 
             const colors = this.getPermutedColors();
 
-            const getVertexKeys = (dimer) => {
-                const { bn, bj, t } = dimer;
-                if (t === 0) return [[bn, bj], [bn+1, bj], [bn+1, bj-1], [bn, bj-1]];
-                else if (t === 1) return [[bn, bj], [bn+1, bj-1], [bn+1, bj-2], [bn, bj-1]];
-                else return [[bn-1, bj], [bn, bj], [bn+1, bj-1], [bn, bj-1]];
-            };
-
-            const getHeightPattern = (t) => {
-                if (t === 0) return [0, 0, 0, 0];
-                if (t === 1) return [1, 0, 0, 1];
-                return [1, 1, 0, 0];
-            };
-
-            const computeHeights = (dimers) => {
-                const vertexToDimers = new Map();
-                for (const dimer of dimers) {
-                    for (const [n, j] of getVertexKeys(dimer)) {
-                        const key = `${n},${j}`;
-                        if (!vertexToDimers.has(key)) vertexToDimers.set(key, []);
-                        vertexToDimers.get(key).push(dimer);
-                    }
-                }
-                const heights = new Map();
-                if (dimers.length > 0) {
-                    const firstVerts = getVertexKeys(dimers[0]);
-                    const startKey = `${firstVerts[0][0]},${firstVerts[0][1]}`;
-                    heights.set(startKey, 0);
-                    const queue = [startKey];
-                    const visited = new Set();
-                    while (queue.length > 0) {
-                        const currentKey = queue.shift();
-                        if (visited.has(currentKey)) continue;
-                        visited.add(currentKey);
-                        const currentH = heights.get(currentKey);
-                        const [cn, cj] = currentKey.split(',').map(Number);
-                        for (const dimer of vertexToDimers.get(currentKey) || []) {
-                            const verts = getVertexKeys(dimer);
-                            const pattern = getHeightPattern(dimer.t);
-                            let myIdx = verts.findIndex(([n, j]) => n === cn && j === cj);
-                            if (myIdx >= 0) {
-                                for (let i = 0; i < 4; i++) {
-                                    const vkey = `${verts[i][0]},${verts[i][1]}`;
-                                    if (!heights.has(vkey)) {
-                                        heights.set(vkey, currentH + (pattern[i] - pattern[myIdx]));
-                                        queue.push(vkey);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                return heights;
-            };
-
-            const to3D = (n, j, h) => ({ x: h, y: -n - h, z: j - h });
-
-            const buildSurface = (dimers, heights, opacity, colorMod) => {
-                const geometry = new THREE.BufferGeometry();
-                const vertices = [], normals = [], vertexColors = [], indices = [];
-                const addQuad = (v1, v2, v3, v4, color) => {
-                    const baseIndex = vertices.length / 3;
-                    vertices.push(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z, v4.x, v4.y, v4.z);
-                    const e1 = { x: v2.x-v1.x, y: v2.y-v1.y, z: v2.z-v1.z };
-                    const e2 = { x: v4.x-v1.x, y: v4.y-v1.y, z: v4.z-v1.z };
-                    const nx = e1.y*e2.z - e1.z*e2.y, ny = e1.z*e2.x - e1.x*e2.z, nz = e1.x*e2.y - e1.y*e2.x;
-                    const len = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1;
-                    for (let i = 0; i < 4; i++) normals.push(nx/len, ny/len, nz/len);
-                    const c = new THREE.Color(color);
-                    c.r *= colorMod; c.g *= colorMod; c.b *= colorMod;
-                    for (let i = 0; i < 4; i++) vertexColors.push(c.r, c.g, c.b);
-                    indices.push(baseIndex, baseIndex+1, baseIndex+2, baseIndex, baseIndex+2, baseIndex+3);
-                };
-                for (const dimer of dimers) {
-                    const verts = getVertexKeys(dimer);
-                    const v3d = verts.map(([n, j]) => to3D(n, j, heights.get(`${n},${j}`) || 0));
-                    addQuad(v3d[0], v3d[1], v3d[2], v3d[3], colors[dimer.t]);
-                }
-                geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-                geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-                geometry.setAttribute('color', new THREE.Float32BufferAttribute(vertexColors, 3));
-                geometry.setIndex(indices);
-                geometry.computeBoundingSphere();
+            const buildSurface = (dimers, opacity, brightness) => {
+                const { geometry } = buildLozengeSurface(dimers, colors, {bound: true, brightness});
                 const preset = this.getCurrentPreset();
                 const matSettings = preset.material;
                 let material;
@@ -6340,18 +6139,17 @@ function initLozengeApp() {
             };
 
             if (maxDimers && maxDimers.length > 0) {
-                const maxHeights = computeHeights(maxDimers);
-                this.meshGroup.add(buildSurface(maxDimers, maxHeights, 0.6, 1.0));
+                this.meshGroup.add(buildSurface(maxDimers, 0.6, 1.0));
             }
             if (minDimers && minDimers.length > 0) {
-                const minHeights = computeHeights(minDimers);
-                this.meshGroup.add(buildSurface(minDimers, minHeights, 0.6, 0.7));
+                this.meshGroup.add(buildSurface(minDimers, 0.6, 0.7));
             }
         }
 
         // Render continuous height function as surface plot (like Mathematica ListPlot3D)
         // options: { hideZLabels: boolean } - hide z-axis labels for fluctuation display
         heightFunctionTo3D(heights, blackTriangles, whiteTriangles, boundaries, options = {}) {
+            this.requestRender();
             while (this.meshGroup.children.length > 0) {
                 const child = this.meshGroup.children[0];
                 if (child.geometry) child.geometry.dispose();
@@ -6684,6 +6482,7 @@ function initLozengeApp() {
         }
 
         resetCamera() {
+            this.requestRender();
             // Get bounding box of the model
             const box = new THREE.Box3();
             if (this.meshGroup && this.meshGroup.children.length > 0) {
@@ -6736,6 +6535,7 @@ function initLozengeApp() {
         }
 
         zoom(factor) {
+            this.requestRender();
             if (this.usePerspective) {
                 // Perspective: dolly camera towards/away from target
                 const direction = new THREE.Vector3();
@@ -6792,6 +6592,7 @@ function initLozengeApp() {
         }
 
         updateDarkMode(isDark) {
+            this.requestRender();
             this.scene.background = new THREE.Color(isDark ? 0x1a1a1a : 0xffffff);
         }
     }
@@ -7446,6 +7247,8 @@ function initLozengeApp() {
                 renderer3D = new Lozenge3DRenderer(threeContainer);
                 // Update hole label positions when camera moves in 3D
                 renderer3D.controls.addEventListener('change', updateHoleOverlayPositions);
+            } else {
+                renderer3D.handleResize();
             }
             // Sync palette and permutation
             renderer3D.setPalette(renderer.currentPaletteIndex);
@@ -8786,7 +8589,7 @@ function initLozengeApp() {
         const btn = document.getElementById('rotate2DBtn');
         if (is3DView && renderer3D) {
             // In 3D: toggle auto-rotate
-            renderer3D.autoRotate = !renderer3D.autoRotate;
+            renderer3D.setAutoRotate(!renderer3D.autoRotate);
             btn.classList.toggle('active', renderer3D.autoRotate);
         } else {
             // In 2D: toggle 90-deg rotation
