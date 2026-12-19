@@ -1,5 +1,5 @@
 /*
-emcc 2025-08-29-3d-20vertex.cpp -o 2025-08-29-3d-20vertex.js \
+em++ 2025-08-29-3d-20vertex.cpp -o 2025-08-29-3d-20vertex.js \
  -s WASM=1 \
  -s ASYNCIFY=1 \
  -s "EXPORTED_FUNCTIONS=['_initializeModel','_sampleConfiguration','_exportArrows','_exportFilledCubes','_freeString','_getProgress','_malloc','_free']" \
@@ -8,7 +8,7 @@ emcc 2025-08-29-3d-20vertex.cpp -o 2025-08-29-3d-20vertex.js \
  -s INITIAL_MEMORY=128MB \
  -s ENVIRONMENT=web \
  -s SINGLE_FILE=1 \
- -O3 -ffast-math
+ -O3 -ffast-math -fexceptions
  mv 2025-08-29-3d-20vertex.js ../../js/
 
 Features:
@@ -42,9 +42,14 @@ static std::uniform_real_distribution<double> uniform01(0.0, 1.0);
 // Global parameters
 int N_param = 10;  // Grid size N x N x N
 
-// Flattened arrow data structure for performance
-std::vector<uint8_t> arrows; // Flat array for performance
-#define ARROW_INDEX(x, y, z, dir) ((size_t)(x) * N_param * N_param * 3 + (size_t)(y) * N_param * 3 + (size_t)(z) * 3 + (dir))
+// One byte per vertex. Bits 2,1,0 encode the outgoing X,Y,Z edges, and
+// bit 3 marks a filled cube with this vertex as its lower corner.
+std::vector<uint8_t> cells;
+size_t arrowCount = 0;
+
+inline size_t cellIndex(int x, int y, int z) {
+    return (size_t(x) * N_param + y) * N_param + z;
+}
 
 // Global vector to store filled cube coordinates
 std::vector<uint32_t> filledCubes;
@@ -126,15 +131,15 @@ void initializeWeights() {
 }
 
 void initializeArrows() {
-    arrows.assign((size_t)N_param * N_param * N_param * 3, 0);
-    // The boundary condition logic is handled in sampleVertex, so no changes are needed here.
+    cells.assign((size_t)N_param * N_param * N_param, 0);
+    arrowCount = 0;
 }
 
 void sampleVertex(int x, int y, int z) {
-    // Get incoming arrows using flattened array
-    int in_x = (x > 0) ? arrows[ARROW_INDEX(x - 1, y, z, 0)] : 0;
-    int in_y = (y > 0) ? arrows[ARROW_INDEX(x, y - 1, z, 1)] : 0;
-    int in_z = (z > 0) ? arrows[ARROW_INDEX(x, y, z - 1, 2)] : ((x > 0 && y > 0) ? 1 : 0); // Boundary condition
+    const size_t i = cellIndex(x, y, z);
+    const int in_x = x && (cells[i - N_param * N_param] & 4);
+    const int in_y = y && (cells[i - N_param] & 2);
+    const int in_z = z ? (cells[i - 1] & 1) : (x > 0 && y > 0);
     
     int incomingSum = in_x + in_y + in_z;
     
@@ -169,29 +174,17 @@ void sampleVertex(int x, int y, int z) {
         }
     }
     
-    // Set outgoing arrows
-    arrows[ARROW_INDEX(x, y, z, 0)] = (chosen_out_pattern >> 2) & 1;
-    arrows[ARROW_INDEX(x, y, z, 1)] = (chosen_out_pattern >> 1) & 1;
-    arrows[ARROW_INDEX(x, y, z, 2)] = chosen_out_pattern & 1;
+    cells[i] = chosen_out_pattern;
+    arrowCount += incomingSum; // conservation gives the exact export size
 }
 
 bool isCubeFilled(int x, int y, int z) {
-    // Check 4 edges in X-dir
-    if (!arrows[ARROW_INDEX(x, y, z, 0)]) return false;
-    if (!arrows[ARROW_INDEX(x, y + 1, z, 0)]) return false;
-    if (!arrows[ARROW_INDEX(x, y, z + 1, 0)]) return false;
-    if (!arrows[ARROW_INDEX(x, y + 1, z + 1, 0)]) return false;
-    // Check 4 edges in Y-dir
-    if (!arrows[ARROW_INDEX(x, y, z, 1)]) return false;
-    if (!arrows[ARROW_INDEX(x + 1, y, z, 1)]) return false;
-    if (!arrows[ARROW_INDEX(x, y, z + 1, 1)]) return false;
-    if (!arrows[ARROW_INDEX(x + 1, y, z + 1, 1)]) return false;
-    // Check 4 edges in Z-dir
-    if (!arrows[ARROW_INDEX(x, y, z, 2)]) return false;
-    if (!arrows[ARROW_INDEX(x + 1, y, z, 2)]) return false;
-    if (!arrows[ARROW_INDEX(x, y + 1, z, 2)]) return false;
-    if (!arrows[ARROW_INDEX(x + 1, y + 1, z, 2)]) return false;
-    return true;
+    // Test all twelve edges by grouping the outgoing edges at each corner.
+    const size_t i = cellIndex(x, y, z);
+    const int X = N_param * N_param, Y = N_param;
+    return (cells[i] & 7) == 7 &&
+           (cells[i+X] & 3) == 3 && (cells[i+Y] & 5) == 5 && (cells[i+1] & 6) == 6 &&
+           (cells[i+X+Y] & 1) && (cells[i+X+1] & 2) && (cells[i+Y+1] & 4);
 }
 
 void findFilledCubes() {
@@ -201,6 +194,7 @@ void findFilledCubes() {
         for (int y = 0; y < N_param - 1; ++y) {
             for (int z = 0; z < N_param - 1; ++z) {
                 if (isCubeFilled(x, y, z)) {
+                    cells[cellIndex(x, y, z)] |= 8;
                     // Pack x, y, z into a single uint32_t
                     // x (10 bits), y (10 bits), z (10 bits)
                     uint32_t packed = ((uint32_t)x << 20) | ((uint32_t)y << 10) | (uint32_t)z;
@@ -214,18 +208,16 @@ void findFilledCubes() {
 // Sample the entire configuration
 void sampleFullConfiguration() {
     progressCounter = 0;
+    arrowCount = 0;
     
     // Process by time slices t = x + y + z
     int maxT = 3 * (N_param - 1);
     
     for (int t = 0; t <= maxT; t++) {
         // Process all vertices with x + y + z = t
-        for (int x = 0; x < N_param && x <= t; x++) {
-            for (int y = 0; y < N_param && x + y <= t; y++) {
-                int z = t - x - y;
-                if (z >= 0 && z < N_param) {
-                    sampleVertex(x, y, z);
-                }
+        for (int x = max(0, t - 2*(N_param-1)); x < N_param && x <= t; x++) {
+            for (int y = max(0, t - x - N_param + 1); y < N_param && y <= t-x; y++) {
+                sampleVertex(x, y, t - x - y);
             }
         }
         
@@ -306,15 +298,21 @@ char* sampleConfiguration() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+const uint8_t* getCells() { return cells.data(); }
+
+EMSCRIPTEN_KEEPALIVE
 char* exportArrows() {
     static std::vector<uint32_t> arrow_data;
     arrow_data.clear();
+    arrow_data.reserve(arrowCount);
 
     for (int x = 0; x < N_param; x++) {
         for (int y = 0; y < N_param; y++) {
             for (int z = 0; z < N_param; z++) {
+                const uint8_t pattern = cells[cellIndex(x, y, z)];
+                if (!pattern) continue;
                 for (int dir = 0; dir < 3; dir++) {
-                    if (arrows[ARROW_INDEX(x, y, z, dir)]) {
+                    if (pattern & (4 >> dir)) {
                         // Pack x, y, z, dir into one uint32_t
                         // x(10 bits), y(10 bits), z(10 bits), dir(2 bits)
                         uint32_t packed = ((uint32_t)x << 22) | ((uint32_t)y << 12) | ((uint32_t)z << 2) | (uint32_t)dir;
