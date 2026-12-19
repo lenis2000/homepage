@@ -1,7 +1,7 @@
 // !!!AI AGENT: run the build command in one line for auto-approval!!!
 
 /*
-emcc 2025-12-17-inverse-rsk.cpp -o 2025-12-17-inverse-rsk.js \
+em++ 2025-12-17-inverse-rsk.cpp -o 2025-12-17-inverse-rsk.js \
  -s WASM=1 \
  -s ASYNCIFY=1 \
  -s "EXPORTED_FUNCTIONS=['_sampleHookWalk','_getTableauShape','_getTableauEntry','_freeString','_inverseRSK','_getPermutationEntry','_getPermutationSize','_initHeatmap','_runHeatmapSimulation','_getHeatmapBuffer','_getHeatmapSize','_getHeatmapMax','_getStoredPermutationCount','_getStoredN','_getStoredPermEntry']" \
@@ -170,12 +170,12 @@ int getTableauEntry(int r,int c){          // 0-based
     return -1;
 }
 
-// ----------- Inverse RSK (exact port from JS) --------------
+// ----------- Inverse RSK --------------
 
 static vector<int> permutation;  // result of inverse RSK
 
 /*
- * Inverse RSK algorithm - exact port of the working JS implementation.
+ * Inverse RSK for standard tableaux.
  * Takes P and Q tableaux as comma-separated strings (row-major, semicolon between rows).
  * Format: "1,2,3;4,5;6" means [[1,2,3],[4,5],[6]]
  *
@@ -211,76 +211,50 @@ static vector<vector<int>> parseTableau(const char* str) {
     return T;
 }
 
+// Each label of Q is removed at the end of its row. Keep empty rows in
+// place, so row indices stay valid. Reuse the permutation buffer for the
+// label-to-row map, overwriting each entry only after its last lookup.
+static bool internalInverseRSK(vector<vector<int>>& P, const vector<vector<int>>& Q, vector<int>& perm) {
+    if (P.empty() || P.size() != Q.size()) return false;
+    int totalN = 0;
+    for (const auto& row : P) totalN += (int)row.size();
+    perm.assign(totalN, -1);
+    for (int r = 0; r < (int)Q.size(); ++r) {
+        if (Q[r].size() != P[r].size()) return false;
+        for (int t : Q[r]) {
+            if (t < 1 || t > totalN || perm[t-1] != -1) return false;
+            perm[t-1] = r;
+        }
+    }
+
+    for (int t = totalN; t >= 1; --t) {
+        const int r = perm[t-1];
+        size_t column = P[r].size() - 1;
+        if (Q[r][column] != t) return false;
+        int value = P[r].back();
+        P[r].pop_back();
+
+        // Columns increase strictly, so the cell immediately above is
+        // smaller. Search only to the right for the last smaller entry.
+        for (int i = r - 1; i >= 0; --i) {
+            auto& row = P[i];
+            if (column >= row.size() || row[column] >= value) return false;
+            while (column + 1 < row.size() && row[column + 1] < value) ++column;
+            swap(value, row[column]);
+        }
+        perm[t-1] = value;
+    }
+    return true;
+}
+
 EMSCRIPTEN_KEEPALIVE
 char* inverseRSK(const char* pStr, const char* qStr) {
-    permutation.clear();
-
-    // Parse tableaux using simple parser
-    vector<vector<int>> P = parseTableau(pStr);
-    vector<vector<int>> Q = parseTableau(qStr);
-
-    if (P.empty() || Q.empty()) {
+    auto P = parseTableau(pStr);
+    auto Q = parseTableau(qStr);
+    if (!internalInverseRSK(P, Q, permutation)) {
+        permutation.clear();
         char* err = (char*)malloc(4); strcpy(err, "ERR"); return err;
     }
-
-    // Count total boxes
-    int totalN = 0;
-    for (auto& row : P) totalN += (int)row.size();
-
-    permutation.resize(totalN);
-
-    // Main inverse RSK loop
-    // NOTE: Cannot pre-compute Q positions because row deletion shifts indices.
-    // Search for t each iteration - O(N²) total but correct and still fast in C++.
-    for (int t = totalN; t >= 1; --t) {
-        // Find position of t in Q (always at a corner)
-        int r = -1, c = -1;
-        for (int row = 0; row < (int)Q.size() && r == -1; ++row) {
-            for (int col = 0; col < (int)Q[row].size(); ++col) {
-                if (Q[row][col] == t) {
-                    r = row;
-                    c = col;
-                    break;
-                }
-            }
-        }
-        if (r == -1) {
-            char* err = (char*)malloc(4); strcpy(err, "ERR"); return err;
-        }
-
-        // Get value from P at same position
-        int val = P[r][c];
-
-        // Erase cells from both tableaux (like JS splice)
-        Q[r].erase(Q[r].begin() + c);
-        P[r].erase(P[r].begin() + c);
-
-        // Remove empty rows (like JS: if (Q[r].length === 0) { Q.splice(r, 1); P.splice(r, 1); })
-        if (Q[r].empty()) {
-            Q.erase(Q.begin() + r);
-            P.erase(P.begin() + r);
-        }
-
-        // Bump up through P - find rightmost element < currentVal in each row above
-        int currentVal = val;
-        for (int row = r - 1; row >= 0; --row) {
-            int best = -1;
-            for (int col = (int)P[row].size() - 1; col >= 0; --col) {
-                if (P[row][col] < currentVal) {
-                    best = col;
-                    break;
-                }
-            }
-            if (best == -1) break;
-
-            int tmp = P[row][best];
-            P[row][best] = currentVal;
-            currentVal = tmp;
-        }
-
-        permutation[t - 1] = currentVal;
-    }
-
     char* ok = (char*)malloc(3); strcpy(ok, "OK"); return ok;
 }
 
@@ -361,44 +335,6 @@ static void internalHookWalk(const vector<int>& shapeVec, vector<vector<int>>& t
         }
         cells.pop_back();
     }
-}
-
-// Internal inverse RSK - writes to permutation vector
-static bool internalInverseRSK(vector<vector<int>>& P, vector<vector<int>>& Q, vector<int>& perm) {
-    int totalN = 0;
-    for (auto& row : P) totalN += (int)row.size();
-    perm.resize(totalN);
-
-    for (int t = totalN; t >= 1; --t) {
-        // Find position of t in Q
-        int r = -1, c = -1;
-        for (int row = 0; row < (int)Q.size() && r == -1; ++row) {
-            for (int col = 0; col < (int)Q[row].size(); ++col) {
-                if (Q[row][col] == t) { r = row; c = col; break; }
-            }
-        }
-        if (r == -1) return false;
-
-        int val = P[r][c];
-        Q[r].erase(Q[r].begin() + c);
-        P[r].erase(P[r].begin() + c);
-        if (Q[r].empty()) { Q.erase(Q.begin() + r); P.erase(P.begin() + r); }
-
-        // Bump up
-        int currentVal = val;
-        for (int row = r - 1; row >= 0; --row) {
-            int best = -1;
-            for (int col = (int)P[row].size() - 1; col >= 0; --col) {
-                if (P[row][col] < currentVal) { best = col; break; }
-            }
-            if (best == -1) break;
-            int tmp = P[row][best];
-            P[row][best] = currentVal;
-            currentVal = tmp;
-        }
-        perm[t - 1] = currentVal;
-    }
-    return true;
 }
 
 // Initialize heatmap (call before starting batch runs)
