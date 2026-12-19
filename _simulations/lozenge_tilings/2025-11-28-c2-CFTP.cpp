@@ -1,8 +1,8 @@
 /*
-emcc 2025-11-28-c2-CFTP.cpp -o 2025-11-28-c2-CFTP.js \
+em++ 2025-11-28-c2-CFTP.cpp -o 2025-11-28-c2-CFTP.js \
   -s WASM=1 \
   -s "EXPORTED_FUNCTIONS=['_initPolygon','_performGlauberSteps','_exportDimers','_getTotalSteps','_getFlipCount','_getAcceptRate','_setQBias','_getQBias','_freeString','_runCFTP','_initCFTP','_stepCFTP','_finalizeCFTP','_exportCFTPMaxDimers']" \
-  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString"]' \
+  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","HEAP8"]' \
   -s ALLOW_MEMORY_GROWTH=1 \
   -s INITIAL_MEMORY=32MB \
   -s STACK_SIZE=1MB \
@@ -782,8 +782,15 @@ void coupledStep(GridState& lower, GridState& upper, uint64_t seed) {
     rng_state = savedRng;
 }
 
+#include "c2-dimers.h"
+
 // Export functions
 extern "C" {
+
+EMSCRIPTEN_KEEPALIVE
+const int8_t* getCFTPMaxTypes() {
+    return cftp_initialized ? packDimerTypes(cftp_upper.grid) : nullptr;
+}
 
 EMSCRIPTEN_KEEPALIVE
 char* initPolygon(int b, int c, int d, int e, int h) {

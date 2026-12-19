@@ -1,8 +1,8 @@
 /*
-emcc 2025-11-28-c2-Glauber.cpp -o 2025-11-28-c2-Glauber.js \
+em++ 2025-11-28-c2-Glauber.cpp -o 2025-11-28-c2-Glauber.js \
   -s WASM=1 \
   -s "EXPORTED_FUNCTIONS=['_initPolygon','_performGlauberSteps','_exportDimers','_getTotalSteps','_getFlipCount','_getAcceptRate','_setQBias','_getQBias','_freeString']" \
-  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString"]' \
+  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString","HEAP8"]' \
   -s ALLOW_MEMORY_GROWTH=1 \
   -s INITIAL_MEMORY=32MB \
   -s STACK_SIZE=1MB \
@@ -560,6 +560,8 @@ void performGlauberStepsInternal(int numSteps) {
         }
     }
 }
+
+#include "c2-dimers.h"
 
 // Export functions
 extern "C" {
