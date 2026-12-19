@@ -4,7 +4,7 @@ P(lambda) proportional to q^|lambda| where lambda is contained in a given bounda
 
 Compile with (run from this directory):
 
-emcc 2026-01-04-q-partition-cftp-general.cpp -o ../../js/2026-01-04-q-partition-cftp-general.js \
+em++ 2026-01-04-q-partition-cftp-general.cpp -o ../../js/2026-01-04-q-partition-cftp-general.js \
   -s WASM=1 \
   -s "EXPORTED_FUNCTIONS=['_initSimulationWithBoundary','_runCFTPEpoch','_runGlauberSteps','_getPartitionData','_getLowerData','_getUpperData','_getBoundaryData','_freeString','_getM','_getN','_getArea','_getGap','_setQ','_getCftpT']" \
   -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString"]' \
@@ -16,9 +16,11 @@ emcc 2026-01-04-q-partition-cftp-general.cpp -o ../../js/2026-01-04-q-partition-
 
 */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <vector>
 #include <string>
 #include <sstream>
@@ -60,9 +62,9 @@ static int M = 50;           // Height (number of rows)
 static double q = 1.0;       // Weight parameter
 static std::vector<int> boundary;  // Boundary partition (maxParts for each row)
 
-// Path representation: sequence of M+N bits
-// 0 = right step, 1 = up step
-// Path goes from (0,M) to (N,0): N zeros and M ones
+// p[i] is the column after i steps from (0,M) to (N,0). A right step
+// increases it by one and an up step leaves it alone. Swapping adjacent
+// steps changes only their shared vertex, including its boundary check.
 static std::vector<int> path;         // Current path
 static std::vector<int> lowerPath;    // CFTP lower bound (empty partition)
 static std::vector<int> upperPath;    // CFTP upper bound (boundary partition)
@@ -80,35 +82,27 @@ static RNG globalRng;
 
 // Convert partition to path representation
 inline void partitionToPath(const std::vector<int>& parts, std::vector<int>& p) {
-    p.assign(M + N, 0);
+    p.assign(M + N + 1, 0);
     int idx = 0;
     int col = 0;
     for (int row = M - 1; row >= 0; row--) {
-        int targetCol = parts[row];
-        while (col < targetCol) {
-            p[idx++] = 0;
-            col++;
-        }
-        p[idx++] = 1;
+        while (col < parts[row]) p[++idx] = ++col;
+        p[++idx] = col;
     }
-    while (col < N) {
-        p[idx++] = 0;
-        col++;
-    }
+    while (col < N) p[++idx] = ++col;
+}
+
+inline void emptyPath(std::vector<int>& p) {
+    p.assign(M + N + 1, 0);
+    for (int col = 1; col <= N; col++) p[M + col] = col;
 }
 
 // Convert path to partition representation
 inline void pathToPartition(const std::vector<int>& p, std::vector<int>& parts) {
     parts.assign(M, 0);
-    int col = 0;
     int row = M - 1;
     for (int i = 0; i < M + N; i++) {
-        if (p[i] == 0) {
-            col++;
-        } else {
-            parts[row] = col;
-            row--;
-        }
+        if (p[i] == p[i+1]) parts[row--] = p[i];
     }
 }
 
@@ -144,12 +138,8 @@ void initSimulationWithBoundary(const char* boundaryStr, double qVal) {
 
     partitionToPath(boundary, boundaryPath);
 
-    path.assign(M + N, 0);
-    for (int i = 0; i < M; i++) path[i] = 1;
-
-    lowerPath.assign(M + N, 0);
-    for (int i = 0; i < M; i++) lowerPath[i] = 1;
-
+    emptyPath(path);
+    lowerPath = path;
     upperPath = boundaryPath;
 
     epochBlocks.clear();
@@ -165,32 +155,25 @@ void setQ(double qVal) {
     q = qVal;
 }
 
-// Glauber step on a path with boundary constraint
+// The neighboring columns fix the range of the middle one. Straight
+// segments have just one choice, and the boundary may forbid a corner.
+inline void updateVertex(std::vector<int>& p, int i, bool wantAdd) {
+    const int left = p[i-1], right = p[i+1];
+    const int lo = std::max(left, right - 1);
+    const int hi = std::min(std::min(left + 1, right), boundaryPath[i]);
+    p[i] = wantAdd ? hi : lo;
+}
+
 inline void glauberStepPath(std::vector<int>& p, RNG& rng) {
     int len = M + N;
     if (len < 2) return;
 
-    int i = rng.randInt(len - 1);
+    int i = 1 + rng.randInt(len - 1);
     double u = rng.uniform();
 
-    if (p[i] == 1 && p[i+1] == 0) {
-        if (u < q / (1.0 + q)) {
-            int zerosP = 0, zerosBoundary = 0;
-            for (int j = 0; j <= i; j++) {
-                if (p[j] == 0) zerosP++;
-                if (boundaryPath[j] == 0) zerosBoundary++;
-            }
-            if (zerosP + 1 <= zerosBoundary) {
-                p[i] = 0;
-                p[i+1] = 1;
-            }
-        }
-    } else if (p[i] == 0 && p[i+1] == 1) {
-        if (u < 1.0 / (1.0 + q)) {
-            p[i] = 1;
-            p[i+1] = 0;
-        }
-    }
+    // Keep the single-chain convention: low draws accept either flip.
+    bool wantAdd = p[i] == p[i-1] ? u < q / (1.0 + q) : u >= 1.0 / (1.0 + q);
+    updateVertex(p, i, wantAdd);
 }
 
 // Coupled Glauber step for CFTP with boundary constraint
@@ -199,55 +182,21 @@ inline void coupledGlauberStepPath(std::vector<int>& lower, std::vector<int>& up
     int len = M + N;
     if (len < 2) return;
 
-    int i = rng.randInt(len - 1);
+    int i = 1 + rng.randInt(len - 1);
     double u = rng.uniform();
 
     bool wantAdd = (u < q / (1.0 + q));
 
-    if (wantAdd) {
-        if (lower[i] == 1 && lower[i+1] == 0) {
-            int zerosL = 0, zerosB = 0;
-            for (int j = 0; j <= i; j++) {
-                if (lower[j] == 0) zerosL++;
-                if (boundaryPath[j] == 0) zerosB++;
-            }
-            if (zerosL + 1 <= zerosB) {
-                lower[i] = 0;
-                lower[i+1] = 1;
-            }
-        }
-        if (upper[i] == 1 && upper[i+1] == 0) {
-            int zerosU = 0, zerosB = 0;
-            for (int j = 0; j <= i; j++) {
-                if (upper[j] == 0) zerosU++;
-                if (boundaryPath[j] == 0) zerosB++;
-            }
-            if (zerosU + 1 <= zerosB) {
-                upper[i] = 0;
-                upper[i+1] = 1;
-            }
-        }
-    } else {
-        if (lower[i] == 0 && lower[i+1] == 1) {
-            lower[i] = 1;
-            lower[i+1] = 0;
-        }
-        if (upper[i] == 0 && upper[i+1] == 1) {
-            upper[i] = 1;
-            upper[i+1] = 0;
-        }
-    }
+    updateVertex(lower, i, wantAdd);
+    updateVertex(upper, i, wantAdd);
 }
 
 int getArea() {
     int area = 0;
-    int ones = 0;
     for (int i = 0; i < M + N; i++) {
-        if (path[i] == 1) {
-            ones++;
-        } else {
-            area += ones;
-        }
+        // Preserve the exported area above the path (prior up steps
+        // for each right step), complementary to the partition size.
+        if (path[i] != path[i+1]) area += i - path[i];
     }
     return area;
 }
@@ -255,16 +204,9 @@ int getArea() {
 int getGap() {
     int gap = 0;
     for (int i = 0; i < M + N; i++) {
-        if (lowerPath[i] != upperPath[i]) gap++;
+        if (lowerPath[i+1]-lowerPath[i] != upperPath[i+1]-upperPath[i]) gap++;
     }
     return gap / 2;
-}
-
-bool isCoalesced() {
-    for (int i = 0; i < M + N; i++) {
-        if (lowerPath[i] != upperPath[i]) return false;
-    }
-    return true;
 }
 
 // Run one backward-doubling epoch of CFTP
@@ -277,8 +219,7 @@ int runCFTPEpoch() {
     cftp_T += blockLen;  // 0->1, 1->2, 2->4, 4->8, ...
 
     // Reset to extremal states
-    lowerPath.assign(M + N, 0);
-    for (int i = 0; i < M; i++) lowerPath[i] = 1;
+    emptyPath(lowerPath);
     upperPath = boundaryPath;
 
     // Replay all blocks in chronological order (earliest first)
@@ -289,7 +230,7 @@ int runCFTPEpoch() {
         }
     }
 
-    if (isCoalesced()) {
+    if (lowerPath == upperPath) {
         path = lowerPath;
         return 1;
     }
