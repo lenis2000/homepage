@@ -8,6 +8,8 @@ code:
     txt: 'This simulation is interactive, written in JavaScript, see the source code of this page at the link'
   - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/domino_tilings/2025-12-05-ultimate-domino.cpp'
     txt: 'C++ code for the simulation (compiled to WebAssembly)'
+  - link: 'https://github.com/lenis2000/homepage/blob/master/_simulations/lozenge_tilings/lozenge-matching.h'
+    txt: 'Shared matching algorithm'
 a11y-description: "Full-featured interactive domino tiling generator. Draw arbitrary regions on a square grid or use preset shapes. Supports multiple rendering modes, various sampling algorithms including shuffling and Glauber dynamics, and export to PNG, PDF, SVG, and animated GIF."
 ---
 
@@ -1399,8 +1401,9 @@ Cmd-click: complete lasso</div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
 
-<!-- Load WASM Module -->
-<script src="/js/2025-12-05-ultimate-domino.js"></script>
+<!-- Install onRuntimeInitialized below before the WASM bundle runs. -->
+<script>window.Module = window.Module || {};</script>
+<script defer src="/js/2025-12-05-ultimate-domino.js?v=2"></script>
 
 <!-- WebGPU Engine (checks for WebGPU support at runtime) -->
 <script src="/js/webgpu-domino-engine.js"></script>
@@ -1598,7 +1601,7 @@ Cmd-click: complete lasso</div>
 
     class DominoSampler {
         constructor() {
-            this.initFromVerticesWasm = Module.cwrap('initFromVertices', 'number', ['number', 'number']);
+            this.initFromVerticesWasm = Module._initFromVerticesCompact || Module._initFromVertices;
             this.performGlauberStepsWasm = Module.cwrap('performGlauberSteps', 'number', ['number']);
             this.performGlauberStepsBinaryWasm = Module.cwrap('performGlauberStepsBinary', 'number', ['number']);
             this.exportEdgesWasm = Module.cwrap('exportEdges', 'number', []);
@@ -1633,9 +1636,11 @@ Cmd-click: complete lasso</div>
             }
 
             const dataPtr = Module._malloc(verticesArray.length * 2 * 4);
-            for (let i = 0; i < verticesArray.length; i++) {
-                Module.setValue(dataPtr + i * 8, verticesArray[i].x, 'i32');
-                Module.setValue(dataPtr + i * 8 + 4, verticesArray[i].y, 'i32');
+            const heap = Module.HEAP32;
+            let offset = dataPtr >>> 2;
+            for (const cell of verticesArray) {
+                heap[offset++] = cell.x;
+                heap[offset++] = cell.y;
             }
 
             const resultPtr = this.initFromVerticesWasm(dataPtr, verticesArray.length);
@@ -1644,9 +1649,10 @@ Cmd-click: complete lasso</div>
             Module._free(dataPtr);
 
             const result = JSON.parse(jsonStr);
-            // Convert edges to dominoes with type for rendering
-            if (result.edges) {
-                result.dominoes = this.edgesToDominoes(result.edges);
+            if (result.status === 'valid') {
+                result.dominoes = result.edges
+                    ? this.edgesToDominoes(result.edges)
+                    : this.stepBinary(0).dominoes;
             }
             return result;
         }
@@ -2024,11 +2030,10 @@ Cmd-click: complete lasso</div>
         updateRegion();
     }
 
-    function updateRegion() {
+    function updateRegion(initialized) {
         if (!wasmReady) return;
 
-        const verticesArray = Array.from(activeCells.values());
-        const result = sim.initFromVertices(verticesArray);
+        const result = initialized || sim.initFromVertices(Array.from(activeCells.values()));
 
         if (result.status === 'valid') {
             isValid = true;
@@ -2040,8 +2045,7 @@ Cmd-click: complete lasso</div>
             clearDoubleDimerState();
 
             // Check for holes - disable CFTP for non-simply-connected regions
-            const holesInfo = sim.getAllHolesInfo();
-            hasHoles = holesInfo.holes && holesInfo.holes.length > 0;
+            hasHoles = result.holeCount > 0;
             el.cftpBtn.disabled = hasHoles;
             el.doubleDimerBtn.disabled = hasHoles;
             if (hasHoles) {
@@ -2170,11 +2174,11 @@ Cmd-click: complete lasso</div>
     function draw() {
         const dpr = window.devicePixelRatio || 1;
         const rect = canvas.getBoundingClientRect();
-        canvas.width = rect.width * dpr;
-        canvas.height = rect.height * dpr;
-
-        // Scale context to handle DPR - all coordinates now in CSS pixels
-        ctx.scale(dpr, dpr);
+        const width = Math.floor(rect.width * dpr);
+        const height = Math.floor(rect.height * dpr);
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         ctx.fillStyle = document.documentElement.getAttribute('data-theme') === 'dark' ? '#1a1a1a' : '#ffffff';
         ctx.fillRect(0, 0, rect.width, rect.height);
@@ -2215,7 +2219,10 @@ Cmd-click: complete lasso</div>
 
         // Draw active cells (if not valid, show as grey checkerboard)
         if (!isValid) {
-            for (const [key, cell] of activeCells) {
+            ctx.strokeStyle = '#666';
+            if (borderWidth > 0) ctx.lineWidth = borderWidth;
+            for (const cell of activeCells.values()) {
+                if (cell.x < minVisX || cell.x > maxVisX || cell.y < minVisY || cell.y > maxVisY) continue;
                 const sx = centerX + cell.x * size;
                 const sy = centerY + cell.y * size;
                 const isBlack = (cell.x + cell.y) % 2 === 0;
@@ -2223,8 +2230,6 @@ Cmd-click: complete lasso</div>
                 ctx.fillRect(sx, sy, size, size);
 
                 if (borderWidth > 0) {
-                    ctx.strokeStyle = '#666';
-                    ctx.lineWidth = borderWidth;
                     ctx.strokeRect(sx, sy, size, size);
                 }
             }
@@ -2232,25 +2237,17 @@ Cmd-click: complete lasso</div>
 
         // Draw dominoes
         if (isValid && dominoes.length > 0) {
+            ctx.strokeStyle = '#000';
+            if (borderWidth > 0) ctx.lineWidth = borderWidth;
             for (const d of dominoes) {
-                const sx1 = centerX + d.x1 * size;
-                const sy1 = centerY + d.y1 * size;
-                const sx2 = centerX + d.x2 * size;
-                const sy2 = centerY + d.y2 * size;
-
-                const minX = Math.min(sx1, sx2);
-                const minY = Math.min(sy1, sy2);
-                const width = (d.x1 === d.x2) ? size : size * 2;
-                const height = (d.y1 === d.y2) ? size : size * 2;
-
+                const x = Math.min(d.x1, d.x2), y = Math.min(d.y1, d.y2);
+                if (x + 1 < minVisX || x > maxVisX || y + 1 < minVisY || y > maxVisY) continue;
+                const sx = centerX + x * size, sy = centerY + y * size;
+                const width = d.x1 === d.x2 ? size : size * 2;
+                const height = d.y1 === d.y2 ? size : size * 2;
                 ctx.fillStyle = colors[d.type];
-                ctx.fillRect(minX, minY, width, height);
-
-                if (borderWidth > 0) {
-                    ctx.strokeStyle = '#000';
-                    ctx.lineWidth = borderWidth;
-                    ctx.strokeRect(minX, minY, width, height);
-                }
+                ctx.fillRect(sx, sy, width, height);
+                if (borderWidth > 0) ctx.strokeRect(sx, sy, width, height);
             }
         }
 
@@ -2976,6 +2973,7 @@ Cmd-click: complete lasso</div>
             }
         }
 
+        resetView(true);
         updateRegion();
     }
 
@@ -2996,6 +2994,7 @@ Cmd-click: complete lasso</div>
             }
         }
 
+        resetView(true);
         updateRegion();
     }
 
@@ -4363,6 +4362,39 @@ Cmd-click: complete lasso</div>
         draw();
     }
 
+    // Intersect each boundary edge with the rows of cell centers it crosses.
+    // Pair crossings across all loops for even-odd fill, including holes.
+    // Keep x-major insertion order because it determines the initial matching.
+    function fillScaledCells(polygons, cells) {
+        const rows = new Map();
+        for (const poly of polygons) {
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                const a = poly[i], b = poly[j];
+                const end = Math.max(a.y, b.y);
+                for (let y = Math.min(a.y, b.y); y < end; ++y) {
+                    const x = (b.x - a.x) * (y + 0.5 - a.y) / (b.y - a.y) + a.x;
+                    if (!rows.has(y)) rows.set(y, []);
+                    rows.get(y).push(Math.ceil(x - 0.5));
+                }
+            }
+        }
+        const columns = new Map();
+        const ascending = (a, b) => a - b;
+        for (const y of [...rows.keys()].sort(ascending)) {
+            const crossings = rows.get(y).sort(ascending);
+            for (let i = 0; i < crossings.length; i += 2) {
+                for (let x = crossings[i]; x < crossings[i + 1]; ++x) {
+                    if (!columns.has(x)) columns.set(x, []);
+                    columns.get(x).push(y);
+                }
+            }
+        }
+        cells.clear();
+        for (const x of [...columns.keys()].sort(ascending)) {
+            for (const y of columns.get(x)) cells.set(`${x},${y}`, {x, y});
+        }
+    }
+
     function setupEventListeners() {
         // Canvas events
         canvas.addEventListener('mousedown', handleMouseDown);
@@ -4380,12 +4412,10 @@ Cmd-click: complete lasso</div>
         // Preset buttons
         el.rectangleBtn.addEventListener('click', () => {
             generateRectangle(parseInt(el.rectWidthInput.value), parseInt(el.rectHeightInput.value));
-            resetView();
         });
 
         el.aztecBtn.addEventListener('click', () => {
             generateAztecDiamond(parseInt(el.aztecNInput.value));
-            resetView();
         });
 
         // Simulation controls
@@ -4434,8 +4464,8 @@ Cmd-click: complete lasso</div>
             }
             activeCells.clear();
             for (const [key, v] of newCells) activeCells.set(key, v);
+            resetView(true);
             updateRegion();
-            resetView();
         });
 
         el.scaleDownBtn.addEventListener('click', () => {
@@ -4452,8 +4482,8 @@ Cmd-click: complete lasso</div>
             }
             activeCells.clear();
             for (const [k, v] of newCells) activeCells.set(k, v);
+            resetView(true);
             updateRegion();
-            resetView();
         });
 
         // Smooth Scale: scale by 2 while preserving boundary slopes
@@ -4465,10 +4495,8 @@ Cmd-click: complete lasso</div>
             if (!wasmReady || activeCells.size === 0) return;
 
             saveState();
-            const originalCellCount = activeCells.size;
-
             // Step 1: Collect ALL boundary unit edges
-            const cellSet = new Set(activeCells.keys());
+            const cellSet = activeCells;
             const edges = [];
             for (const [key, cell] of activeCells) {
                 const {x, y} = cell;
@@ -4660,47 +4688,10 @@ Cmd-click: complete lasso</div>
                 return scaledPoly;
             });
 
-            // Step 5: Find bounding box
-            let minX = Infinity, maxX = -Infinity;
-            let minY = Infinity, maxY = -Infinity;
-            for (const poly of allScaledPolygons) {
-                for (const v of poly) {
-                    minX = Math.min(minX, v.x);
-                    maxX = Math.max(maxX, v.x);
-                    minY = Math.min(minY, v.y);
-                    maxY = Math.max(maxY, v.y);
-                }
-            }
-
-            // Step 6: Fill using even-odd rule
-            function countAllCrossings(px, py) {
-                let total = 0;
-                for (const poly of allScaledPolygons) {
-                    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-                        const xi = poly[i].x, yi = poly[i].y;
-                        const xj = poly[j].x, yj = poly[j].y;
-                        if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
-                            total++;
-                        }
-                    }
-                }
-                return total;
-            }
-
-            activeCells.clear();
-            for (let x = Math.floor(minX); x < Math.ceil(maxX); x++) {
-                for (let y = Math.floor(minY); y < Math.ceil(maxY); y++) {
-                    if (countAllCrossings(x + 0.5, y + 0.5) % 2 === 1) {
-                        activeCells.set(`${x},${y}`, {x, y});
-                    }
-                }
-            }
-
-            // Make tileable after scaling
-            doRepair();
-
-            updateRegion();
-            resetView();
+            fillScaledCells(allScaledPolygons, activeCells);
+            const initialized = doRepair();
+            resetView(true);
+            updateRegion(initialized);
         });
 
         // Slider 0-100 maps to speed 1 - 100,000,000 (logarithmic)
@@ -4762,7 +4753,7 @@ Cmd-click: complete lasso</div>
                 const verticesArray = Array.from(activeCells.values());
                 const initResult = sim.initFromVertices(verticesArray);
                 if (initResult.status === 'valid') {
-                    return;
+                    return initResult;
                 }
                 const result = sim.repair();
                 if (result.vertices && result.vertices.length > 0) {
@@ -4798,8 +4789,7 @@ Cmd-click: complete lasso</div>
         el.repairBtn.addEventListener('click', () => {
             if (!wasmReady) return;
             saveState();
-            doRepair();
-            updateRegion();
+            updateRegion(doRepair());
         });
 
         // View controls

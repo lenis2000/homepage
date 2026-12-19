@@ -3,13 +3,14 @@
 #include <array>
 #include <vector>
 
-// Hopcroft-Karp for the honeycomb graph. Each black triangle has at most
-// three neighbors, indexed by lozenge orientation (-1 for a missing neighbor).
+// Hopcroft-Karp for the honeycomb and square grids. Each black vertex has
+// up to Degree neighbors, with -1 for missing neighbors.
 // Keep both halves of a partial matching for the Make Tileable operation.
 struct TriangleMatching {
     std::vector<int> whiteForBlack, blackForWhite;
 
-    int solve(const std::vector<std::array<int, 3>>& neighbors, int numWhite) {
+    template <std::size_t Degree>
+    int solve(const std::vector<std::array<int, Degree>>& neighbors, int numWhite) {
         const int numBlack = neighbors.size();
         whiteForBlack.assign(numBlack, -1);
         blackForWhite.assign(numWhite, -1);

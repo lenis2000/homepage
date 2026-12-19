@@ -1,7 +1,7 @@
 /*
-emcc 2025-12-05-ultimate-domino.cpp -o 2025-12-05-ultimate-domino.js \
+em++ 2025-12-05-ultimate-domino.cpp -o 2025-12-05-ultimate-domino.js \
   -s WASM=1 \
-  -s "EXPORTED_FUNCTIONS=['_initFromVertices','_performGlauberSteps','_performGlauberStepsBinary','_exportEdges','_getTotalSteps','_getFlipCount','_freeString','_initCFTP','_stepCFTP','_finalizeCFTP','_getCFTPMinState','_getCFTPMaxState','_getMinTiling','_getMaxTiling','_getHeights','_getRegionMask','_repairRegion','_initFluctuationsCFTP','_stepFluctuationsCFTP','_exportFluctuationSample','_loadDimersForLoops','_filterLoopsBySize','_getAllHolesInfo','_adjustHoleWindingExport','_initHoleWindingsExport','_malloc','_free']" \
+  -s "EXPORTED_FUNCTIONS=['_initFromVertices','_initFromVerticesCompact','_performGlauberSteps','_performGlauberStepsBinary','_exportEdges','_getTotalSteps','_getFlipCount','_freeString','_initCFTP','_stepCFTP','_finalizeCFTP','_getCFTPMinState','_getCFTPMaxState','_getMinTiling','_getMaxTiling','_getHeights','_getRegionMask','_repairRegion','_initFluctuationsCFTP','_stepFluctuationsCFTP','_exportFluctuationSample','_loadDimersForLoops','_filterLoopsBySize','_getAllHolesInfo','_adjustHoleWindingExport','_initHoleWindingsExport','_malloc','_free']" \
   -s "EXPORTED_RUNTIME_METHODS=['ccall','cwrap','UTF8ToString','setValue','getValue','HEAP32']" \
   -s ALLOW_MEMORY_GROWTH=1 \
   -s INITIAL_MEMORY=32MB \
@@ -24,6 +24,8 @@ Data model:
 #include <emscripten.h>
 #include <cstdio>
 #include <vector>
+#include <array>
+#include "../lozenge_tilings/lozenge-matching.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <set>
@@ -41,11 +43,11 @@ Data model:
 
 static uint64_t rng_state = 12345678901234567ULL;
 
-inline uint64_t xorshift64() {
-    rng_state ^= rng_state >> 12;
-    rng_state ^= rng_state << 25;
-    rng_state ^= rng_state >> 27;
-    return rng_state * 0x2545F4914F6CDD1DULL;
+inline uint64_t xorshift64(uint64_t& state = rng_state) {
+    state ^= state >> 12;
+    state ^= state << 25;
+    state ^= state >> 27;
+    return state * 0x2545F4914F6CDD1DULL;
 }
 
 inline uint32_t fastRandomRange(uint32_t range) {
@@ -92,6 +94,7 @@ std::unordered_set<long long> matching;
 // Face at (x,y) has corners (x,y), (x+1,y), (x,y+1), (x+1,y+1)
 struct Face {
     int x, y;
+    int origin, right, above;  // Offsets into the packed edge state
 };
 std::vector<Face> faces;
 
@@ -185,201 +188,155 @@ inline bool canHaveEdge(int x, int y, int dir) {
 // Build face list
 // ============================================================================
 
+// One byte per vertex, including vertices not on any face. Values 1 and 2
+// denote an outgoing horizontal or vertical edge, 0 denotes neither. Use
+// compact indices so disconnected components can be arbitrarily far apart.
+using PackedTiling = std::vector<uint8_t>;
+using EdgeSet = std::unordered_set<long long>;
+std::vector<long long> vertexKeys;
+
 void buildFaces() {
     faces.clear();
-    std::unordered_set<long long> checked;
+    vertexKeys.assign(vertices.begin(), vertices.end());
+    std::unordered_map<long long, int> index;
+    index.reserve(vertexKeys.size());
+    for (int i = 0; i < (int)vertexKeys.size(); ++i) index[vertexKeys[i]] = i;
 
-    for (long long vk : vertices) {
+    // Keep the previous face order for seeded, systematic CFTP sweeps.
+    for (int i = 0; i < (int)vertexKeys.size(); ++i) {
+        long long vk = vertexKeys[i];
         int x = (int)((vk >> 20) - 100000);
         int y = (int)((vk & ((1LL << 20) - 1)) - 100000);
-
-        // Check if this vertex is top-left of a complete face
-        // Face needs all 4 corners: (x,y), (x+1,y), (x,y+1), (x+1,y+1)
-        if (hasVertex(x + 1, y) && hasVertex(x, y + 1) && hasVertex(x + 1, y + 1)) {
-            long long fk = vkey(x, y);
-            if (checked.count(fk) == 0) {
-                checked.insert(fk);
-                faces.push_back({x, y});
-            }
+        auto right = index.find(vkey(x + 1, y));
+        auto above = index.find(vkey(x, y + 1));
+        if (right != index.end() && above != index.end() && hasVertex(x + 1, y + 1)) {
+            faces.push_back({x, y, i, right->second, above->second});
         }
     }
 }
 
+PackedTiling pack(const EdgeSet& edges) {
+    PackedTiling grid(vertexKeys.size());
+    for (size_t i = 0; i < grid.size(); ++i) {
+        long long key = vertexKeys[i] << 1;
+        grid[i] = edges.count(key) ? 1 : edges.count(key | 1) ? 2 : 0;
+    }
+    return grid;
+}
+
+EdgeSet unpack(const PackedTiling& grid) {
+    EdgeSet edges;
+    edges.reserve(grid.size() / 2);
+    for (size_t i = 0; i < grid.size(); ++i) {
+        if (grid[i]) edges.insert((vertexKeys[i] << 1) | (grid[i] - 1));
+    }
+    return edges;
+}
+
+// With a perfect matching, an occupied pair excludes the two other edges.
+// A zero target requests a Glauber flip in either direction.
+inline bool flipPacked(PackedTiling& grid, const Face& f, int target) {
+    int state = grid[f.origin];
+    if (!state || state == target) return false;
+    int opposite = state == 1 ? f.above : f.right;
+    if (grid[opposite] != state) return false;
+    grid[opposite] = 0;
+    grid[f.origin] = grid[state == 1 ? f.right : f.above] = 3 - state;
+    return true;
+}
+
 // ============================================================================
-// Find Perfect Matching using Dinic
+// Initial matching and repair
 // ============================================================================
 
-// We need bipartite matching on checkerboard coloring
-// Black vertices: (x+y) % 2 == 0
-// White vertices: (x+y) % 2 == 1
+// Use the same Hopcroft-Karp solver as the lozenge sampler with four
+// neighbors instead of three. Keep the vertex and neighbor order of the
+// original flow graph, including the order of unmatched cells for repair.
+struct DominoMatching {
+    std::vector<std::pair<int,int>> black, white;
+    TriangleMatching pairs;
 
-std::vector<std::pair<int,int>> blackVerts, whiteVerts;
-std::unordered_map<long long, int> blackIdx, whiteIdx;
+    explicit DominoMatching(const std::unordered_set<long long>& cells) {
+        std::unordered_map<long long, int> whiteIndex;
+        whiteIndex.reserve(cells.size() / 2);
+        for (long long key : cells) {
+            int x = (int)((key >> 20) - 100000);
+            int y = (int)((key & ((1LL << 20) - 1)) - 100000);
+            if ((x + y) % 2 == 0) {
+                black.emplace_back(x, y);
+            } else {
+                whiteIndex[key] = white.size();
+                white.emplace_back(x, y);
+            }
+        }
+
+        std::vector<std::array<int, 4>> neighbors(black.size());
+        auto index = [&](int x, int y) {
+            auto it = whiteIndex.find(vkey(x, y));
+            return it == whiteIndex.end() ? -1 : it->second;
+        };
+        for (size_t i = 0; i < black.size(); ++i) {
+            auto [x, y] = black[i];
+            neighbors[i] = {index(x + 1, y), index(x - 1, y), index(x, y + 1), index(x, y - 1)};
+        }
+        pairs.solve(neighbors, white.size());
+    }
+};
 
 bool findPerfectMatching() {
     matching.clear();
-
-    // Separate vertices by color
-    blackVerts.clear();
-    whiteVerts.clear();
-    blackIdx.clear();
-    whiteIdx.clear();
-
-    for (long long vk : vertices) {
-        int x = (int)((vk >> 20) - 100000);
-        int y = (int)((vk & ((1LL << 20) - 1)) - 100000);
-
-        if ((x + y) % 2 == 0) {
-            blackIdx[vk] = blackVerts.size();
-            blackVerts.push_back({x, y});
-        } else {
-            whiteIdx[vk] = whiteVerts.size();
-            whiteVerts.push_back({x, y});
-        }
+    DominoMatching result(vertices);
+    if (result.black.size() != result.white.size()) return false;
+    for (int w : result.pairs.whiteForBlack) if (w < 0) return false;
+    for (size_t i = 0; i < result.black.size(); ++i) {
+        auto [bx, by] = result.black[i];
+        auto [wx, wy] = result.white[result.pairs.whiteForBlack[i]];
+        matching.insert(ekey(std::min(bx, wx), std::min(by, wy), bx == wx));
     }
-
-    if (blackVerts.size() != whiteVerts.size()) {
-        return false;
-    }
-
-    int numBlack = blackVerts.size();
-    int numWhite = whiteVerts.size();
-    int S = numBlack + numWhite;
-    int T = S + 1;
-    int numNodes = T + 1;
-
-    flowAdj.assign(numNodes, std::vector<FlowEdge>());
-    level.assign(numNodes, -1);
-    ptr.assign(numNodes, 0);
-
-    // Source -> Black
-    for (int i = 0; i < numBlack; i++) {
-        add_flow_edge(S, i, 1);
-    }
-
-    // White -> Sink
-    for (int j = 0; j < numWhite; j++) {
-        add_flow_edge(numBlack + j, T, 1);
-    }
-
-    // Black -> adjacent White
-    int dx[] = {1, -1, 0, 0};
-    int dy[] = {0, 0, 1, -1};
-
-    for (int i = 0; i < numBlack; i++) {
-        int bx = blackVerts[i].first;
-        int by = blackVerts[i].second;
-
-        for (int d = 0; d < 4; d++) {
-            int wx = bx + dx[d];
-            int wy = by + dy[d];
-
-            auto it = whiteIdx.find(vkey(wx, wy));
-            if (it != whiteIdx.end()) {
-                add_flow_edge(i, numBlack + it->second, 1);
-            }
-        }
-    }
-
-    int matchSize = dinic(S, T);
-
-    if (matchSize != numBlack) {
-        return false;
-    }
-
-    // Extract matching edges
-    for (int i = 0; i < numBlack; i++) {
-        int bx = blackVerts[i].first;
-        int by = blackVerts[i].second;
-
-        for (const auto& edge : flowAdj[i]) {
-            if (edge.to >= numBlack && edge.to < numBlack + numWhite && edge.flow > 0) {
-                int j = edge.to - numBlack;
-                int wx = whiteVerts[j].first;
-                int wy = whiteVerts[j].second;
-
-                // Determine edge
-                if (wx == bx + 1 && wy == by) {
-                    // Horizontal edge, black on left
-                    matching.insert(ekey(bx, by, 0));
-                } else if (wx == bx - 1 && wy == by) {
-                    // Horizontal edge, white on left
-                    matching.insert(ekey(wx, wy, 0));
-                } else if (wy == by + 1 && wx == bx) {
-                    // Vertical edge, black on bottom
-                    matching.insert(ekey(bx, by, 1));
-                } else if (wy == by - 1 && wx == bx) {
-                    // Vertical edge, white on bottom
-                    matching.insert(ekey(wx, wy, 1));
-                }
-                break;
-            }
-        }
-    }
-
     return true;
+}
+
+std::vector<std::pair<int,int>> findUnmatchedVerticesInSet(const std::unordered_set<long long>& cells) {
+    DominoMatching result(cells);
+    std::vector<std::pair<int,int>> unmatched;
+    for (size_t i = 0; i < result.black.size(); ++i) {
+        if (result.pairs.whiteForBlack[i] < 0) unmatched.push_back(result.black[i]);
+    }
+    for (size_t i = 0; i < result.white.size(); ++i) {
+        if (result.pairs.blackForWhite[i] < 0) unmatched.push_back(result.white[i]);
+    }
+    return unmatched;
 }
 
 // ============================================================================
 // Glauber Dynamics
 // ============================================================================
 
-// Check face state
-// Returns: 0 = not flippable, 1 = has horizontal edges, 2 = has vertical edges
-int getFaceState(int fx, int fy) {
-    // Face has 4 edges:
-    // Top: (fx, fy+1) - (fx+1, fy+1) horizontal at (fx, fy+1, 0)
-    // Bottom: (fx, fy) - (fx+1, fy) horizontal at (fx, fy, 0)
-    // Left: (fx, fy) - (fx, fy+1) vertical at (fx, fy, 1)
-    // Right: (fx+1, fy) - (fx+1, fy+1) vertical at (fx+1, fy, 1)
-
-    bool hasTop = matching.count(ekey(fx, fy + 1, 0)) > 0;
-    bool hasBot = matching.count(ekey(fx, fy, 0)) > 0;
-    bool hasLeft = matching.count(ekey(fx, fy, 1)) > 0;
-    bool hasRight = matching.count(ekey(fx + 1, fy, 1)) > 0;
-
-    if (hasTop && hasBot && !hasLeft && !hasRight) {
-        return 1;  // Two horizontal edges
-    }
-    if (hasLeft && hasRight && !hasTop && !hasBot) {
-        return 2;  // Two vertical edges
-    }
-    return 0;  // Not flippable
-}
-
-void flipFace(int fx, int fy) {
-    int state = getFaceState(fx, fy);
-    if (state == 0) return;
-
-    if (state == 1) {
-        // Remove horizontal, add vertical
-        matching.erase(ekey(fx, fy + 1, 0));
-        matching.erase(ekey(fx, fy, 0));
-        matching.insert(ekey(fx, fy, 1));
-        matching.insert(ekey(fx + 1, fy, 1));
-    } else {
-        // Remove vertical, add horizontal
-        matching.erase(ekey(fx, fy, 1));
-        matching.erase(ekey(fx + 1, fy, 1));
-        matching.insert(ekey(fx, fy + 1, 0));
-        matching.insert(ekey(fx, fy, 0));
-    }
-}
+int getFaceStateOn(const EdgeSet& m, int fx, int fy);
+void flipFaceOn(EdgeSet& m, int fx, int fy, int state);
 
 void performGlauberStepsInternal(int numSteps) {
-    if (faces.empty()) return;
+    if (faces.empty() || numSteps <= 0) return;
 
-    for (int s = 0; s < numSteps; s++) {
-        int idx = getRandomInt(faces.size());
-        const Face& f = faces[idx];
-
-        int state = getFaceState(f.x, f.y);
-        if (state != 0) {
-            flipFace(f.x, f.y);
-            flipCount++;
+    // At low animation speeds a handful of hash lookups is cheaper than
+    // converting the whole matching to and from the compact sweep layout.
+    if (numSteps < (int)vertexKeys.size()) {
+        for (int s = 0; s < numSteps; ++s) {
+            const Face& f = faces[getRandomInt(faces.size())];
+            int state = getFaceStateOn(matching, f.x, f.y);
+            if (!state) continue;
+            flipFaceOn(matching, f.x, f.y, state);
+            ++flipCount;
         }
-        totalSteps++;
+    } else {
+        auto grid = pack(matching);
+        for (int s = 0; s < numSteps; ++s) {
+            const Face& f = faces[getRandomInt(faces.size())];
+            flipCount += flipPacked(grid, f, 0);
+        }
+        matching = unpack(grid);
     }
+    totalSteps += numSteps;
 }
 
 // ============================================================================
@@ -399,7 +356,7 @@ void performGlauberStepsInternal(int numSteps) {
 // - Apply same target to both MIN and MAX chains
 // - T counts number of sweeps, doubling each epoch
 
-std::unordered_set<long long> cftpMin, cftpMax;
+PackedTiling cftpMin, cftpMax, cftpStartMin, cftpStartMax;
 std::vector<uint64_t> cftpSweepSeeds;  // One seed per sweep
 int cftpEpochSize = 1;  // Number of sweeps in current epoch
 int cftpTotalEpochs = 0;
@@ -411,8 +368,9 @@ bool cftpInitialized = false;
 // Pair 0: fluctMin0, fluctMax0 with seeds fluctSeeds0
 // Pair 1: fluctMin1, fluctMax1 with seeds fluctSeeds1
 
-std::unordered_set<long long> fluctMin0, fluctMax0;  // Pair 0 chains
-std::unordered_set<long long> fluctMin1, fluctMax1;  // Pair 1 chains
+PackedTiling fluctMin0, fluctMax0;  // Pair 0 chains
+PackedTiling fluctStartMin, fluctStartMax;
+PackedTiling fluctMin1, fluctMax1;  // Pair 1 chains
 std::vector<uint64_t> fluctSeeds0, fluctSeeds1;      // Separate seeds for independence
 int fluctEpochSize0 = 1, fluctEpochSize1 = 1;
 int fluctTotalEpochs = 0;
@@ -1347,6 +1305,25 @@ void makeExtremalTilingMCF(std::unordered_set<long long>& m, int direction) {
     printf("[CPU MCF] Starting, direction=%d, vertices=%zu\n", direction, vertices.size());
     if (vertices.empty()) return;
 
+    // A zero-cost tiling is unique: every run in the preferred direction
+    // must have even length, and its first cell forces the first domino.
+    // Rectangles and Aztec diamonds usually need no flow solve at all.
+    const int dir = direction > 0;
+    int dx = 1 - dir, dy = dir;
+    for (long long vk : vertices) {
+        int x = (int)((vk >> 20) - 100000);
+        int y = (int)((vk & ((1LL << 20) - 1)) - 100000);
+        if (hasVertex(x - dx, y - dy)) continue;
+        while (hasVertex(x + dx, y + dy)) {
+            m.insert(ekey(x, y, dir));
+            x += 2 * dx;
+            y += 2 * dy;
+        }
+        if (hasVertex(x, y)) break;  // Odd run: use the full solver.
+    }
+    if (2 * m.size() == vertices.size()) return;
+    m.clear();
+
     // Separate vertices by color
     std::vector<std::pair<int,int>> blacks, whites;
     std::unordered_map<long long, int> blackIdx, whiteIdx;
@@ -1610,86 +1587,15 @@ void makeExtremalTiling(std::unordered_set<long long>& m, int direction) {
     }
 }
 
-// Check if two tilings are equal
-bool tilingsEqual(const std::unordered_set<long long>& a,
-                  const std::unordered_set<long long>& b) {
-    return a == b;
-}
-
-// CFTP systematic sweep: visit ALL faces exactly once with same randomness for both chains
-// Returns number of face operations performed
-int cftpSweep(uint64_t sweepSeed) {
-    if (faces.empty()) return 0;
-
-    rng_state = sweepSeed;
-    int ops = 0;
-
-    // Visit every face in order
-    for (size_t i = 0; i < faces.size(); i++) {
-        const Face& f = faces[i];
-
-        // Heat-bath: pick target state uniformly (1=horizontal, 2=vertical)
-        int target = (getRandomInt(2) == 0) ? 1 : 2;
-
-        // Apply to min state
-        int stMin = getFaceStateOn(cftpMin, f.x, f.y);
-        if (stMin != 0 && stMin != target) {
-            flipFaceOn(cftpMin, f.x, f.y, stMin);
-        }
-
-        // Apply to max state (same face, same target)
-        int stMax = getFaceStateOn(cftpMax, f.x, f.y);
-        if (stMax != 0 && stMax != target) {
-            flipFaceOn(cftpMax, f.x, f.y, stMax);
-        }
-
-        ops++;
+// The high bit is exactly floor(random64 * 2 / 2^64). Single-sample
+// sweeps advance rng_state as before, double-dimer sweeps use separate states.
+void coupledSweep(PackedTiling& lower, PackedTiling& upper, uint64_t& state, uint64_t seed) {
+    state = seed;
+    for (const Face& face : faces) {
+        int target = 1 + (xorshift64(state) >> 63);
+        flipPacked(lower, face, target);
+        flipPacked(upper, face, target);
     }
-
-    return ops;
-}
-
-// Fluctuation sweep: same as CFTP sweep but operates on specified pair
-// Uses its own RNG state for independence
-int fluctSweep(uint64_t sweepSeed, int pairIdx) {
-    if (faces.empty()) return 0;
-
-    std::unordered_set<long long>& minChain = (pairIdx == 0) ? fluctMin0 : fluctMin1;
-    std::unordered_set<long long>& maxChain = (pairIdx == 0) ? fluctMax0 : fluctMax1;
-
-    // Use separate RNG state
-    uint64_t& localRng = (pairIdx == 0) ? fluctRngState0 : fluctRngState1;
-    localRng = sweepSeed;
-
-    auto localXorshift = [&]() -> uint64_t {
-        localRng ^= localRng >> 12;
-        localRng ^= localRng << 25;
-        localRng ^= localRng >> 27;
-        return localRng * 0x2545F4914F6CDD1DULL;
-    };
-
-    auto localRandomInt = [&](int n) -> int {
-        uint64_t random64 = localXorshift();
-        return (int)(((unsigned __int128)random64 * n) >> 64);
-    };
-
-    int ops = 0;
-    for (size_t i = 0; i < faces.size(); i++) {
-        const Face& f = faces[i];
-        int target = (localRandomInt(2) == 0) ? 1 : 2;
-
-        int stMin = getFaceStateOn(minChain, f.x, f.y);
-        if (stMin != 0 && stMin != target) {
-            flipFaceOn(minChain, f.x, f.y, stMin);
-        }
-
-        int stMax = getFaceStateOn(maxChain, f.x, f.y);
-        if (stMax != 0 && stMax != target) {
-            flipFaceOn(maxChain, f.x, f.y, stMax);
-        }
-        ops++;
-    }
-    return ops;
 }
 
 // ============================================================================
@@ -1794,14 +1700,16 @@ void freeString(char* str) {
     free(str);
 }
 
-EMSCRIPTEN_KEEPALIVE
-char* initFromVertices(int* data, int count) {
+static char* initializeRegion(int* data, int count, bool includeEdges) {
     vertices.clear();
     matching.clear();
     faces.clear();
     totalSteps = 0;
     flipCount = 0;
-    cftpInitialized = false;
+    cftpInitialized = fluctInitialized = false;
+    vertexKeys.clear();
+    cftpMin.clear();
+    cftpMax.clear();
 
     // Reset hole detection and reference tiling for new region
     holesComputed = false;
@@ -1858,12 +1766,24 @@ char* initFromVertices(int* data, int count) {
     std::string json = "{\"status\":\"valid\",\"vertexCount\":" + std::to_string(vertexCount) +
                       ",\"edgeCount\":" + std::to_string(matching.size()) +
                       ",\"faceCount\":" + std::to_string(faces.size()) +
-                      ",\"holeCount\":" + std::to_string(detectedHoles.size()) +
-                      "," + exportEdgesJson().substr(1);
+                      ",\"holeCount\":" + std::to_string(detectedHoles.size());
+    json += includeEdges ? "," + exportEdgesJson().substr(1) : "}";
 
     char* result = (char*)malloc(json.size() + 1);
     strcpy(result, json.c_str());
     return result;
+}
+
+EMSCRIPTEN_KEEPALIVE
+char* initFromVertices(int* data, int count) {
+    return initializeRegion(data, count, true);
+}
+
+// Return just the metadata. The page reads edges via the same binary
+// buffer as Glauber animation, without a JSON round trip per domino.
+EMSCRIPTEN_KEEPALIVE
+char* initFromVerticesCompact(int* data, int count) {
+    return initializeRegion(data, count, false);
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1919,52 +1839,25 @@ char* initCFTP() {
         return result;
     }
 
-    // Compute extremal tilings (MIN and MAX height)
-    printf("[CPU initCFTP] Computing MIN tiling...\n");
-    makeExtremalTiling(cftpMin, -1);  // Minimize heights
-    printf("[CPU initCFTP] Computing MAX tiling...\n");
-    makeExtremalTiling(cftpMax, +1);  // Maximize heights
-    printf("[CPU initCFTP] MIN edges=%zu, MAX edges=%zu\n", cftpMin.size(), cftpMax.size());
-
-    // Count horizontal and vertical in each
-    int minHoriz = 0, minVert = 0, maxHoriz = 0, maxVert = 0;
-    for (long long ek : cftpMin) {
-        int dir = (int)(ek & 1);
-        if (dir == 0) minHoriz++; else minVert++;
-    }
-    for (long long ek : cftpMax) {
-        int dir = (int)(ek & 1);
-        if (dir == 0) maxHoriz++; else maxVert++;
-    }
-    printf("[CPU initCFTP] MIN: horiz=%d, vert=%d\n", minHoriz, minVert);
-    printf("[CPU initCFTP] MAX: horiz=%d, vert=%d\n", maxHoriz, maxVert);
-
-    // Check if MIN == MAX (means only one tiling exists)
-    if (cftpMin == cftpMax) {
-        printf("[CPU initCFTP] WARNING: MIN == MAX (single tiling)\n");
-    } else {
-        // Count shared edges
-        int shared = 0;
-        for (long long ek : cftpMin) {
-            if (cftpMax.count(ek)) shared++;
-        }
-        printf("[CPU initCFTP] Shared edges: %d (%.1f%% of MIN)\n",
-               shared, 100.0 * shared / cftpMin.size());
-    }
+    // Compute the two starting states once. Each epoch replays from
+    // pristine copies, independent of the preceding sweep results.
+    EdgeSet initialMin, initialMax;
+    makeExtremalTiling(initialMin, -1);
+    makeExtremalTiling(initialMax, +1);
 
     // Check monodromy around each hole for MIN and MAX tilings
     bool monodromyOk = true;
     if (!detectedHoles.empty()) {
         printf("[CPU initCFTP] Checking monodromy for %zu holes:\n", detectedHoles.size());
         for (size_t i = 0; i < detectedHoles.size(); i++) {
-            int monoMin = computeMonodromy(cftpMin, detectedHoles[i]);
-            int monoMax = computeMonodromy(cftpMax, detectedHoles[i]);
+            int monoMin = computeMonodromy(initialMin, detectedHoles[i]);
+            int monoMax = computeMonodromy(initialMax, detectedHoles[i]);
             printf("[CPU initCFTP] Hole %zu: MIN monodromy=%d, MAX monodromy=%d\n",
                    i, monoMin, monoMax);
 
             // Also compute winding using crossing edges method
-            int windingMin = computeWindingFromMatching(cftpMin, i);
-            int windingMax = computeWindingFromMatching(cftpMax, i);
+            int windingMin = computeWindingFromMatching(initialMin, i);
+            int windingMax = computeWindingFromMatching(initialMax, i);
             printf("[CPU initCFTP] Hole %zu: MIN winding=%d, MAX winding=%d\n",
                    i, windingMin, windingMax);
 
@@ -1988,6 +1881,8 @@ char* initCFTP() {
         return result;
     }
 
+    cftpMin = cftpStartMin = pack(initialMin);
+    cftpMax = cftpStartMax = pack(initialMax);
     cftpSweepSeeds.clear();
     cftpEpochSize = 1;  // Start with T=1 sweep, doubles each epoch
     cftpTotalEpochs = 0;
@@ -2025,15 +1920,15 @@ char* stepCFTP() {
         cftpSweepSeeds.insert(cftpSweepSeeds.begin(), newSeeds.begin(), newSeeds.end());
 
         // RESET to extremal states
-        makeExtremalTiling(cftpMin, -1);
-        makeExtremalTiling(cftpMax, +1);
+        cftpMin = cftpStartMin;
+        cftpMax = cftpStartMax;
 
         cftpCurrentSweepIdx = 0;
         cftpTotalEpochs++;
         cftpCurrentT = cftpSweepSeeds.size();
 
         // Check if already coalesced (rare edge case)
-        if (tilingsEqual(cftpMin, cftpMax)) {
+        if (cftpMin == cftpMax) {
             std::string json = "{\"status\":\"coalesced\",\"T\":" + std::to_string(cftpCurrentT) +
                               ",\"sweep\":" + std::to_string(cftpCurrentSweepIdx) +
                               ",\"totalSweeps\":" + std::to_string(cftpTotalSweeps) + "}";
@@ -2049,7 +1944,7 @@ char* stepCFTP() {
     int sweepsThisBatch = 0;
 
     while (cftpCurrentSweepIdx < cftpSweepSeeds.size() && sweepsThisBatch < COALESCENCE_CHECK_INTERVAL) {
-        cftpSweep(cftpSweepSeeds[cftpCurrentSweepIdx]);
+        coupledSweep(cftpMin, cftpMax, rng_state, cftpSweepSeeds[cftpCurrentSweepIdx]);
         cftpCurrentSweepIdx++;
         cftpTotalSweeps++;
         sweepsThisBatch++;
@@ -2057,7 +1952,7 @@ char* stepCFTP() {
 
     // If finished this epoch's sweeps — check coalescence at time 0 only
     if (cftpCurrentSweepIdx >= cftpSweepSeeds.size()) {
-        if (tilingsEqual(cftpMin, cftpMax)) {
+        if (cftpMin == cftpMax) {
             std::string json = "{\"status\":\"coalesced\",\"T\":" + std::to_string(cftpCurrentT) +
                               ",\"sweep\":" + std::to_string(cftpCurrentSweepIdx) +
                               ",\"totalSweeps\":" + std::to_string(cftpTotalSweeps) + "}";
@@ -2107,7 +2002,7 @@ char* finalizeCFTP() {
     }
 
     // Use the coalesced tiling (min and max should be equal)
-    matching = cftpMin;
+    matching = unpack(cftpMin);
     cftpInitialized = false;
 
     std::string json = "{\"status\":\"success\",\"epochs\":" + std::to_string(cftpTotalEpochs) +
@@ -2123,7 +2018,7 @@ EMSCRIPTEN_KEEPALIVE
 char* getCFTPMinState() {
     std::string json = "{\"edges\":[";
     bool first = true;
-    for (long long ek : cftpMin) {
+    for (long long ek : unpack(cftpMin)) {
         int x = (int)(((ek >> 21) & ((1LL << 20) - 1)) - 100000);
         int y = (int)(((ek >> 1) & ((1LL << 20) - 1)) - 100000);
         int dir = (int)(ek & 1);
@@ -2148,7 +2043,7 @@ EMSCRIPTEN_KEEPALIVE
 char* getCFTPMaxState() {
     std::string json = "{\"edges\":[";
     bool first = true;
-    for (long long ek : cftpMax) {
+    for (long long ek : unpack(cftpMax)) {
         int x = (int)(((ek >> 21) & ((1LL << 20) - 1)) - 100000);
         int y = (int)(((ek >> 1) & ((1LL << 20) - 1)) - 100000);
         int dir = (int)(ek & 1);
@@ -2324,104 +2219,6 @@ char* getRegionMask() {
     return result;
 }
 
-// Find maximum matching and return unmatched vertices for a given vertex set
-std::vector<std::pair<int,int>> findUnmatchedVerticesInSet(const std::unordered_set<long long>& vertexSet) {
-    std::vector<std::pair<int,int>> unmatched;
-
-    if (vertexSet.empty()) return unmatched;
-
-    // Separate by color
-    std::vector<std::pair<int,int>> blacks, whites;
-    std::unordered_map<long long, int> blackIdx, whiteIdx;
-
-    for (long long vk : vertexSet) {
-        int x = (int)((vk >> 20) - 100000);
-        int y = (int)((vk & ((1LL << 20) - 1)) - 100000);
-        if ((x + y) % 2 == 0) {
-            blackIdx[vk] = blacks.size();
-            blacks.push_back({x, y});
-        } else {
-            whiteIdx[vk] = whites.size();
-            whites.push_back({x, y});
-        }
-    }
-
-    int numBlack = blacks.size();
-    int numWhite = whites.size();
-
-    if (numBlack == 0 || numWhite == 0) {
-        // All vertices are one color - return them all
-        for (auto& p : blacks) unmatched.push_back(p);
-        for (auto& p : whites) unmatched.push_back(p);
-        return unmatched;
-    }
-
-    // Run max flow to find maximum matching
-    int S = numBlack + numWhite;
-    int T = S + 1;
-    int numNodes = T + 1;
-
-    flowAdj.assign(numNodes, std::vector<FlowEdge>());
-    level.assign(numNodes, -1);
-    ptr.assign(numNodes, 0);
-
-    for (int i = 0; i < numBlack; i++) {
-        add_flow_edge(S, i, 1);
-    }
-    for (int j = 0; j < numWhite; j++) {
-        add_flow_edge(numBlack + j, T, 1);
-    }
-
-    int dx[] = {1, -1, 0, 0};
-    int dy[] = {0, 0, 1, -1};
-
-    for (int i = 0; i < numBlack; i++) {
-        int bx = blacks[i].first;
-        int by = blacks[i].second;
-        for (int d = 0; d < 4; d++) {
-            int wx = bx + dx[d];
-            int wy = by + dy[d];
-            auto it = whiteIdx.find(vkey(wx, wy));
-            if (it != whiteIdx.end()) {
-                add_flow_edge(i, numBlack + it->second, 1);
-            }
-        }
-    }
-
-    dinic(S, T);
-
-    // Find unmatched black vertices
-    for (int i = 0; i < numBlack; i++) {
-        bool matched = false;
-        for (const auto& e : flowAdj[i]) {
-            if (e.to >= numBlack && e.to < numBlack + numWhite && e.flow > 0) {
-                matched = true;
-                break;
-            }
-        }
-        if (!matched) {
-            unmatched.push_back(blacks[i]);
-        }
-    }
-
-    // Find unmatched white vertices
-    std::vector<bool> whiteMatched(numWhite, false);
-    for (int i = 0; i < numBlack; i++) {
-        for (const auto& e : flowAdj[i]) {
-            if (e.to >= numBlack && e.to < numBlack + numWhite && e.flow > 0) {
-                whiteMatched[e.to - numBlack] = true;
-            }
-        }
-    }
-    for (int j = 0; j < numWhite; j++) {
-        if (!whiteMatched[j]) {
-            unmatched.push_back(whites[j]);
-        }
-    }
-
-    return unmatched;
-}
-
 EMSCRIPTEN_KEEPALIVE
 char* repairRegion() {
     if (vertices.empty()) {
@@ -2431,8 +2228,9 @@ char* repairRegion() {
         return result;
     }
 
-    // Work with a LOCAL copy of vertices - don't modify the global state
-    std::unordered_set<long long> workingSet = vertices;
+    // Preserve the original insertion order for repair tie breaks. Recent
+    // libc++ versions copy hash buckets directly instead of reinserting.
+    std::unordered_set<long long> workingSet(vertices.begin(), vertices.end(), vertices.bucket_count());
     std::vector<std::pair<int,int>> addedVertices;
 
     // Find unmatched vertices and try to extend
@@ -2509,11 +2307,12 @@ char* initFluctuationsCFTP() {
         return result;
     }
 
-    // Initialize extremal tilings for both pairs
-    makeExtremalTiling(fluctMin0, -1);
-    makeExtremalTiling(fluctMax0, +1);
-    makeExtremalTiling(fluctMin1, -1);
-    makeExtremalTiling(fluctMax1, +1);
+    // Both independent pairs have the same deterministic starting states.
+    EdgeSet initial;
+    makeExtremalTiling(initial, -1);
+    fluctMin0 = fluctMin1 = fluctStartMin = pack(initial);
+    makeExtremalTiling(initial, +1);
+    fluctMax0 = fluctMax1 = fluctStartMax = pack(initial);
 
     // Clear seed lists
     fluctSeeds0.clear();
@@ -2566,8 +2365,8 @@ char* stepFluctuationsCFTP() {
             fluctSeeds0.insert(fluctSeeds0.begin(), newSeeds.begin(), newSeeds.end());
 
             // Reset to extremal states
-            makeExtremalTiling(fluctMin0, -1);
-            makeExtremalTiling(fluctMax0, +1);
+            fluctMin0 = fluctStartMin;
+            fluctMax0 = fluctStartMax;
             fluctCurrentSweepIdx0 = 0;
             fluctCurrentT0 = fluctSeeds0.size();
         }
@@ -2575,7 +2374,7 @@ char* stepFluctuationsCFTP() {
         // Run sweeps for pair 0
         int sweeps0 = 0;
         while (fluctCurrentSweepIdx0 < fluctSeeds0.size() && sweeps0 < COALESCENCE_CHECK_INTERVAL) {
-            fluctSweep(fluctSeeds0[fluctCurrentSweepIdx0], 0);
+            coupledSweep(fluctMin0, fluctMax0, fluctRngState0, fluctSeeds0[fluctCurrentSweepIdx0]);
             fluctCurrentSweepIdx0++;
             fluctTotalSweeps++;
             sweeps0++;
@@ -2583,7 +2382,7 @@ char* stepFluctuationsCFTP() {
 
         // Check coalescence only at epoch completion
         if (fluctCurrentSweepIdx0 >= fluctSeeds0.size()) {
-            if (tilingsEqual(fluctMin0, fluctMax0)) {
+            if (fluctMin0 == fluctMax0) {
                 fluctCoalesced0 = true;
             } else {
                 fluctEpochSize0 *= 2;
@@ -2602,8 +2401,8 @@ char* stepFluctuationsCFTP() {
             fluctSeeds1.insert(fluctSeeds1.begin(), newSeeds.begin(), newSeeds.end());
 
             // Reset to extremal states
-            makeExtremalTiling(fluctMin1, -1);
-            makeExtremalTiling(fluctMax1, +1);
+            fluctMin1 = fluctStartMin;
+            fluctMax1 = fluctStartMax;
             fluctCurrentSweepIdx1 = 0;
             fluctCurrentT1 = fluctSeeds1.size();
         }
@@ -2611,7 +2410,7 @@ char* stepFluctuationsCFTP() {
         // Run sweeps for pair 1
         int sweeps1 = 0;
         while (fluctCurrentSweepIdx1 < fluctSeeds1.size() && sweeps1 < COALESCENCE_CHECK_INTERVAL) {
-            fluctSweep(fluctSeeds1[fluctCurrentSweepIdx1], 1);
+            coupledSweep(fluctMin1, fluctMax1, fluctRngState1, fluctSeeds1[fluctCurrentSweepIdx1]);
             fluctCurrentSweepIdx1++;
             fluctTotalSweeps++;
             sweeps1++;
@@ -2619,7 +2418,7 @@ char* stepFluctuationsCFTP() {
 
         // Check coalescence only at epoch completion
         if (fluctCurrentSweepIdx1 >= fluctSeeds1.size()) {
-            if (tilingsEqual(fluctMin1, fluctMax1)) {
+            if (fluctMin1 == fluctMax1) {
                 fluctCoalesced1 = true;
             } else {
                 fluctEpochSize1 *= 2;
@@ -2673,8 +2472,7 @@ char* exportFluctuationSample(int pairIdx) {
         return result;
     }
 
-    const std::unordered_set<long long>& sample =
-        (pairIdx == 0) ? fluctMin0 : fluctMin1;
+    const auto sample = unpack(pairIdx == 0 ? fluctMin0 : fluctMin1);
 
     std::string json = "{\"edges\":[";
     bool first = true;
