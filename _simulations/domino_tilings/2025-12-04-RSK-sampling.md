@@ -648,11 +648,9 @@ async function initializeApp() {
   // Two-sample state for double dimer and fluctuations
   let secondPartitions = null;
   let cachedDominoes2 = null;
-  let cachedLatticePoints2 = null;
 
-  // Height function and fluctuation caches
-  let cachedActiveCells = null;   // Map of active cells from lattice points
-  let cachedActiveCells2 = null;  // Map of active cells from second sample
+  // Active cells are shared by both samples and needed only for fluctuations.
+  let cachedActiveCells = null;
   let rawFluctuations = null;     // Map of vertex fluctuation values (h1 - h2) / sqrt(2)
 
   // 3D View state
@@ -1688,151 +1686,82 @@ async function initializeApp() {
     return walk;
   }
 
-  // Generate lattice points for visualization
-  function generateLatticePoints() {
-    const scale = 20;
+  // Keep the column order used by drawing and exports. Within a diagonal
+  // this is also increasing hx - hy, so no separate sort is needed.
+  function generateLatticePoints(partitions) {
+    const n = currentN;
     const latticePoints = [];
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-
-    for (let hx = -currentN - 0.5; hx <= currentN + 0.5; hx += 1) {
-      for (let hy = -currentN - 0.5; hy <= currentN + 0.5; hy += 1) {
-        if (Math.abs(hx % 1) !== 0.5 || Math.abs(hy % 1) !== 0.5) continue;
-        if (Math.abs(hx) + Math.abs(hy) > currentN + 0.5) continue;
-
-        const screenX = hx * scale;
-        const screenY = -hy * scale;  // Flip y-axis so positive y is up
-        const diag = Math.round(hx + hy);
-
-        latticePoints.push({ hx, hy, x: screenX, y: screenY, diag });
-        if (screenX < minX) minX = screenX;
-        if (screenX > maxX) maxX = screenX;
-        if (screenY < minY) minY = screenY;
-        if (screenY > maxY) maxY = screenY;
+    const geomDiagonals = Array.from({ length: 2*n + 1 }, () => []);
+    for (let hx = -n + 0.5; hx < n; hx++) {
+      const span = n - Math.abs(hx);
+      for (let hy = -span; hy <= span; hy++) {
+        const diag = hx + hy;
+        const row = geomDiagonals[diag + n];
+        const p = { hx, hy, x: 20*hx, y: -20*hy, diag, posInDiag: row.length + 1, inSubset: false };
+        row.push(p);
+        latticePoints.push(p);
       }
     }
 
-    // Group by diagonal and assign positions
-    const geomDiagonals = {};
-    for (const p of latticePoints) {
-      if (!geomDiagonals[p.diag]) geomDiagonals[p.diag] = [];
-      geomDiagonals[p.diag].push(p);
-    }
-    for (const d in geomDiagonals) {
-      geomDiagonals[d].sort((a, b) => (a.hx - a.hy) - (b.hx - b.hy));
-      geomDiagonals[d].forEach((p, i) => { p.posInDiag = i + 1; });
+    // Mark the holes directly, using the same reversed, zero-padded
+    // partition as partitionToSubset, without constructing intermediate sets.
+    for (let idx = 0; idx < partitions.length && idx < geomDiagonals.length; idx++) {
+      const row = geomDiagonals[idx];
+      const partition = partitions[idx] || [];
+      const h = row.length - getParticleCount(idx);
+      const length = Math.max(h, partition.length);
+      for (const p of row) p.inSubset = true;
+      for (let j = 1; j <= h; j++) {
+        const pos = (partition[length - j] || 0) + j;
+        if (pos >= 1 && pos <= row.length) row[pos - 1].inSubset = false;
+      }
     }
 
-    const bounds = { minX, minY, maxX, maxY };
+    const limit = 20 * (n - 0.5);
+    const bounds = { minX: -limit, minY: -limit, maxX: limit, maxY: limit };
     return { latticePoints, geomDiagonals, bounds };
   }
 
-  // Integer key for lattice point lookups (avoids string allocation)
-  function latticeKey(hx, hy) {
-    // hx, hy are half-integers. Multiply by 2 and shift to positive.
-    const ix = Math.round(hx * 2) + 2 * currentN + 1;
-    const iy = Math.round(hy * 2) + 2 * currentN + 1;
-    return ix * (4 * currentN + 3) + iy;
-  }
-
-  // Compute dominoes from lattice points (cached for redrawing)
-  function computeDominoes(latticePoints) {
-    // Create lookup by integer key (faster than string-key object)
-    const pointLookup = new Map();
-    for (let i = 0; i < latticePoints.length; i++) {
-      const p = latticePoints[i];
-      pointLookup.set(latticeKey(p.hx, p.hy), p);
-    }
-
-    function getNeighbors(p) {
-      const neighbors = [];
-      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-      for (let d = 0; d < 4; d++) {
-        const n = pointLookup.get(latticeKey(p.hx + dirs[d][0], p.hy + dirs[d][1]));
-        if (n) neighbors.push(n);
+  // Match particles in increasing diagonal order and holes in reverse.
+  // A neighbor on an earlier diagonal cannot still be available: it
+  // would already have matched this cell. On the next diagonal, the old
+  // tie break by hx - hy picks the vertical neighbor before the horizontal.
+  function computeDominoes(geomDiagonals) {
+    const result = [];
+    const last = geomDiagonals.length - 1;
+    for (const step of [1, -1]) {
+      const particle = step === 1;
+      const type = particle ? 'particle' : 'hole';
+      const start = particle ? 0 : last;
+      const stop = particle ? last : 0;
+      let matched = new Uint8Array(last / 2 + 1);
+      let nextMatched = new Uint8Array(last / 2 + 1);
+      for (let diag = start; diag !== stop; diag += step) {
+        const row = geomDiagonals[diag];
+        const next = geomDiagonals[diag + step];
+        const offset = row[0].hx - next[0].hx;
+        nextMatched.fill(0);
+        for (let i = particle ? 0 : row.length - 1; i >= 0 && i < row.length; i += step) {
+          const p = row[i];
+          if (matched[i] || p.inSubset !== particle) continue;
+          let j = i + offset;
+          if (!next[j] || next[j].inSubset !== particle || nextMatched[j]) {
+            j += step;
+            if (!next[j] || next[j].inSubset !== particle || nextMatched[j]) continue;
+          }
+          nextMatched[j] = 1;
+          const q = next[j];
+          const isHorizontal = p.hx !== q.hx;
+          result.push({
+            cx: (p.x + q.x) / 2,
+            cy: (p.y + q.y) / 2,
+            width: isHorizontal ? 40 : 20,
+            height: isHorizontal ? 20 : 40,
+            type, isHorizontal
+          });
+        }
+        [matched, nextMatched] = [nextMatched, matched];
       }
-      return neighbors;
-    }
-
-    // Match particles - start from bottom-left
-    const particles = latticePoints.filter(p => p.inSubset);
-    particles.sort((a, b) => {
-      const sumA = a.hx + a.hy, sumB = b.hx + b.hy;
-      if (sumA !== sumB) return sumA - sumB;
-      return (a.hx - a.hy) - (b.hx - b.hy);
-    });
-
-    const matchedParticles = new Set();
-    const particleDominoes = [];
-    for (const p of particles) {
-      const pk = latticeKey(p.hx, p.hy);
-      if (matchedParticles.has(pk)) continue;
-      const neighbors = getNeighbors(p).filter(n => n.inSubset && !matchedParticles.has(latticeKey(n.hx, n.hy)));
-      if (neighbors.length > 0) {
-        neighbors.sort((a, b) => {
-          const sumA = a.hx + a.hy, sumB = b.hx + b.hy;
-          if (sumA !== sumB) return sumA - sumB;
-          return (a.hx - a.hy) - (b.hx - b.hy);
-        });
-        const neighbor = neighbors[0];
-        matchedParticles.add(pk);
-        matchedParticles.add(latticeKey(neighbor.hx, neighbor.hy));
-        particleDominoes.push({ p1: p, p2: neighbor });
-      }
-    }
-
-    // Match holes - start from top-right
-    const holes = latticePoints.filter(p => !p.inSubset);
-    holes.sort((a, b) => {
-      const sumA = a.hx + a.hy, sumB = b.hx + b.hy;
-      if (sumA !== sumB) return sumB - sumA;
-      return (b.hx - b.hy) - (a.hx - a.hy);
-    });
-
-    const matchedHoles = new Set();
-    const holeDominoes = [];
-    for (const p of holes) {
-      const pk = latticeKey(p.hx, p.hy);
-      if (matchedHoles.has(pk)) continue;
-      const neighbors = getNeighbors(p).filter(n => !n.inSubset && !matchedHoles.has(latticeKey(n.hx, n.hy)));
-      if (neighbors.length > 0) {
-        neighbors.sort((a, b) => {
-          const sumA = a.hx + a.hy, sumB = b.hx + b.hy;
-          if (sumA !== sumB) return sumB - sumA;
-          return (b.hx - b.hy) - (a.hx - a.hy);
-        });
-        const neighbor = neighbors[0];
-        matchedHoles.add(pk);
-        matchedHoles.add(latticeKey(neighbor.hx, neighbor.hy));
-        holeDominoes.push({ p1: p, p2: neighbor });
-      }
-    }
-
-    const scale = 20;
-    const result = new Array(particleDominoes.length + holeDominoes.length);
-    let ri = 0;
-    for (let i = 0; i < particleDominoes.length; i++) {
-      const d = particleDominoes[i];
-      const isHorizontal = Math.abs(d.p1.hx - d.p2.hx) > 0.5;
-      result[ri++] = {
-        cx: (d.p1.x + d.p2.x) / 2,
-        cy: (d.p1.y + d.p2.y) / 2,
-        width: isHorizontal ? 2 * scale : scale,
-        height: isHorizontal ? scale : 2 * scale,
-        type: 'particle',
-        isHorizontal
-      };
-    }
-    for (let i = 0; i < holeDominoes.length; i++) {
-      const d = holeDominoes[i];
-      const isHorizontal = Math.abs(d.p1.hx - d.p2.hx) > 0.5;
-      result[ri++] = {
-        cx: (d.p1.x + d.p2.x) / 2,
-        cy: (d.p1.y + d.p2.y) / 2,
-        width: isHorizontal ? 2 * scale : scale,
-        height: isHorizontal ? scale : 2 * scale,
-        type: 'hole',
-        isHorizontal
-      };
     }
     return result;
   }
@@ -2489,35 +2418,16 @@ async function initializeApp() {
     const isLargeN = currentN >= 50;
 
     if (isLargeN) { progressElem.innerText = "Computing lattice..."; await new Promise(r => setTimeout(r, 0)); }
-    const { latticePoints, geomDiagonals, bounds } = generateLatticePoints();
-    const diagKeys = Object.keys(geomDiagonals).map(Number).sort((a, b) => a - b);
-
-    // Convert partitions to subsets
-    const subsetsByDiag = {};
-    for (let idx = 0; idx < currentPartitions.length && idx < diagKeys.length; idx++) {
-      const diagKey = diagKeys[idx];
-      const diagSize = geomDiagonals[diagKey].length;
-      const partition = currentPartitions[idx] || [];
-      const numParticles = getParticleCount(idx);
-      const subset = partitionToSubset(partition, numParticles, diagSize);
-      subsetsByDiag[diagKey] = new Set(subset);
-    }
-
-    for (let i = 0; i < latticePoints.length; i++) {
-      const p = latticePoints[i];
-      const subset = subsetsByDiag[p.diag];
-      p.inSubset = subset ? subset.has(p.posInDiag) : false;
-    }
-
-    // Compute dominoes
+    const { latticePoints, geomDiagonals, bounds } = generateLatticePoints(currentPartitions);
     if (isLargeN) { progressElem.innerText = "Computing tiling..."; await new Promise(r => setTimeout(r, 0)); }
-    const dominoes = computeDominoes(latticePoints);
+    const dominoes = computeDominoes(geomDiagonals);
 
     // Cache for redraw on style changes
     cachedDominoes = dominoes;
     cachedLatticePoints = latticePoints;
     cachedBounds = bounds;
-    cachedActiveCells = buildActiveCells(latticePoints);
+    cachedActiveCells = null;
+    rawFluctuations = null;
     invalidateCanvasCache();
 
     if (isLargeN) { progressElem.innerText = "Rendering..."; await new Promise(r => setTimeout(r, 0)); }
@@ -3228,27 +3138,15 @@ async function initializeApp() {
   function computeSecondSampleData() {
     if (!secondPartitions) return;
 
-    const { latticePoints: lp2, geomDiagonals: gd2 } = generateLatticePoints();
-    const diagKeys = Object.keys(gd2).map(Number).sort((a, b) => a - b);
+    const { geomDiagonals } = generateLatticePoints(secondPartitions);
+    cachedDominoes2 = computeDominoes(geomDiagonals);
+  }
 
-    // Convert partitions to subsets
-    const subsetsByDiag = {};
-    for (let idx = 0; idx < secondPartitions.length && idx < diagKeys.length; idx++) {
-      const diagKey = diagKeys[idx];
-      const diagSize = gd2[diagKey].length;
-      const partition = secondPartitions[idx] || [];
-      const numParticles = getParticleCount(idx);
-      const subset = partitionToSubset(partition, numParticles, diagSize);
-      subsetsByDiag[diagKey] = new Set(subset);
-    }
-
-    lp2.forEach(p => {
-      const subset = subsetsByDiag[p.diag];
-      p.inSubset = subset ? subset.has(p.posInDiag) : false;
-    });
-
-    cachedDominoes2 = computeDominoes(lp2);
-    cachedLatticePoints2 = lp2;
+  function computePairFluctuations() {
+    cachedActiveCells = buildActiveCells(cachedLatticePoints);
+    const h1 = computeHeightFunction(cachedDominoes, cachedActiveCells);
+    const h2 = computeHeightFunction(cachedDominoes2, cachedActiveCells);
+    rawFluctuations = computeFluctuationDiffs(h1, h2);
   }
 
   // Fast redraw for style changes only (no recomputation)
@@ -3417,9 +3315,7 @@ async function initializeApp() {
     // Clear second sample caches
     secondPartitions = null;
     cachedDominoes2 = null;
-    cachedLatticePoints2 = null;
     cachedActiveCells = null;
-    cachedActiveCells2 = null;
     rawFluctuations = null;
 
     const x = parseCSV(document.getElementById("x-params").value);
@@ -3436,9 +3332,6 @@ async function initializeApp() {
       return;
     }
 
-    // Build active cells for first sample
-    cachedActiveCells = buildActiveCells(cachedLatticePoints);
-
     // If in double-dimer or fluctuations mode, also sample a second tiling
     if (currentViewMode === 'double-dimer' || currentViewMode === 'fluctuations') {
       progressElem.innerText = "Sampling 2nd...";
@@ -3446,16 +3339,7 @@ async function initializeApp() {
       progressElem.innerText = "";
       computeSecondSampleData();
 
-      // Build active cells for second sample
-      cachedActiveCells2 = buildActiveCells(cachedLatticePoints2);
-
-      if (currentViewMode === 'fluctuations') {
-        // Compute height functions and fluctuation differences
-        const h1 = computeHeightFunction(cachedDominoes, cachedActiveCells);
-        const h2 = computeHeightFunction(cachedDominoes2, cachedActiveCells2);
-        rawFluctuations = computeFluctuationDiffs(h1, h2);
-      }
-
+      if (currentViewMode === 'fluctuations') computePairFluctuations();
       redrawOnly();
     }
   });
@@ -3494,9 +3378,7 @@ async function initializeApp() {
     // Clear second sample caches
     secondPartitions = null;
     cachedDominoes2 = null;
-    cachedLatticePoints2 = null;
     cachedActiveCells = null;
-    cachedActiveCells2 = null;
     rawFluctuations = null;
 
     const x = parseCSV(document.getElementById("x-params").value);
@@ -3506,9 +3388,6 @@ async function initializeApp() {
     await renderParticles();
     displaySubsets();
 
-    // Build active cells for first sample
-    cachedActiveCells = buildActiveCells(cachedLatticePoints);
-
     // If in double-dimer or fluctuations mode, also sample a second tiling
     if (currentViewMode === 'double-dimer' || currentViewMode === 'fluctuations') {
       progressElem.innerText = "Sampling 2nd...";
@@ -3516,16 +3395,7 @@ async function initializeApp() {
       progressElem.innerText = "";
       computeSecondSampleData();
 
-      // Build active cells for second sample
-      cachedActiveCells2 = buildActiveCells(cachedLatticePoints2);
-
-      if (currentViewMode === 'fluctuations') {
-        // Compute height functions and fluctuation differences
-        const h1 = computeHeightFunction(cachedDominoes, cachedActiveCells);
-        const h2 = computeHeightFunction(cachedDominoes2, cachedActiveCells2);
-        rawFluctuations = computeFluctuationDiffs(h1, h2);
-      }
-
+      if (currentViewMode === 'fluctuations') computePairFluctuations();
       redrawOnly();
     }
   });
@@ -3586,10 +3456,6 @@ async function initializeApp() {
     secondPartitions = await aztecDiamondSample(currentN, x, y, q);
     computeSecondSampleData();
 
-    // Build active cells
-    cachedActiveCells = buildActiveCells(cachedLatticePoints);
-    cachedActiveCells2 = buildActiveCells(cachedLatticePoints2);
-
     progressElem.innerText = "";
     currentViewMode = 'double-dimer';
     document.getElementById("view-dominoes").checked = false;
@@ -3619,14 +3485,7 @@ async function initializeApp() {
     secondPartitions = await aztecDiamondSample(currentN, x, y, q);
     computeSecondSampleData();
 
-    // Build active cells
-    cachedActiveCells = buildActiveCells(cachedLatticePoints);
-    cachedActiveCells2 = buildActiveCells(cachedLatticePoints2);
-
-    // Compute height functions and fluctuation differences
-    const h1 = computeHeightFunction(cachedDominoes, cachedActiveCells);
-    const h2 = computeHeightFunction(cachedDominoes2, cachedActiveCells2);
-    rawFluctuations = computeFluctuationDiffs(h1, h2);
+    computePairFluctuations();
 
     progressElem.innerText = "";
     currentViewMode = 'fluctuations';

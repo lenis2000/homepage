@@ -8,7 +8,7 @@ Uses Boost.Multiprecision for high-precision q computations (50 decimal digits).
 Toggle between high-precision (Boost) and fast (log1p/expm1) modes via setHighPrecision().
 
 Compile with:
-emcc 2025-12-04-RSK-sampling.cpp -o 2025-12-04-RSK-sampling.js \
+em++ 2025-12-04-RSK-sampling.cpp -o 2025-12-04-RSK-sampling.js \
  -I/opt/homebrew/include \
  -s WASM=1 \
  -s ASYNCIFY=1 \
@@ -17,7 +17,7 @@ emcc 2025-12-04-RSK-sampling.cpp -o 2025-12-04-RSK-sampling.js \
  -s "EXPORTED_FUNCTIONS=['_sampleAztecRSK','_freeString','_getProgress','_setHighPrecision','_getHighPrecision']" \
  -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString"]' \
  -s ALLOW_MEMORY_GROWTH=1 \
- -s INITIAL_MEMORY=128MB \
+ -s INITIAL_MEMORY=16MB \
  -s ENVIRONMENT=web \
  -s SINGLE_FILE=1 \
  -O3 -flto -DNDEBUG \
@@ -54,20 +54,6 @@ inline int getPart(const Partition& partition, int i) {
     return (i >= 0 && i < (int)partition.size()) ? partition[i] : 0;
 }
 
-// Fast integer power - much faster than pow() for small integer exponents
-inline double fastPow(double base, int exp) {
-    if (exp <= 0) return 1.0;
-    if (exp == 1) return base;
-    if (exp == 2) return base * base;
-    double result = 1.0;
-    while (exp > 0) {
-        if (exp & 1) result *= base;
-        base *= base;
-        exp >>= 1;
-    }
-    return result;
-}
-
 // Precision mode flag (can be toggled from JS)
 static bool useHighPrecision = false;  // Default: use fast log1p/expm1 (~15-16 digits)
 
@@ -98,153 +84,86 @@ inline double oneMinusQtoN_boost(double q, int n) {
     return static_cast<double>(result);
 }
 
-// Dispatcher that uses selected precision mode
-inline double oneMinusQtoN(double q, int n) {
-    return useHighPrecision ? oneMinusQtoN_boost(q, n) : oneMinusQtoN_fast(q, n);
-}
+// Only the integer gap changes inside the growth diagram. Keep each
+// 1 - q^gap at the selected precision, including the Boost evaluation,
+// for this sample alone. Each row can increase a part by at most one,
+// so both gaps are bounded by n + 1. Compute only gaps actually visited.
+class QFactors {
+    const double q;
+    const bool highPrecision;
+    vector<double> values;
 
-// Compute f_k for the q-deformed probability (equation 5.2 in arXiv:1504.00666)
-// f_k = (1 - q^(λ_k - ν̄_k + 1)) / (1 - q^(ν̄_{k-1} - ν̄_k + 1))
-// This is the probability that λ_k is chosen NOT to move within an island.
-inline double computeF(int lam_k, int nu_bar_k, int nu_bar_k_minus_1, double q) {
-    int delta_lam = lam_k - nu_bar_k + 1;
-    if (delta_lam <= 0) return 0.0;
-    int delta_nu = nu_bar_k_minus_1 - nu_bar_k + 1;
-    if (delta_nu <= 0) return 1.0;
+public:
+    QFactors(int n, double q) : q(q), highPrecision(useHighPrecision), values(n + 2, -1.0) {}
 
-    double numerator = oneMinusQtoN(q, delta_lam);
-    double denominator = oneMinusQtoN(q, delta_nu);
-    if (denominator == 0.0) return 1.0;
-    return numerator / denominator;
-}
+    double operator()(int gap) {
+        if (gap <= 0) return 0.0;
+        double& value = values[gap];
+        if (value < 0) {
+            value = highPrecision ? oneMinusQtoN_boost(q, gap) : oneMinusQtoN_fast(q, gap);
+        }
+        return value;
+    }
+};
 
-// Compute g_i for the q-deformed probability
-// g_i = 1 - q^(λ_i - ν̄_i + 1)
-// Used in sequential sampling within an island.
-inline double computeG(int lam_i, int nu_bar_i, double q) {
-    int delta = lam_i - nu_bar_i + 1;
+// f_k is the probability that particle k stays put at the start of an
+// island. At the first particle the denominator is 1.
+inline double computeF(int k, const Partition& lam, const Partition& mu, QFactors& factors) {
+    const int delta = getPart(lam, k) - mu[k] + 1;
     if (delta <= 0) return 0.0;
-    return oneMinusQtoN(q, delta);
+    if (k == 0) return factors(delta);
+    const double denominator = factors(mu[k-1] - mu[k] + 1);
+    return denominator == 0.0 ? 1.0 : factors(delta) / denominator;
 }
 
-// Static buffers to avoid allocations in inner loop (reused across calls)
-static vector<int> s_moved;
-static vector<pair<int, int>> s_islands;
-static vector<int> s_nuParts;
+// q-Whittaker VH growth rule, arXiv:1504.00666 Section 5.1.
+// Scan the islands in order, applying moves directly to the rolling row.
+void sampleVHq(const Partition& lam, const Partition& mu, const Partition& kappa,
+               int bit, bool schur, QFactors& factors, Partition& out) {
+    out.assign(lam.begin(), lam.end());
+    out.resize(max(lam.size(), mu.size() + 1), 0);
+    out[0] += bit;
 
-// q-Whittaker version of the VH bijection for the Aztec diamond growth diagram
-// Implements exact dynamics from arXiv:1504.00666 Section 5.1
-// For q=0, reduces to the deterministic Schur case
-void sampleVHq(const Partition& lam, const Partition& mu, const Partition& kappa, int bit, double q, Partition& out) {
-    const int maxLen = max({(int)lam.size(), (int)mu.size(), (int)kappa.size()}) + 2;
-
-    // Reuse static buffers
-    s_moved.clear();
-    s_islands.clear();
-
-    // Find islands: consecutive indices where mu_i - kappa_i = 1
-    for (int i = 0; i < maxLen; i++) {
-        if (getPart(mu, i) - getPart(kappa, i) == 1) {
-            s_moved.push_back(i);
-        }
-    }
-
-    // Group into islands (consecutive indices)
-    if (!s_moved.empty()) {
-        int islandStart = s_moved[0];
-        int islandEnd = s_moved[0];
-        for (size_t i = 1; i < s_moved.size(); i++) {
-            if (s_moved[i] == s_moved[i-1] + 1) {
-                islandEnd = s_moved[i];
-            } else {
-                s_islands.push_back({islandStart, islandEnd});
-                islandStart = s_moved[i];
-                islandEnd = s_moved[i];
-            }
-        }
-        s_islands.push_back({islandStart, islandEnd});
-    }
-
-    // Initialize nu = lam (reuse static buffer)
-    s_nuParts.resize(maxLen);
-    for (int i = 0; i < maxLen; i++) {
-        s_nuParts[i] = getPart(lam, i);
-    }
-
-    // Step 1: Rightmost particle jumps by bit
-    s_nuParts[0] = getPart(lam, 0) + bit;
-
-    // Step 2: Process each island
-    for (const auto& island : s_islands) {
-        const int k = island.first;
-        const int m = island.second;
-        const int nu_bar_k = getPart(mu, k);
-
-        // Case 1: bit=1 and k=0 (island contains first particle)
-        if (bit == 1 && k == 0) {
-            for (int idx = 1; idx <= m + 1; idx++) {
-                s_nuParts[idx] = getPart(lam, idx) + 1;
-            }
+    const int length = static_cast<int>(mu.size());
+    for (int k = 0; k < length; ) {
+        if (mu[k] - getPart(kappa, k) != 1) {
+            ++k;
             continue;
         }
+        int end = k + 1;
+        while (end < length && mu[end] - getPart(kappa, end) == 1) ++end;
 
-        // Case 2: bit=0 or k>0
-        int stoppedAt;
-        if (q == 0.0) {
-            // Schur case: deterministic - find first free particle
-            stoppedAt = m + 1;
-            for (int idx = k; idx <= m; idx++) {
-                if (getPart(lam, idx) > getPart(mu, idx) - 1) {
-                    stoppedAt = idx;
+        // The island [k, end) can also move the following particle.
+        // The leading particle already jumped if bit=1 and k=0.
+        int stoppedAt = end;
+        if (bit && k == 0) {
+            stoppedAt = 0;
+        } else if (schur) {
+            for (int i = k; i < end; ++i) {
+                if (getPart(lam, i) >= mu[i]) {
+                    stoppedAt = i;
                     break;
                 }
             }
+        } else if (uniform01(rng) < computeF(k, lam, mu, factors)) {
+            stoppedAt = k;
         } else {
-            // q-Whittaker case: probabilistic sampling
-            const int lam_k = getPart(lam, k);
-            double f_k;
-            if (k == 0) {
-                // When k=0, nu_bar_{-1} = +infinity, so denominator is 1.0
-                int delta_lam = lam_k - nu_bar_k + 1;
-                f_k = (delta_lam <= 0) ? 0.0 : oneMinusQtoN(q, delta_lam);
-            } else {
-                f_k = computeF(lam_k, nu_bar_k, getPart(mu, k - 1), q);
-            }
-
-            if (uniform01(rng) < f_k) {
-                stoppedAt = k;
-            } else {
-                stoppedAt = m + 1;
-                for (int s = k + 1; s <= m; s++) {
-                    const double g_s = computeG(getPart(lam, s), getPart(mu, s), q);
-                    if (uniform01(rng) < g_s) {
-                        stoppedAt = s;
-                        break;
-                    }
+            for (int i = k + 1; i < end; ++i) {
+                const double g = factors(getPart(lam, i) - mu[i] + 1);
+                if (uniform01(rng) < g) {
+                    stoppedAt = i;
+                    break;
                 }
             }
         }
-
-        // Apply the moves
-        for (int idx = k; idx <= m + 1; idx++) {
-            if (idx != stoppedAt) {
-                s_nuParts[idx] = getPart(lam, idx) + 1;
-            }
+        for (int i = k; i <= end; ++i) {
+            if (i != stoppedAt) ++out[i];
         }
+        k = end;
     }
 
-    // Ensure nu >= mu (horizontal strip condition)
-    for (int i = 0; i < maxLen; i++) {
-        s_nuParts[i] = max(s_nuParts[i], getPart(mu, i));
-    }
-
-    // Trim trailing zeros and return copy
-    int trimLen = maxLen;
-    while (trimLen > 0 && s_nuParts[trimLen - 1] == 0) {
-        trimLen--;
-    }
-
-    out.assign(s_nuParts.begin(), s_nuParts.begin() + trimLen);
+    for (int i = 0; i < length; ++i) out[i] = max(out[i], mu[i]);
+    while (!out.empty() && out.back() == 0) out.pop_back();
 }
 
 // Sample Aztec diamond partition sequence using RSK growth diagram
@@ -279,7 +198,8 @@ vector<Partition> aztecDiamondSample(int n, const vector<double>& x_in, const ve
     // Fill staircase row by row
     const int totalCells = n * (n + 1) / 2;
     int cellsDone = 0;
-    const int sleepInterval = max(1, n / 10); // Yield ~10 times total instead of every row
+    QFactors factors(n, q);
+    double lastYield = emscripten_get_now();
 
     for (int i = 1; i <= n; i++) {
         const int rowLen = n + 1 - i;
@@ -291,7 +211,7 @@ vector<Partition> aztecDiamondSample(int n, const vector<double>& x_in, const ve
             const double p = xi / (1.0 + xi);
             const int bit = (uniform01(rng) < p) ? 1 : 0;
 
-            sampleVHq(prevRow[j], currRow[j-1], prevRow[j-1], bit, q, currRow[j]);
+            sampleVHq(prevRow[j], currRow[j-1], prevRow[j-1], bit, q == 0.0, factors, currRow[j]);
 
             cellsDone++;
         }
@@ -306,8 +226,9 @@ vector<Partition> aztecDiamondSample(int n, const vector<double>& x_in, const ve
 
         // Update progress and yield less frequently
         progressCounter = 10 + (cellsDone * 80) / totalCells;
-        if (i % sleepInterval == 0) {
-            emscripten_sleep(0); // Yield to update UI
+        if (emscripten_get_now() - lastYield >= 16) {
+            emscripten_sleep(0);
+            lastYield = emscripten_get_now();
         }
 
         // Swap rows: currRow becomes prevRow for next iteration (O(1) swap)
