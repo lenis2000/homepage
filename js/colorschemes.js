@@ -16,6 +16,9 @@
  * - _simulations/domino_tilings/2025-12-04-RSK-sampling.md
  * - _simulations/domino_tilings/2025-12-05-ultimate-domino.md
  * - _simulations/domino_tilings/2025-12-07-q-whittaker-shuffling.md
+ * - _simulations/domino_tilings/2026-12-19-asm-explorer.md
+ * - _simulations/domino_tilings/2026-12-19-domino-hole.md
+ * - _simulations/domino_tilings/2026-12-19-tiling-gaps.md
  * - factorial/index.html
  * - s/domino.md
  * - talk/lake/js/surfaces-*-sim.js (the IPAM scheme)
