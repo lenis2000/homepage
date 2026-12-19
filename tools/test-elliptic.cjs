@@ -42,6 +42,14 @@ function checkViewport() {
 global.requestAnimationFrame = fn => fn();
 try { checkViewport(); } finally { delete global.requestAnimationFrame; }
 
+// The h(1) factor is nearly singular. Only one of these trajectories uses it.
+const nearZero = {a:1,b:2,c:2,mode:'unit',p:0,q:0.05,v1:0.5,v2:-0.05+1e-15};
+assert.equal(sample(nearZero, () => 0.5).join('|'), '0|1|2|2|2');
+assert.throws(() => sample(nearZero, () => 0.99), /singular or nonpositive/);
+// A manual entry with mixed table signs and a strictly negative ratio.
+assert.throws(() => sample({a:1,b:1,c:1,mode:'real',p:0,q:0.5,v1:0.33,v2:-0.25}),
+  /singular or nonpositive/);
+
 // The surface must cover each coordinate rectangle exactly once at every
 // step, including the degenerate S=0 box and unaligned packed bit offsets.
 for (const mode of ['unit','real']) {

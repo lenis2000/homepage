@@ -13,7 +13,7 @@ function ellipticPaths(options, random = Math.random, onStep) {
     let z = unit ? 0 : v * q ** k;
     let sign = 1, log = 0;
     if (!unit && p) {
-      if (!Number.isFinite(z) || !z) throw Error(error);
+      if (!Number.isFinite(z) || !z) return null;
       while (Math.abs(z) > 1) {
         log += Math.log(Math.abs(z));
         sign *= -Math.sign(z);
@@ -26,42 +26,60 @@ function ellipticPaths(options, random = Math.random, onStep) {
       }
     }
     const first = unit ? 2 * sin : 1 - z;
-    if (Math.abs(first) < 1e-13 || (!unit && !z)) throw Error(error);
+    if (Math.abs(first) < 1e-13 || (!unit && !z)) return null;
     sign *= Math.sign(first);
     log += Math.log(Math.abs(first));
     for (let r = p; r > 0; r *= p) {
       const pair = unit ? (1-r)**2 + 4*r*sin*sin : (1-r*z)*(1-r/z);
-      if (pair < 1e-13) throw Error(error);
+      if (pair < 1e-13) return null;
       log += Math.log(pair);
       if (r < 1e-17 * (unit ? 1 : Math.min(Math.abs(z), 1/Math.abs(z)))) break;
     }
-    if (!Number.isFinite(log)) throw Error(error);
+    if (!Number.isFinite(log)) return null;
     return {sign, log};
   }
   if (!(p >= 0 && p <= 0.95) || (!unit && !(q > 0))) throw Error(error);
-  const offset = 3*T + 2*N + 4;
-  function table(v) {
-    const values = [];
-    return k => values[k+offset] ??= theta(k, v);
+  // Only linearly many exponents occur across all the split ratios.
+  // Zero signs mark singular entries. Reject them only when actually used.
+  function table(v, lo, hi) {
+    const sign = new Int8Array(hi-lo+1), log = new Float64Array(hi-lo+1);
+    for (let k = lo; k <= hi; k++) {
+      const value = theta(k,v);
+      if (value) {
+        sign[k-lo] = value.sign;
+        log[k-lo] = value.log;
+      }
+    }
+    const uniform = sign[0] !== 0 && sign.every(x => x === sign[0]);
+    return {sign, log, lo, uniform};
   }
-  const f = table(unit ? 0 : 1), g = table(v1), h = table(v2);
-  const d = table(unit ? v1 + v2 : v1 * v2);
+  // max(0,t+s+2-T) <= x < N+min(t,s) for every non-forced split.
+  const f = table(unit ? 0 : 1, 1, N+T-2);
+  const g = table(v1, 2-2*T-c, N-1-c);
+  const h = table(v2, 1, N+T+c-1);
+  const d = table(unit ? v1 + v2 : v1 * v2, 1-T, 2*N-1);
+  const logQ = unit ? 0 : Math.log(q);
+  // Each family occurs an even number of times, so constant signs cancel.
+  const positive = f.uniform && g.uniform && h.uniform && d.uniform;
   function ratio(x, t, s) {
     // The B,C,F backward kernel decreases S, sending (v1,v2) to
     // (v1/q,q*v2) in canonical coordinates. Inputs describe the final box.
     const shift = c-s-1;
-    const A = f(x-t-s+T-1), B = g(x-t-T-1-shift), C = h(x+t+1+shift);
-    const D = d(x-t-s-1), E = d(2*x-t-s+1);
-    const F = f(x+1), G = g(x-2*t-s-1-shift), H = h(x-s+T+1+shift);
-    const I = d(x-T+1), J = d(2*x-t-s-1);
-    if (A.sign*B.sign*C.sign*D.sign*E.sign*F.sign*G.sign*H.sign*I.sign*J.sign < 0)
+    const A = x-t-s+T-1-f.lo, B = x-t-T-1-shift-g.lo, C = x+t+1+shift-h.lo;
+    const D = x-t-s-1-d.lo, E = 2*x-t-s+1-d.lo;
+    const F = x+1-f.lo, G = x-2*t-s-1-shift-g.lo, H = x-s+T+1+shift-h.lo;
+    const I = x-T+1-d.lo, J = 2*x-t-s-1-d.lo;
+    if (!positive && f.sign[A]*g.sign[B]*h.sign[C]*d.sign[D]*d.sign[E]*
+        f.sign[F]*g.sign[G]*h.sign[H]*d.sign[I]*d.sign[J] !== 1)
       throw Error(error);
-    return (unit ? 0 : Math.log(q)) + A.log+B.log+C.log+D.log+E.log
-      - F.log-G.log-H.log-I.log-J.log;
+    return logQ + f.log[A]+g.log[B]+h.log[C]+d.log[D]+d.log[E]
+      - f.log[F]-g.log[G]-h.log[H]-d.log[I]-d.log[J];
   }
 
-  const rows = Array.from({length:T+1}, () => Int32Array.from({length:N}, (_,i) => i));
+  const initial = Int32Array.from({length:N}, (_,i) => i);
+  const rows = Array.from({length:T+1}, () => initial.slice());
   const weights = new Float64Array(N+1);
+  const masses = new Float64Array(N+1);
   const ratios = new Float64Array(N+c);
   const {r,u,v} = sliderRegion(options).read(options);
   const guided = r > 0 && r < 1 && u > 0 && v > 0 && u+v < 1;
@@ -88,14 +106,27 @@ function ellipticPaths(options, random = Math.random, onStep) {
         let split = 0;
         if (k !== floor) {
           let peak = 0, total = 0;
-          for (let j = 1; j <= n; j++) {
-            const x = k+j-1;
-            weights[j] = weights[j-1] + (guided ? ratio(x,t,s) : ratios[x]);
-            peak = Math.max(peak, weights[j]);
+          if (n === 1) {
+            // The larger of the two rescaled masses is exactly one.
+            const first = guided ? ratio(k,t,s) : ratios[k];
+            weights[1] = first;
+            peak = Math.max(0,first);
+            const smaller = Math.exp(-Math.abs(first));
+            masses[0] = first > 0 ? smaller : 1;
+            total = 1 + smaller;
+          } else {
+            for (let j = 1; j <= n; j++) {
+              const x = k+j-1;
+              weights[j] = weights[j-1] + (guided ? ratio(x,t,s) : ratios[x]);
+              peak = Math.max(peak, weights[j]);
+            }
+            for (let j = 0; j <= n; j++) {
+              masses[j] = Math.exp(weights[j]-peak);
+              total += masses[j];
+            }
           }
-          for (let j = 0; j <= n; j++) total += Math.exp(weights[j]-peak);
           let r = random(weights, n, peak, total) * total;
-          while (split < n && (r -= Math.exp(weights[split]-peak)) >= 0) split++;
+          while (split < n && (r -= masses[split]) >= 0) split++;
         }
         for (let j = split; j < n; j++) X[i+j]++;
         i += n;
@@ -113,9 +144,11 @@ function growth(options, progress) {
   const jumps = new Uint8Array(Math.ceil(a*T*(c+1)/8));
   ellipticPaths(options, Math.random, (s, rows) => {
     let at = s*a*T;
-    for (let t = 0; t < T; t++)
+    for (let t = 0; t < T; t++) {
+      const from = rows[t], to = rows[t+1];
       for (let i = 0; i < a; i++, at++)
-        jumps[at >> 3] |= (rows[t+1][i]-rows[t][i]) << (at & 7);
+        jumps[at >> 3] |= (to[i]-from[i]) << (at & 7);
+    }
     if (s % 10 === 0) progress?.(s);
   });
   return jumps;
