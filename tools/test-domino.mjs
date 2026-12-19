@@ -577,6 +577,8 @@ async function checkBuiltDominoPage() {
       return {
         active2D: document.getElementById("view-2d-btn")?.classList.contains("active"),
         no3D: document.getElementById("no-3d-checkbox")?.checked,
+        no3DWithSample: document.querySelectorAll("#no-3d-checkbox").length === 1 &&
+          document.getElementById("sample-btn").closest("details[open]")?.querySelector("#no-3d-checkbox") != null,
         canvasWidth: canvas?.width || 0,
         canvasHeight: canvas?.height || 0,
         sampledPixels,
@@ -589,6 +591,7 @@ async function checkBuiltDominoPage() {
 
     assert(pageState.active2D, "/domino/ should open in the 2D pane");
     assert(pageState.no3D, "No 3D should remain checked on default load");
+    assert(pageState.no3DWithSample, "No 3D should be in the open sampling panel");
     assert(pageState.canvasWidth > 0 && pageState.canvasHeight > 0, "2D canvas should have drawable dimensions");
     assert(pageState.nonBackgroundPixels > 0, "2D canvas should not be blank after the initial sample");
     assert(!pageState.threeLoaded && !pageState.lazyThreeScript, "Default 2D load should not initialize Three.js");

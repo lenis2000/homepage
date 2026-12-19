@@ -909,7 +909,7 @@ permalink: /domino/
         <p>Two complementary visualizations are available:</p>
 
         <ul>
-          <li><strong>3‑D height‑function view</strong> – A rendering of the stepped surface encoding the domino tiling. The 3-D visualization is inspired by <a href="https://math.mit.edu/~borodin/aztec.html">Alexei and Matvey Borodin's work</a> while being rewritten here in modern <code>WebGL/Three.js</code>, and with interactive sampling by shuffling. Large sizes ($n > 100$) may take a while; everything is computed client‑side, so be patient on slower machines.</li>
+          <li><strong>3‑D height‑function view</strong> – A rendering of the stepped surface encoding the domino tiling, inspired by <a href="https://math.mit.edu/~borodin/aztec.html">Alexei and Matvey Borodin's work</a>. For orders up to 500, uncheck <strong>No 3D</strong> in <strong>Region &amp; Sampling</strong> and select <strong>3D</strong> to rotate and zoom the current sample.</li>
 
           <li><strong>2‑D SVG view</strong> – A faster 2-D drawing that adds several friedly overlays:
             <ul>
@@ -971,6 +971,10 @@ permalink: /domino/
         <div class="control-row">
           <button id="sample-btn" class="btn-action">Sample</button>
           <button id="cancel-btn" style="display: none; background-color: #dc3545; color: white; border-color: #dc3545;">Cancel</button>
+          <label style="display: flex; align-items: center; gap: 6px; margin: 0 0 0 4px; cursor: pointer; font-size: 13px;">
+            <input type="checkbox" id="no-3d-checkbox" checked>
+            No 3D
+          </label>
           <span id="progress-indicator" style="font-size: 12px; color: #666;" role="status" aria-live="polite"></span>
           <span id="timing-display" style="font-size: 12px; color: #666; margin-left: 4px;" role="status" aria-live="polite"></span>
         </div>
@@ -1172,12 +1176,6 @@ permalink: /domino/
               Demo mode (auto-rotate)
             </label>
           </div>
-          <div class="control-row">
-            <label style="display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12px;">
-              <input type="checkbox" id="no-3d-checkbox" checked>
-              No 3D (faster)
-            </label>
-          </div>
         </div>
 
         <!-- 2D Display Options -->
@@ -1323,6 +1321,7 @@ document.addEventListener('DOMContentLoaded', function() {
 function show3DCanvasMessage(html) {
   const container = document.getElementById('aztec-canvas');
   if (!container) return;
+  document.getElementById("download-3d-btn").style.display = "none";
   container.innerHTML = '';
   const messageDiv = document.createElement('div');
   messageDiv.style.width = '100%';
@@ -1341,13 +1340,13 @@ function show3DCanvasMessage(html) {
   container.appendChild(messageDiv);
 }
 
-// Helper function to create a message for large tilings (n > 300) in 3D view
+const MAX_3D_ORDER = 500;
 function createLargeTilingMessage() {
-  show3DCanvasMessage('For n > 300, only 2D visualization is available.<br>Switch to the 2D view using the button above.<br><br>To see a 3D visualization, decrease n to 300 or less and click Sample.');
+  show3DCanvasMessage(`For n > ${MAX_3D_ORDER}, only 2D visualization is available.<br>Switch to the 2D view using the button above.<br><br>To see a 3D visualization, decrease n to ${MAX_3D_ORDER} or less and click Sample.`);
 }
 
 function createNo3DMessage() {
-  show3DCanvasMessage('3D visualization disabled.<br>Uncheck "No 3D" to enable 3D rendering.<br><br>Switch to 2D view to see the visualization.');
+  show3DCanvasMessage('3D visualization disabled.<br>Uncheck "No 3D" next to Sample in Region &amp; Sampling to enable 3D rendering.<br><br>Switch to 2D view to see the visualization.');
 }
 
 function create3DUnavailableMessage() {
@@ -1384,7 +1383,10 @@ async function initializeDominoRuntime() {
 
   // Three.js setup
   let scene, camera, renderer, controls, dominoGroup;
-  let animationActive = true;
+  let animationActive = false;
+  let renderFrame = null;
+  let surface3D = null;
+  let cachedIsImport = false;
   const THREE_JS_URL = "https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js";
   const ORBIT_CONTROLS_URL = "https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js";
   let threeJSLibraryPromise = null;
@@ -1629,12 +1631,24 @@ async function initializeDominoRuntime() {
     return getActiveView() === "2d";
   }
 
+  function cachedOrder() {
+    return doubleDimerOrderFromCount(cachedDominoes?.length || 0)
+      || parseInt(document.getElementById("n-input").value, 10) || 1;
+  }
+
+  function cacheDominoes(tiles, imported = false) {
+    cachedDominoes = tiles;
+    cachedIsImport = imported;
+    // Retain a hidden surface only while it still represents this sample.
+    if (surface3D && !shouldRender3D(cachedOrder())) clear3DMeshes();
+  }
+
   function shouldRender3D(n) {
-    return getActiveView() === "3d" && n <= 300 && !isNo3DEnabled();
+    return getActiveView() === "3d" && n <= MAX_3D_ORDER && !isNo3DEnabled();
   }
 
   function shouldShowLarge3DMessage(n) {
-    return getActiveView() === "3d" && n > 300;
+    return getActiveView() === "3d" && n > MAX_3D_ORDER;
   }
 
   function invalidate2DCanvasCache() {
@@ -1684,24 +1698,28 @@ async function initializeDominoRuntime() {
   }
 
   async function ensureThreeJSLibrary() {
-    if (window.THREE?.WebGLRenderer && window.THREE?.OrbitControls) return true;
     if (!threeJSLibraryPromise) {
-      threeJSLibraryPromise = loadDominoScriptOnce(
-        THREE_JS_URL,
-        () => Boolean(window.THREE?.WebGLRenderer),
-        "three-core"
-      ).then(() => loadDominoScriptOnce(
-        ORBIT_CONTROLS_URL,
-        () => Boolean(window.THREE?.OrbitControls),
-        "three-orbit-controls"
-      )).catch(error => {
+      threeJSLibraryPromise = Promise.all([
+        loadDominoScriptOnce(
+          "{{ '/js/domino-surface.js' | relative_url }}",
+          () => Boolean(window.DominoSurface),
+          "domino-surface"
+        ),
+        loadDominoScriptOnce(
+          THREE_JS_URL,
+          () => Boolean(window.THREE?.WebGLRenderer),
+          "three-core"
+        ).then(() => loadDominoScriptOnce(
+          ORBIT_CONTROLS_URL,
+          () => Boolean(window.THREE?.OrbitControls),
+          "three-orbit-controls"
+        ))
+      ]).catch(error => {
         threeJSLibraryPromise = null;
         throw error;
       });
     }
-
     await threeJSLibraryPromise;
-    return Boolean(window.THREE?.WebGLRenderer && window.THREE?.OrbitControls);
   }
 
   function initThreeJS() {
@@ -1757,7 +1775,8 @@ async function initializeDominoRuntime() {
     dominoGroup = new THREE.Group();
     scene.add(dominoGroup);
 
-    animate();
+    controls.addEventListener("change", request3DRender);
+    renderer.domElement.addEventListener("webglcontextrestored", request3DRender);
   }
 
   function disposeThreeMesh(mesh) {
@@ -1771,6 +1790,7 @@ async function initializeDominoRuntime() {
   }
 
   function clear3DMeshes() {
+    surface3D = null;
     if (!dominoGroup) return;
     while (dominoGroup.children.length > 0) {
       const mesh = dominoGroup.children[0];
@@ -1784,6 +1804,8 @@ async function initializeDominoRuntime() {
 
   function resetThreeJSState() {
     animationActive = false;
+    if (renderFrame !== null) cancelAnimationFrame(renderFrame);
+    renderFrame = null;
     window.removeEventListener('resize', onWindowResize);
     clear3DMeshes();
     controls?.dispose?.();
@@ -1813,6 +1835,7 @@ async function initializeDominoRuntime() {
       return false;
     }
 
+    if (isNo3DEnabled() || getActiveView() !== "3d") return false;
     if (!renderer || !scene || !camera || !controls || !dominoGroup) {
       try {
         initThreeJS();
@@ -1833,34 +1856,43 @@ async function initializeDominoRuntime() {
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
     }
-    if (!animationActive) {
-      animationActive = true;
-      animate();
-    }
+    animationActive = true;
+    onWindowResize();
     return true;
   }
 
-  function onWindowResize(){
+  function onWindowResize() {
     const container = document.getElementById('aztec-canvas');
     const w = container.clientWidth, h = container.clientHeight;
-    const frustum = 100, aspect = w/h;
-    camera.left = -frustum*aspect/2; camera.right = frustum*aspect/2;
-    camera.top = frustum/2; camera.bottom = -frustum/2;
+    if (!animationActive || !w || !h) return;
+    const size = renderer.getSize(new THREE.Vector2());
+    if (size.x === w && size.y === h) return;
+    const frustum = 100, aspect = w / h;
+    camera.left = -frustum * aspect / 2;
+    camera.right = frustum * aspect / 2;
+    camera.top = frustum / 2;
+    camera.bottom = -frustum / 2;
     camera.updateProjectionMatrix();
-    renderer.setSize(w,h);
+    renderer.setSize(w, h);
+    fit3DSurface();
+    request3DRender();
   }
 
-  function animate(){
-    if (!animationActive) return;
+  // OrbitControls emits change events while damping. Once motion stops,
+  // the cached surface costs no more frames until the next interaction.
+  function request3DRender() {
+    if (!animationActive || renderFrame !== null) return;
+    renderFrame = requestAnimationFrame(draw3DFrame);
+  }
 
-    requestAnimationFrame(animate);
+  function draw3DFrame() {
+    renderFrame = null;
+    if (!animationActive || getActiveView() !== "3d") return;
     controls.update();
-
-    // Apply rotation in demo mode
-    if (isDemoMode && dominoGroup) {
+    if (isDemoMode && surface3D) {
       dominoGroup.rotation.y += rotationSpeed;
+      request3DRender();
     }
-
     renderer.render(scene, camera);
   }
 
@@ -1956,17 +1988,10 @@ async function initializeDominoRuntime() {
     }
   }
 
-  // Keep the default path free of WebGL setup. The 3D button loads Three.js on demand.
-  animationActive = false;
-
-  // Add a global function to easily reset Three.js if needed
   window.resetThreeJS = async function() {
+    resetThreeJSState();
     if (!(await ensureThreeJSReady())) return "3D unavailable";
-
-    if (renderer) {
-      renderer.dispose();
-    }
-    initThreeJS();
+    await renderVisibleCachedDominoes();
     return "";
   };
 
@@ -2014,7 +2039,7 @@ async function initializeDominoRuntime() {
     // 3. Parse result and update cache
     try {
         const result = parseDominoWasmResult(jsonStr, null);
-        cachedDominoes = result;
+        cacheDominoes(result);
         invalidate2DCanvasCache();
         lastSampleWasGlauber = true; // Mark that Glauber produced this state
 
@@ -2122,7 +2147,8 @@ async function initializeDominoRuntime() {
     if (!dominoes || dominoes.length === 0) return new Map();
 
     // 1. Determine lattice unit (scaling factor)
-    const minSidePx = Math.min(...dominoes.map(d => Math.min(d.w, d.h)));
+    let minSidePx = Infinity;
+    for (const d of dominoes) minSidePx = Math.min(minSidePx, d.w, d.h);
     const unit = minSidePx / 2; // 2 lattice units → 1 short side
     if (unit <= 0) return new Map();
 
@@ -2186,8 +2212,8 @@ async function initializeDominoRuntime() {
     const heights = new Map([[root, 0]]);
     const queue = [root];
 
-    while (queue.length > 0) {
-      const v = queue.shift();
+    for (let head = 0; head < queue.length; head++) {
+      const v = queue[head];
       for (const [w, dh] of adj.get(v)) {
         if (!heights.has(w)) {
           heights.set(w, heights.get(v) + dh);
@@ -2205,82 +2231,6 @@ async function initializeDominoRuntime() {
     });
 
     return finalHeights;
-  }
-
-  // Create a 3D face for a domino with its height function
-  function createDominoFaces(domino, heightMap, scale) {
-    const oddI = domino.color === "blue" || domino.color === "yellow";
-    const oddJ = domino.color === "blue" || domino.color === "red";
-
-    const isHorizontal = domino.w > domino.h;
-    const color = domino.color;
-
-    // Determine coordinates for each vertex
-    let pts;
-    if (isHorizontal) {
-      // horizontal domino (blue or green)
-      const w = 4, h = 2;
-      const x = domino.x;
-      const y = domino.y;
-
-      pts = [
-        [x, y+h],    // top-left
-        [x+w, y+h],  // top-right
-        [x+w, y],    // bottom-right
-        [x, y],      // bottom-left
-        [x+w/2, y+h],// top-mid
-        [x+w/2, y]   // bottom-mid
-      ];
-    } else {
-      // vertical domino (yellow or red)
-      const w = 2, h = 4;
-      const x = domino.x;
-      const y = domino.y;
-
-      pts = [
-        [x, y],      // bottom-left
-        [x, y+h],    // top-left
-        [x+w, y+h],  // top-right
-        [x+w, y],    // bottom-right
-        [x, y+h/2],  // left-mid
-        [x+w, y+h/2] // right-mid
-      ];
-    }
-
-    // Map points to 3D coordinates with heights
-    const vertices = [];
-    const unit = isHorizontal ? domino.w / 4 : domino.h / 4;
-
-    for (const [x, y] of pts) {
-      const gridX = Math.round(x / unit);
-      const gridY = Math.round(y / unit);
-      const key = `${gridX},${gridY}`;
-
-      // Get height for this vertex (default to 0 if not found)
-      let z = 0;
-      if (heightMap.has(key)) {
-        z = heightMap.get(key);
-      }
-
-      // Apply scale and shifts
-      const adjustedXShift = -0.5 + (isHorizontal ? 0 : 0);
-      const adjustedYShift = 1.5 + (isHorizontal ? 0 : 0);
-
-      vertices.push([
-        x / 2.0 + adjustedXShift,
-        z,  // z is the height
-        y / 2.0 + adjustedYShift
-      ]);
-    }
-
-    // Calculate average height for gradient coloring
-    const avgHeight = vertices.reduce((sum, v) => sum + v[1], 0) / vertices.length;
-
-    return {
-      color: color,
-      vertices: vertices,
-      avgHeight: avgHeight
-    };
   }
 
   function readSamplingWeights() {
@@ -2398,187 +2348,80 @@ async function initializeDominoRuntime() {
     return true;
   }
 
-  async function render3DFromDominoes(dominoes, n, profile, signal, options = {}) {
-    if (!shouldRender3D(n)) {
-      skipDominoTiming(profile, "heightFunctionMs", isNo3DEnabled() ? "No 3D enabled" : "3D pane inactive");
-      skipDominoTiming(profile, "render3DMs", isNo3DEnabled() ? "No 3D enabled" : "3D pane inactive");
-      return false;
-    }
+  function fit3DSurface() {
+    if (!surface3D) return;
+    const size = surface3D.faces.boundingBox.getSize(new THREE.Vector3());
+    const w = camera.right - camera.left, h = camera.top - camera.bottom;
+    // The diamond's furthest corners are on its axes. Include the height
+    // span in an angled view so the tips stay in frame throughout a turn.
+    const width = Math.max(size.x, size.z);
+    const diameter = isDemoMode ? Math.hypot(width, size.y) : width;
+    dominoGroup.scale.setScalar(0.95 * Math.min(w, h) / diameter);
+  }
 
-    if (!(await ensureThreeJSReady())) {
+  function update3DColors() {
+    if (!surface3D || !animationActive) return;
+    const colored = document.getElementById("show-colors-checkbox").checked;
+    const gradient = colored && document.getElementById("height-gradient-checkbox").checked;
+    const { blue, green, yellow, red } = currentColors;
+    surface3D.setColors(colored ? [blue, green, yellow, red] : Array(4).fill("#999999"), gradient);
+    request3DRender();
+  }
+
+  async function render3DFromDominoes(dominoes, n, profile, signal) {
+    if (!shouldRender3D(n) || !(await ensureThreeJSReady())) {
       skipDominoTiming(profile, "heightFunctionMs", "3D unavailable");
       skipDominoTiming(profile, "render3DMs", "3D unavailable");
       return false;
     }
+    if (signal?.aborted || dominoes !== cachedDominoes || !dominoes.length) return false;
 
-    clear3DMeshes();
-    const wasInDemoMode = isDemoMode;
-
-    setProgressStatus("Calculating height function...");
-    await sleep(10);
-    if (signal?.aborted) return false;
-
-    const heightStart = dominoNow();
-    const heightMap = calculateHeightFunction(dominoes);
-    setDominoTiming(profile, "heightFunctionMs", dominoNow() - heightStart);
-    if (signal?.aborted) return false;
-
-    const scale = 60 / (2 * n);
-    const colors = {
-      blue: hexToThreeColor(currentColors.blue),
-      green: hexToThreeColor(currentColors.green),
-      red: hexToThreeColor(currentColors.red),
-      yellow: hexToThreeColor(currentColors.yellow)
-    };
-
-    setProgressStatus("Processing domino data...");
-    await sleep(10);
-    if (signal?.aborted) return false;
-
-    const render3DStart = dominoNow();
-    const faces = [];
-    const CHUNK_SIZE = 200;
-    for (let i = 0; i < dominoes.length; i += CHUNK_SIZE) {
-      if (signal?.aborted) return false;
-      const chunk = dominoes.slice(i, i + CHUNK_SIZE);
-      const chunkFaces = chunk.map(domino => createDominoFaces(domino, heightMap, scale));
-      faces.push(...chunkFaces);
-      setProgressStatus(`Processing... (${Math.floor(100 * (i + chunk.length) / dominoes.length)}%)`);
-      await sleep(0);
+    document.getElementById("download-3d-btn").style.display = "inline-block";
+    if (surface3D?.tiles === dominoes) {
+      update3DColors();
+      return true;
     }
 
-    const total = faces.length;
-    if (total === 0 || signal?.aborted) return false;
-
-    let minHeight = Infinity, maxHeight = -Infinity;
-    for (const f of faces) {
-      if (f && f.avgHeight !== undefined) {
-        minHeight = Math.min(minHeight, f.avgHeight);
-        maxHeight = Math.max(maxHeight, f.avgHeight);
-      }
-    }
-    const heightRange = maxHeight - minHeight;
-
-    setProgressStatus("Rendering...");
-    let idx = 0;
-
-    function processBatch(start) {
-      return new Promise(resolve => {
-        requestAnimationFrame(() => {
-          if (signal?.aborted) {
-            resolve(false);
-            return;
-          }
-
-          const BATCH_SIZE = 200;
-          const end = Math.min(start + BATCH_SIZE, total);
-
-          for (let i = start; i < end; i++) {
-            if (signal?.aborted) {
-              resolve(false);
-              return;
-            }
-
-            const f = faces[i];
-            if (!f || !f.color || !Array.isArray(f.vertices)) continue;
-
-            try {
-              const geom = new THREE.BufferGeometry();
-              const pos = [];
-              for (const v of f.vertices) {
-                pos.push(v[0] * scale, v[1] * scale, v[2] * scale);
-              }
-
-              geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-
-              const isH = (f.color === 'blue' || f.color === 'green');
-              const indices = isH
-                ? [0,1,3, 3,2,1, 0,1,4, 3,2,5]
-                : [0,1,3, 3,2,1, 0,1,4, 3,2,5];
-
-              if (total > 65535 / 6) {
-                geom.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
-              } else {
-                geom.setIndex(indices);
-              }
-
-              geom.computeVertexNormals();
-
-              const showColors = document.getElementById("show-colors-checkbox").checked;
-              const showGradient = document.getElementById("height-gradient-checkbox").checked;
-              const monoColor = 0x999999;
-              const colorValue = colors[f.color] || 0x808080;
-
-              let finalColor = colorValue;
-              if (showColors && showGradient && heightRange > 0 && f.avgHeight !== undefined) {
-                const t = (f.avgHeight - minHeight) / heightRange;
-                const baseColor = new THREE.Color(colorValue);
-                const darkColor = baseColor.clone().multiplyScalar(0.4);
-                finalColor = darkColor.lerp(baseColor, t).getHex();
-              }
-
-              const mat = new THREE.MeshStandardMaterial({
-                color: showColors ? finalColor : monoColor,
-                side: THREE.DoubleSide,
-                flatShading: true
-              });
-              mat.userData = { originalColorValue: colorValue, gradientColorValue: finalColor };
-
-              const mesh = new THREE.Mesh(geom, mat);
-              mesh.userData.originalColor = f.color;
-              mesh.userData.avgHeight = f.avgHeight;
-              dominoGroup.add(mesh);
-            } catch (e) {
-
-            }
-          }
-
-          idx = end;
-          setProgressStatus(`Rendering... (${Math.floor(100 * (idx / total))}%)`);
-          resolve(idx < total);
-        });
+    const start = dominoNow();
+    const resized = surface3D?.count !== dominoes.length;
+    if (resized) {
+      clear3DMeshes();
+      surface3D = new DominoSurface.Aztec(dominoes.length);
+      const material = new THREE.MeshStandardMaterial({
+        vertexColors: true, side: THREE.DoubleSide, flatShading: true
       });
+      dominoGroup.add(new THREE.Mesh(surface3D.faces, material));
     }
 
-    let hasMore = true;
-    while (hasMore && (!signal || simulationActive) && !signal?.aborted) {
-      hasMore = await processBatch(idx);
-    }
-    if (signal?.aborted) return false;
+    // Imported data may have nonstandard units, disconnected components
+    // or holes. Keep the original vertex-by-vertex integration for it.
+    const heightStart = dominoNow();
+    surface3D.prepare(dominoes, { importHeights: cachedIsImport ? calculateHeightFunction : null });
+    const elapsed = dominoNow() - heightStart;
+    setDominoTiming(profile, "heightFunctionMs", elapsed);
+    surface3D.updateGeometry(n);
+    update3DColors();
 
-    if (idx >= total && dominoGroup.children.length > 0) {
-      const box = new THREE.Box3().setFromObject(dominoGroup);
-      const center = box.getCenter(new THREE.Vector3());
-      center.x += -0.7;
-      center.z += 4;
-      dominoGroup.position.sub(center);
-
-      const sizeXYZ = box.getSize(new THREE.Vector3());
-      const margin = 0.05;
-      const viewW = camera.right - camera.left;
-      const viewH = camera.top - camera.bottom;
-      const maxScale = (1 - margin) * Math.min(
-        viewW / sizeXYZ.x,
-        viewH / sizeXYZ.z
-      );
-
-      dominoGroup.scale.setScalar(maxScale);
+    const mesh = dominoGroup.children[0];
+    surface3D.faces.boundingBox.getCenter(mesh.position).negate();
+    fit3DSurface();
+    if (resized) {
       controls.target.set(0, 0, 0);
       controls.update();
-
-      if (wasInDemoMode || options.restoreDemoMode) {
-        setDemoViewCamera();
-      }
-
-      setDominoTiming(profile, "render3DMs", dominoNow() - render3DStart);
+      if (isDemoMode) setDemoViewCamera();
     }
-
+    // Include WebGL buffer uploads and draw submission in the sample timing.
+    if (profile && renderFrame !== null) {
+      cancelAnimationFrame(renderFrame);
+      draw3DFrame();
+    }
+    setDominoTiming(profile, "render3DMs", dominoNow() - start - elapsed);
     return true;
   }
 
   async function renderVisibleCachedDominoes(profile = null, signal = null) {
     if (!cachedDominoes) return false;
-    const n = parseInt(document.getElementById("n-input").value, 10) || 0;
+    const n = cachedOrder();
 
     if (getActiveView() === "2d") {
       const render2DStart = dominoNow();
@@ -2590,8 +2433,8 @@ async function initializeDominoRuntime() {
     if (shouldShowLarge3DMessage(n)) {
       animationActive = false;
       createLargeTilingMessage();
-      skipDominoTiming(profile, "heightFunctionMs", "3D unavailable for n > 300");
-      skipDominoTiming(profile, "render3DMs", "3D unavailable for n > 300");
+      skipDominoTiming(profile, "heightFunctionMs", `3D unavailable for n > ${MAX_3D_ORDER}`);
+      skipDominoTiming(profile, "render3DMs", `3D unavailable for n > ${MAX_3D_ORDER}`);
       return false;
     }
 
@@ -2653,7 +2496,7 @@ async function initializeDominoRuntime() {
       if (signal.aborted) return completeProfile("aborted");
 
       // Cache the dominoes for 2D view
-      cachedDominoes = dominoes;
+      cacheDominoes(dominoes);
 
       // Double-dimer mode: draw a second independent tiling of the same region.
       if (document.getElementById("double-dimer-checkbox-2d")?.checked) {
@@ -2677,7 +2520,7 @@ async function initializeDominoRuntime() {
         if (shouldShowLarge3DMessage(n)) {
           animationActive = false;
           createLargeTilingMessage();
-          reason = "3D unavailable for n > 300";
+          reason = `3D unavailable for n > ${MAX_3D_ORDER}`;
         } else if (getActiveView() === "3d" && isNo3DEnabled()) {
           animationActive = false;
           createNo3DMessage();
@@ -3058,7 +2901,7 @@ async function initializeDominoRuntime() {
         }
 
         // Update cached dominoes and refresh visualization
-        cachedDominoes = newDominoes;
+        cacheDominoes(newDominoes, true);
         invalidate2DCanvasCache();
 
         // Stop any running simulation
@@ -3096,15 +2939,14 @@ async function initializeDominoRuntime() {
     // Reset any existing rotation
     if (dominoGroup) dominoGroup.rotation.set(0, 0, 0);
 
-    // Set to angled view
+    fit3DSurface();
+    controls.target.set(0, 0, 0);
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
     camera.position.set(50, 80, 50);
     camera.lookAt(0, 0, 0);
     controls.update();
-  }
-
-  // Helper function to convert hex to THREE.js color format
-  function hexToThreeColor(hex) {
-    return parseInt(hex.replace('#', '0x'));
+    request3DRender();
   }
 
   // Custom Colors Functionality
@@ -3163,26 +3005,7 @@ async function initializeDominoRuntime() {
   function updateColorsInVisualization() {
     const activeView = getActiveView();
 
-    // Update 3D only when it is visible.
-    if (activeView === "3d" && !isNo3DEnabled() && dominoGroup && dominoGroup.children.length > 0) {
-      // Update 3D materials
-      dominoGroup.children.forEach(mesh => {
-        if (mesh.material && mesh.userData.originalColor) {
-          const colorName = mesh.userData.originalColor;
-          if (currentColors[colorName]) {
-            const newColor = hexToThreeColor(currentColors[colorName]);
-            const showColors = document.getElementById("show-colors-checkbox").checked;
-            const monoColor = 0x999999;
-            mesh.material.color.setHex(showColors ? newColor : monoColor);
-            mesh.material.userData.originalColorValue = newColor;
-          }
-        }
-      });
-      // Force a render
-      if (renderer && scene && camera) {
-        renderer.render(scene, camera);
-      }
-    }
+    if (activeView === "3d") update3DColors();
 
     // Update 2D only when it is visible; hidden views rebuild from cached data on switch.
     if (activeView === "2d" && cachedDominoes && cachedDominoes.length > 0) {
@@ -3437,6 +3260,10 @@ async function initializeDominoRuntime() {
       setDemoViewCamera();
     } else {
       // Reset camera to initial position
+      fit3DSurface();
+      controls.target.set(0, 0, 0);
+      camera.zoom = 1;
+      camera.updateProjectionMatrix();
       camera.position.set(0, 130, 0);
       camera.lookAt(0, 0, 0);
 
@@ -3444,6 +3271,7 @@ async function initializeDominoRuntime() {
       if (dominoGroup) dominoGroup.rotation.set(0, 0, 0);
 
       controls.update();
+      request3DRender();
     }
   });
 
@@ -3457,20 +3285,20 @@ async function initializeDominoRuntime() {
     document.getElementById("view-2d-btn").classList.remove("active");
     document.getElementById("download-png-btn").style.display = "none";
     document.getElementById("download-pdf-btn").style.display = "none";
-    document.getElementById("download-3d-btn").style.display = no3D ? "none" : "inline-block";
-    document.getElementById("n-input").setAttribute("max", "300");
+    document.getElementById("download-3d-btn").style.display = "none";
+    document.getElementById("n-input").setAttribute("max", String(MAX_3D_ORDER));
 
-    const n = parseInt(document.getElementById("n-input").value, 10) || 0;
+    const n = cachedOrder();
     if (no3D) {
       createNo3DMessage();
       animationActive = false;
       return;
     }
 
-    if (n > 300) {
+    if (n > MAX_3D_ORDER) {
       createLargeTilingMessage();
       animationActive = false;
-      setProgressStatus("Using cached tiling (n > 300 is only available in 2D view)", {
+      setProgressStatus(`Using cached tiling (n > ${MAX_3D_ORDER} is only available in 2D view)`, {
         immediate: true,
         clearAfterMs: 3000
       });
@@ -3686,91 +3514,8 @@ async function initializeDominoRuntime() {
     if (getActiveView() === "2d") updateDominoDisplay();
   });
 
-  // Global color toggle handler
-  document.getElementById("show-colors-checkbox").addEventListener("change", function() {
-    const showColors = this.checked; // Get the current state of the checkbox
-
-
-    // Update 2D view if it is visible
-    if (getActiveView() === "2d" && cachedDominoes && cachedDominoes.length > 0) {
-      updateDominoDisplay();
-    }
-
-    // Update 3D view only if it is visible and we're not in a large tiling case
-    const n = parseInt(document.getElementById("n-input").value, 10);
-    if (getActiveView() === "3d" && !isNo3DEnabled() &&
-        n <= 300 && dominoGroup && dominoGroup.children && dominoGroup.children.length > 0) {
-      const monoColor3D = 0x999999;
-
-      // Use current custom colors instead of hardcoded colors
-      const domino3DColors = {
-        blue:   hexToThreeColor(currentColors.blue),
-        green:  hexToThreeColor(currentColors.green),
-        red:    hexToThreeColor(currentColors.red),
-        yellow: hexToThreeColor(currentColors.yellow)
-      };
-
-      const showGradient = document.getElementById("height-gradient-checkbox").checked;
-
-      // Update all meshes in the domino group
-      dominoGroup.children.forEach(mesh => {
-        if (mesh.material) {
-          if (!showColors) {
-            // Set to monochrome
-            mesh.material.color.setHex(monoColor3D);
-          } else if (showGradient && mesh.material.userData && mesh.material.userData.gradientColorValue) {
-            // Use gradient color if available
-            mesh.material.color.setHex(mesh.material.userData.gradientColorValue);
-          } else {
-            // Try to get the color from userData first (direct hex value)
-            if (mesh.material.userData && mesh.material.userData.originalColorValue) {
-              mesh.material.color.setHex(mesh.material.userData.originalColorValue);
-            } else {
-              // Fall back to the color name method
-              const colorName = mesh.userData.originalColor || "blue";
-              if (domino3DColors[colorName]) {
-                mesh.material.color.setHex(domino3DColors[colorName]);
-              } else {
-                // Fallback for unknown colors
-                mesh.material.color.setHex(0x808080);
-              }
-            }
-          }
-        }
-      });
-
-      // Force a render update
-      if (renderer) {
-        renderer.render(scene, camera);
-      }
-    }
-  });
-
-  // Height gradient toggle handler
-  document.getElementById("height-gradient-checkbox").addEventListener("change", function() {
-    const showGradient = this.checked;
-    const showColors = document.getElementById("show-colors-checkbox").checked;
-
-    // Update 3D view only if it is visible and colors are shown
-    const n = parseInt(document.getElementById("n-input").value, 10);
-    if (getActiveView() === "3d" && !isNo3DEnabled() &&
-        n <= 300 && dominoGroup && dominoGroup.children && dominoGroup.children.length > 0) {
-      dominoGroup.children.forEach(mesh => {
-        if (mesh.material && showColors) {
-          if (showGradient && mesh.material.userData && mesh.material.userData.gradientColorValue) {
-            mesh.material.color.setHex(mesh.material.userData.gradientColorValue);
-          } else if (mesh.material.userData && mesh.material.userData.originalColorValue) {
-            mesh.material.color.setHex(mesh.material.userData.originalColorValue);
-          }
-        }
-      });
-
-      // Force a render update
-      if (renderer) {
-        renderer.render(scene, camera);
-      }
-    }
-  });
+  document.getElementById("show-colors-checkbox").addEventListener("change", updateColorsInVisualization);
+  document.getElementById("height-gradient-checkbox").addEventListener("change", update3DColors);
 
   const DOMINO_2D_EXACT_RENDER_LIMIT = 100;
   const DOMINO_2D_SVG_COMPAT_LIMIT = 5000;
@@ -4260,7 +4005,6 @@ async function initializeDominoRuntime() {
 
   // Domino height function in normalised lattice coordinates with packed-integer
   // keys, mirroring calculateHeightFunction's increment rules but avoiding its
-  // Math.min(...spread) (which overflows the call stack at large n) and its
   // string keys. Corners live on even lattice coordinates; model = lattice*unit.
   function computeHeightMapPacked(dominoes) {
     let minSide = Infinity;
@@ -5059,6 +4803,7 @@ async function initializeDominoRuntime() {
 
   document.getElementById("view-2d-btn").addEventListener("click", async function() {
     // Show 2D view, hide 3D view
+    animationActive = false;
     document.getElementById("aztec-canvas").style.display = "none";
     document.getElementById("aztec-2d-canvas").style.display = "block";
 
@@ -5072,7 +4817,7 @@ async function initializeDominoRuntime() {
     document.getElementById("download-3d-btn").style.display = "none";
 
     // The 2D sampler is intentionally uncapped; browser memory/time is the
-    // limiting factor. The 3D pane still has its separate n=300 guard.
+    // limiting factor. The 3D pane has its own size limit.
     document.getElementById("n-input").removeAttribute("max");
 
     // Always reuse the cached dominoes if we have them
@@ -5086,9 +4831,9 @@ async function initializeDominoRuntime() {
       await render2D(cachedDominoes);
 
       // If we're switching from 3D to 2D, update the progress indicator
-      const n = parseInt(document.getElementById("n-input").value, 10);
-      if (n > 300) {
-        setProgressStatus("Using cached tiling (n > 300 is only available in 2D view)", {
+      const n = cachedOrder();
+      if (n > MAX_3D_ORDER) {
+        setProgressStatus(`Using cached tiling (n > ${MAX_3D_ORDER} is only available in 2D view)`, {
           immediate: true,
           clearAfterMs: 3000
         });
@@ -5096,9 +4841,6 @@ async function initializeDominoRuntime() {
         setProgressStatus("Using cached tiling", { immediate: true, clearAfterMs: 2000 });
       }
     }
-
-    // Pause 3D animation to save resources
-    animationActive = false;
   });
 
   // No 3D checkbox event listener
@@ -6536,13 +6278,13 @@ async function initializeDominoRuntime() {
   // Add event listener for 3D download button
   document.getElementById("download-3d-btn").addEventListener("click", function() {
     // Check if 3D scene exists and has content
-    if (!renderer || !scene || !cachedDominoes || cachedDominoes.length === 0) {
+    if (!animationActive || !surface3D || surface3D.tiles !== cachedDominoes) {
       alert("Please sample a domino tiling first by clicking the 'Sample' button.");
       return;
     }
 
     // Get current parameters for filename
-    const n = parseInt(document.getElementById("n-input").value) || 12;
+    const n = cachedOrder();
     const periodicity = document.querySelector('input[name="periodicity"]:checked').value;
 
     // Create filename with parameters

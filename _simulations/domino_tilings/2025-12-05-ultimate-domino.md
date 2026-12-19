@@ -1168,12 +1168,12 @@ a11y-description: "Full-featured interactive domino tiling generator. Draw arbit
         <!-- Preset Shapes -->
         <div class="control-row">
           <button id="rectangleBtn" aria-label="Create rectangle region">Rectangle</button>
-          <span class="param-group"><label for="rectWidthInput" class="param-label">W</label><input type="number" class="param-input" id="rectWidthInput" value="8" min="2" max="100" aria-label="Rectangle width"></span>
-          <span class="param-group"><label for="rectHeightInput" class="param-label">H</label><input type="number" class="param-input" id="rectHeightInput" value="6" min="2" max="100" aria-label="Rectangle height"></span>
+          <span class="param-group"><label for="rectWidthInput" class="param-label">W</label><input type="number" class="param-input" id="rectWidthInput" value="8" min="2" max="500" aria-label="Rectangle width"></span>
+          <span class="param-group"><label for="rectHeightInput" class="param-label">H</label><input type="number" class="param-input" id="rectHeightInput" value="6" min="2" max="500" aria-label="Rectangle height"></span>
         </div>
         <div class="control-row">
           <button id="aztecBtn" aria-label="Create Aztec diamond region">Aztec Diamond</button>
-          <span class="param-group"><label for="aztecNInput" class="param-label">n</label><input type="number" class="param-input" id="aztecNInput" value="4" min="1" max="50" aria-label="Aztec diamond size parameter"></span>
+          <span class="param-group"><label for="aztecNInput" class="param-label">n</label><input type="number" class="param-input" id="aztecNInput" value="4" min="1" max="500" aria-label="Aztec diamond size parameter"></span>
         </div>
         <!-- Region Scaling -->
         <div class="control-row" style="border-top: 1px solid var(--border-color, #e0e0e0); padding-top: 10px; margin-top: 4px;">
@@ -1407,6 +1407,7 @@ Cmd-click: complete lasso</div>
 
 <!-- WebGPU Engine (checks for WebGPU support at runtime) -->
 <script src="/js/webgpu-domino-engine.js"></script>
+<script src="/js/domino-surface.js"></script>
 
 <script>
 (function() {
@@ -1482,16 +1483,6 @@ Cmd-click: complete lasso</div>
 
     // Dimer view (show edges instead of colored dominoes)
     let showDimerView = false;
-
-    // 3D Vertex heights per domino type (4 types x 6 vertices)
-    // Horizontal: 0=UR, 1=UM, 2=UL, 3=LL, 4=LM, 5=LR
-    // Vertical: 0=TR, 1=MR, 2=BR, 3=BL, 4=ML, 5=TL
-    const vertexHeights = {
-        0: [1, 2, 1, 0, -1, 0],    // Horiz type 0
-        1: [0, -1, 0, 1, 2, 1],    // Horiz type 1
-        2: [-1, -2, -1, 0, 1, 0],  // Vert type 2
-        3: [0, 1, 0, -1, -2, -1]   // Vert type 3
-    };
 
     // Colors
     let colorPaletteIndex = 0;
@@ -2172,6 +2163,7 @@ Cmd-click: complete lasso</div>
     }
 
     function draw() {
+        if (is3DView) return;
         const dpr = window.devicePixelRatio || 1;
         const rect = canvas.getBoundingClientRect();
         const width = Math.floor(rect.width * dpr);
@@ -2301,15 +2293,6 @@ Cmd-click: complete lasso</div>
         }
     }
 
-    // ========================================================================
-    // Hole Winding Controls (removed - CFTP disabled for non-simply-connected regions)
-    // ========================================================================
-
-    // Stub function for hole overlay positions (no longer used but referenced in 3D rotation)
-    function updateHoleOverlayPositions() {
-        // No-op: hole winding UI was removed
-    }
-
     // Refresh dominoes from current WASM state
     function refreshDimers() {
         if (!sim) return;
@@ -2389,7 +2372,9 @@ Cmd-click: complete lasso</div>
         constructor(container) {
             this.container = container;
             this.autoRotate = false;
-            this.lastDominoCount = 0;
+            this.surface = null;
+            this.renderFrame = null;
+            this.requestRender = this.requestRender.bind(this);
             this.currentPresetIndex = 0;
             this.usePerspective = false;
 
@@ -2423,6 +2408,7 @@ Cmd-click: complete lasso</div>
             this.controls.enableDamping = true;
             this.controls.dampingFactor = 0.25;
             this.controls.touches = { ONE: THREE.TOUCH.ROTATE };
+            this.controls.addEventListener('change', this.requestRender);
 
             // Lighting - store references for preset changes
             this.ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
@@ -2450,8 +2436,7 @@ Cmd-click: complete lasso</div>
             // Apply default preset
             this.applyPreset(0);
 
-            // Start animation loop
-            this.animate();
+            this.renderer.domElement.addEventListener('webglcontextrestored', this.requestRender);
         }
 
         applyPreset(index) {
@@ -2470,6 +2455,9 @@ Cmd-click: complete lasso</div>
             this.directionalLight.position.set(...preset.directional.position);
             this.fillLight.intensity = preset.fill.intensity;
             this.fillLight.position.set(...preset.fill.position);
+
+            if (this.surface) this.updateMaterials();
+            this.requestRender();
         }
 
         cyclePreset() {
@@ -2477,8 +2465,30 @@ Cmd-click: complete lasso</div>
             return VISUAL_PRESETS_3D[this.currentPresetIndex];
         }
 
-        getCurrentPreset() {
-            return VISUAL_PRESETS_3D[this.currentPresetIndex];
+        updateMaterials() {
+            const preset = VISUAL_PRESETS_3D[this.currentPresetIndex];
+            const { type, ...params } = preset.material;
+            const Material = type === 'standard' ? THREE.MeshStandardMaterial
+                : type === 'phong' ? THREE.MeshPhongMaterial : THREE.MeshLambertMaterial;
+            for (const batch of this.surface.batches) {
+                const material = new Material({ ...params, side: THREE.DoubleSide });
+                material.onBeforeCompile = DominoSurface.Region.translateVertices;
+                const lines = new THREE.LineBasicMaterial({
+                    ...preset.edges, transparent: preset.edges.opacity < 1
+                });
+                lines.onBeforeCompile = DominoSurface.Region.translateVertices;
+                if (!batch.mesh) {
+                    batch.mesh = new THREE.Mesh(batch.faces, material);
+                    batch.wireframe = new THREE.LineSegments(batch.edges, lines);
+                    this.dominoGroup.add(batch.mesh, batch.wireframe);
+                } else {
+                    material.color.copy(batch.mesh.material.color);
+                    batch.mesh.material.dispose();
+                    batch.wireframe.material.dispose();
+                    batch.mesh.material = material;
+                    batch.wireframe.material = lines;
+                }
+            }
         }
 
         togglePerspective() {
@@ -2512,20 +2522,22 @@ Cmd-click: complete lasso</div>
             this.controls.enableDamping = true;
             this.controls.dampingFactor = 0.25;
             this.controls.touches = { ONE: THREE.TOUCH.ROTATE };
+            this.controls.addEventListener('change', this.requestRender);
 
             return this.usePerspective;
         }
 
         handleResize() {
-            if (!this.container) return;
+            if (!is3DView) return;
             const w = this.container.clientWidth;
             const h = this.container.clientHeight;
+            if (!w || !h) return;
             const aspect = w / h;
 
             if (this.usePerspective) {
                 this.camera.aspect = aspect;
             } else {
-                const frustum = 100;
+                const frustum = this.camera.top - this.camera.bottom;
                 this.camera.left = -frustum * aspect / 2;
                 this.camera.right = frustum * aspect / 2;
                 this.camera.top = frustum / 2;
@@ -2533,41 +2545,26 @@ Cmd-click: complete lasso</div>
             }
             this.camera.updateProjectionMatrix();
             this.renderer.setSize(w, h);
+            this.requestRender();
         }
 
-        animate() {
-            requestAnimationFrame(() => this.animate());
-            this.controls.update();
-
-            if (this.autoRotate && this.dominoGroup) {
-                this.dominoGroup.rotation.y += 0.005;
-            }
-
-            this.renderer.render(this.scene, this.camera);
-
-            // Call onAnimate callback if set (for updating hole positions)
-            if (this.onAnimate) {
-                this.onAnimate();
-            }
-        }
-
-        rotateHorizontal(angleDegrees) {
-            const angleRadians = angleDegrees * Math.PI / 180;
-            const target = this.controls.target;
-            const offset = new THREE.Vector3();
-            offset.subVectors(this.camera.position, target);
-
-            // Rotate around Y-axis
-            const axis = new THREE.Vector3(0, 1, 0);
-            offset.applyAxisAngle(axis, angleRadians);
-
-            this.camera.position.copy(target).add(offset);
-            this.camera.lookAt(target);
-            this.controls.update();
+        requestRender() {
+            if (!is3DView || this.renderFrame !== null) return;
+            this.renderFrame = requestAnimationFrame(() => {
+                this.renderFrame = null;
+                if (!is3DView) return;
+                this.controls.update();
+                if (this.autoRotate && this.surface) {
+                    this.dominoGroup.rotation.y += 0.005;
+                    this.requestRender();
+                }
+                this.renderer.render(this.scene, this.camera);
+            });
         }
 
         setAutoRotate(enabled) {
             this.autoRotate = enabled;
+            this.requestRender();
         }
 
         zoomIn() {
@@ -2586,6 +2583,7 @@ Cmd-click: complete lasso</div>
                 this.camera.top *= factor;
                 this.camera.bottom *= factor;
                 this.camera.updateProjectionMatrix();
+                this.requestRender();
             }
         }
 
@@ -2605,10 +2603,12 @@ Cmd-click: complete lasso</div>
                 this.camera.top *= factor;
                 this.camera.bottom *= factor;
                 this.camera.updateProjectionMatrix();
+                this.requestRender();
             }
         }
 
         resetView() {
+            this.camera.zoom = 1;
             if (this.dominoGroup) {
                 this.dominoGroup.rotation.set(0, 0, 0);
             }
@@ -2633,7 +2633,7 @@ Cmd-click: complete lasso</div>
             if (this.usePerspective) {
                 // Position camera to fit the bounding sphere
                 const fov = this.camera.fov * (Math.PI / 180);
-                const distance = maxDim / (2 * Math.tan(fov / 2)) * 1.5;
+                const distance = maxDim / (2 * Math.tan(fov / 2)) * 1.5 / Math.min(1, aspect);
                 this.camera.position.set(
                     center.x + distance * 0.5,
                     center.y + distance,
@@ -2642,269 +2642,51 @@ Cmd-click: complete lasso</div>
                 this.camera.lookAt(center);
             } else {
                 // Orthographic: set frustum to fit the model with padding
-                const frustum = maxDim * 1.2;
+                const frustum = maxDim * 1.2 / Math.min(1, aspect);
                 this.camera.left = -frustum * aspect / 2;
                 this.camera.right = frustum * aspect / 2;
                 this.camera.top = frustum / 2;
                 this.camera.bottom = -frustum / 2;
                 this.camera.position.set(center.x, center.y + maxDim * 2, center.z);
                 this.camera.lookAt(center);
-                this.camera.updateProjectionMatrix();
             }
+            this.camera.updateProjectionMatrix();
             this.controls.target.copy(center);
             this.controls.update();
+            this.requestRender();
         }
 
-        // Convert world coordinates to screen coordinates (for hole UI overlay)
-        worldToScreen3D(x, y, h = 0) {
-            // In domino 3D, x/y are cell coords, h is height
-            // The 3D scene uses: pos.x = cell x, pos.y = height, pos.z = cell y
-            const pos3d = new THREE.Vector3(x, h, y);
-            pos3d.project(this.camera);
-            const rect = this.container.getBoundingClientRect();
-            return {
-                x: (pos3d.x * 0.5 + 0.5) * rect.width,
-                y: (-pos3d.y * 0.5 + 0.5) * rect.height
-            };
-        }
-
-        // Calculate height function from dominoes
-        // Edge weights derived from vertex height offsets
-        calculateHeightFunction(dominoes) {
-            if (!dominoes || dominoes.length === 0) return new Map();
-
-            // Build adjacency graph with height increments
-            const adj = new Map();
-
-            function addEdge(v1, v2, dh) {
-                const v1Key = `${v1[0]},${v1[1]}`;
-                const v2Key = `${v2[0]},${v2[1]}`;
-
-                if (!adj.has(v1Key)) adj.set(v1Key, []);
-                if (!adj.has(v2Key)) adj.set(v2Key, []);
-
-                adj.get(v1Key).push([v2Key, dh]);
-                adj.get(v2Key).push([v1Key, -dh]);
+        clearSurface() {
+            if (!this.surface) return;
+            for (const obj of this.dominoGroup.children) {
+                obj.geometry.dispose();
+                obj.material.dispose();
             }
-
-            // Process each domino using actual vertex offsets
-            // Horizontal vertex indices: 0=UR, 1=UM, 2=UL, 3=LL, 4=LM, 5=LR
-            // Vertical vertex indices: 0=TR, 1=MR, 2=BR, 3=BL, 4=ML, 5=TL
-            for (const d of dominoes) {
-                const isHorizontal = (d.y1 === d.y2);
-                const x = Math.min(d.x1, d.x2);
-                const y = Math.min(d.y1, d.y2);
-                const type = d.type;
-                const h = vertexHeights[type];
-
-                if (isHorizontal) {
-                    // Horizontal domino spans (x,y) to (x+2,y+1)
-                    const TL = [x, y+1], TM = [x+1, y+1], TR = [x+2, y+1];
-                    const BL = [x, y], BM = [x+1, y], BR = [x+2, y];
-
-                    // Horizontal edges using offset differences
-                    // Top row: UL(2) -> UM(1) -> UR(0)
-                    addEdge(TL, TM, h[1] - h[2]);  // UL -> UM
-                    addEdge(TM, TR, h[0] - h[1]);  // UM -> UR
-                    // Bottom row: LL(3) -> LM(4) -> LR(5)
-                    addEdge(BL, BM, h[4] - h[3]);  // LL -> LM
-                    addEdge(BM, BR, h[5] - h[4]);  // LM -> LR
-                    // Vertical edges: UL-LL, UM-LM, UR-LR
-                    addEdge(TL, BL, h[3] - h[2]);  // UL -> LL
-                    addEdge(TM, BM, h[4] - h[1]);  // UM -> LM
-                    addEdge(TR, BR, h[5] - h[0]);  // UR -> LR
-                } else {
-                    // Vertical domino spans (x,y) to (x+1,y+2)
-                    const TL = [x, y+2], TR = [x+1, y+2];
-                    const ML = [x, y+1], MR = [x+1, y+1];
-                    const BL = [x, y], BR = [x+1, y];
-
-                    // Vertical edges using offset differences
-                    // Left col: TL(5) -> ML(4) -> BL(3)
-                    addEdge(TL, ML, h[4] - h[5]);  // TL -> ML
-                    addEdge(ML, BL, h[3] - h[4]);  // ML -> BL
-                    // Right col: TR(0) -> MR(1) -> BR(2)
-                    addEdge(TR, MR, h[1] - h[0]);  // TR -> MR
-                    addEdge(MR, BR, h[2] - h[1]);  // MR -> BR
-                    // Horizontal edges: TL-TR, ML-MR, BL-BR
-                    addEdge(TL, TR, h[0] - h[5]);  // TL -> TR
-                    addEdge(ML, MR, h[1] - h[4]);  // ML -> MR
-                    addEdge(BL, BR, h[2] - h[3]);  // BL -> BR
-                }
-            }
-
-            // BFS to compute heights from bottom-left vertex
-            const verts = Array.from(adj.keys()).map(k => {
-                const [gx, gy] = k.split(',').map(Number);
-                return { k, gx, gy };
-            });
-
-            if (verts.length === 0) return new Map();
-
-            // Find bottom-left vertex as root
-            const root = verts.reduce((a, b) =>
-                (a.gy < b.gy) || (a.gy === b.gy && a.gx <= b.gx) ? a : b
-            ).k;
-
-            const heights = new Map([[root, 0]]);
-            const queue = [root];
-
-            while (queue.length > 0) {
-                const v = queue.shift();
-                for (const [w, dh] of adj.get(v) || []) {
-                    if (!heights.has(w)) {
-                        heights.set(w, heights.get(v) + dh);
-                        queue.push(w);
-                    }
-                }
-            }
-
-            return heights;
+            this.dominoGroup.clear();
+            this.surface = null;
+            this.requestRender();
         }
 
         renderDominoes(dominoes, colors) {
-            // Clear previous geometry
-            while (this.dominoGroup.children.length > 0) {
-                const child = this.dominoGroup.children[0];
-                if (child.geometry) child.geometry.dispose();
-                if (child.material) child.material.dispose();
-                this.dominoGroup.remove(child);
+            const resized = this.surface?.count !== dominoes.length;
+            if (resized) {
+                this.clearSurface();
+                this.surface = new DominoSurface.Region(dominoes.length);
+                this.updateMaterials();
             }
 
-            if (!dominoes || dominoes.length === 0) return;
-
-            // Calculate base height function for positioning
-            const heightMap = this.calculateHeightFunction(dominoes);
-
-            // Create mesh for each domino
-            for (const d of dominoes) {
-                try {
-                    const isHorizontal = (d.y1 === d.y2);
-                    const x = Math.min(d.x1, d.x2);
-                    const y = Math.min(d.y1, d.y2);
-                    const type = d.type;
-
-                    // Get vertex height offsets from sliders
-                    const hOffsets = vertexHeights[type];
-
-                    // Get base height from height map (corner position)
-                    // Subtract reference corner offset so baseH + offset[3] = heightMap value
-                    const baseKey = `${x},${y}`;
-                    const heightAtRef = heightMap.has(baseKey) ? heightMap.get(baseKey) : 0;
-                    const baseH = heightAtRef - hOffsets[3];
-
-                    // Build 6 vertices with positions and heights
-                    // Heights = baseH + offset from slider
-                    let pts;
-                    if (isHorizontal) {
-                        // Horizontal: 2(UL)--1(UM)--0(UR) / 3(LL)--4(LM)--5(LR)
-                        pts = [
-                            [x+2, y+1, baseH + hOffsets[0]],  // 0: UR
-                            [x+1, y+1, baseH + hOffsets[1]],  // 1: UM
-                            [x,   y+1, baseH + hOffsets[2]],  // 2: UL
-                            [x,   y,   baseH + hOffsets[3]],  // 3: LL
-                            [x+1, y,   baseH + hOffsets[4]],  // 4: LM
-                            [x+2, y,   baseH + hOffsets[5]]   // 5: LR
-                        ];
-                    } else {
-                        // Vertical: 5(TL)--0(TR) / 4(ML)--1(MR) / 3(BL)--2(BR)
-                        pts = [
-                            [x+1, y+2, baseH + hOffsets[0]],  // 0: TR
-                            [x+1, y+1, baseH + hOffsets[1]],  // 1: MR
-                            [x+1, y,   baseH + hOffsets[2]],  // 2: BR
-                            [x,   y,   baseH + hOffsets[3]],  // 3: BL
-                            [x,   y+1, baseH + hOffsets[4]],  // 4: ML
-                            [x,   y+2, baseH + hOffsets[5]]   // 5: TL
-                        ];
-                    }
-
-                    // Build vertices array (x, height, z) where z=y in 2D
-                    const vertices = [];
-                    for (const [px, py, h] of pts) {
-                        vertices.push(px, h * 0.5, py);
-                    }
-
-                    // Create geometry: 1 rectangle (4 corners) + 2 vertical triangles (at midpoints)
-                    const geom = new THREE.BufferGeometry();
-                    geom.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-
-                    // Indices: rectangle uses corners (0,2,3,5), triangles use edges with midpoints
-                    const indices = isHorizontal
-                        // Horiz: rect[2,0,5,3] + top tri[2,1,0] + bottom tri[3,4,5]
-                        ? [2,0,5, 2,5,3, 2,1,0, 3,4,5]
-                        // Vert: rect[5,0,2,3] + left tri[5,4,3] + right tri[0,1,2]
-                        : [5,0,2, 5,2,3, 5,4,3, 0,1,2];
-
-                    geom.setIndex(indices);
-                    geom.computeVertexNormals();
-
-                    // Material with color based on current preset
-                    const color = colors[type] || '#888888';
-                    const preset = this.getCurrentPreset();
-                    const matSettings = preset.material;
-                    let mat;
-                    if (matSettings.type === 'standard') {
-                        mat = new THREE.MeshStandardMaterial({
-                            color: color,
-                            side: THREE.DoubleSide,
-                            flatShading: matSettings.flatShading,
-                            roughness: matSettings.roughness,
-                            metalness: matSettings.metalness
-                        });
-                    } else if (matSettings.type === 'phong') {
-                        mat = new THREE.MeshPhongMaterial({
-                            color: color,
-                            side: THREE.DoubleSide,
-                            flatShading: matSettings.flatShading,
-                            shininess: matSettings.shininess
-                        });
-                    } else {
-                        mat = new THREE.MeshLambertMaterial({
-                            color: color,
-                            side: THREE.DoubleSide,
-                            flatShading: matSettings.flatShading
-                        });
-                    }
-
-                    const mesh = new THREE.Mesh(geom, mat);
-                    this.dominoGroup.add(mesh);
-
-                    // Add edges based on preset
-                    const edges = new THREE.EdgesGeometry(geom, 15);
-                    const lineMat = new THREE.LineBasicMaterial({
-                        color: preset.edges.color,
-                        linewidth: 1,
-                        opacity: preset.edges.opacity,
-                        transparent: preset.edges.opacity < 1
-                    });
-                    const wireframe = new THREE.LineSegments(edges, lineMat);
-                    this.dominoGroup.add(wireframe);
-                } catch (e) {
-                    console.error('Error creating 3D domino mesh:', e);
-                }
+            if (this.surface.tiles !== dominoes) {
+                this.surface.prepare(dominoes, { ordered: hasHoles });
+                this.surface.updateGeometry();
+                const size = this.surface.box.getSize(new THREE.Vector3());
+                this.dominoGroup.scale.setScalar(80 / Math.max(size.x, size.z));
             }
-
-            // Center and scale only when domino count changes (not on slider updates)
-            const currentCount = dominoes.length;
-            if (this.dominoGroup.children.length > 0 && currentCount !== this.lastDominoCount) {
-                this.lastDominoCount = currentCount;
-
-                // Center based on X/Z only (ignore Y so height changes don't shift view)
-                const box = new THREE.Box3().setFromObject(this.dominoGroup);
-                const center = box.getCenter(new THREE.Vector3());
-                center.y = 0;  // Don't center on Y axis
-                this.dominoGroup.position.set(-center.x, 0, -center.z);
-
-                // Scale to fit view based on X/Z extent only
-                const size = box.getSize(new THREE.Vector3());
-                const maxDim = Math.max(size.x, size.z);
-                if (maxDim > 0) {
-                    const scale = 80 / maxDim;
-                    this.dominoGroup.scale.setScalar(scale);
-                }
-
-                this.controls.target.set(0, 0, 0);
+            for (const batch of this.surface.batches) {
+                batch.mesh.visible = batch.wireframe.visible = batch.count > 0;
+                batch.mesh.material.color.set(colors[batch.type] || '#888888');
             }
+            if (resized) this.resetView();
+            this.requestRender();
         }
     }
 
@@ -2932,26 +2714,21 @@ Cmd-click: complete lasso</div>
         el.dominoViewBtn.style.opacity = use3D ? '0.5' : '1';
         el.dimerViewBtn.style.opacity = use3D ? '0.5' : '1';
 
-        // Initialize 3D renderer if needed
-        if (use3D && !renderer3D && threeContainer) {
-            renderer3D = new Domino3DRenderer(threeContainer);
-            // Set up callback to update hole positions during animation
-            renderer3D.onAnimate = updateHoleOverlayPositions;
-        }
-
-        // Render 3D if we have valid dominoes
-        if (use3D && renderer3D && isValid && dominoes.length > 0) {
-            const colors = getColors();
-            renderer3D.renderDominoes(dominoes, colors);
-            renderer3D.resetView();
-        }
+        if (!use3D) return;
+        if (!renderer3D) renderer3D = new Domino3DRenderer(threeContainer);
+        else renderer3D.handleResize();
+        update3DView();
+        renderer3D.resetView();
     }
 
     function update3DView() {
-        if (is3DView && renderer3D && isValid && dominoes.length > 0) {
-            const colors = getColors();
-            renderer3D.renderDominoes(dominoes, colors);
+        if (!renderer3D) return;
+        if (!is3DView) {
+            if (renderer3D.surface && renderer3D.surface.tiles !== dominoes) renderer3D.clearSurface();
+            return;
         }
+        if (isValid && dominoes.length) renderer3D.renderDominoes(dominoes, getColors());
+        else renderer3D.clearSurface();
     }
 
     // ========================================================================
@@ -4814,7 +4591,6 @@ Cmd-click: complete lasso</div>
         el.resetViewBtn.addEventListener('click', () => {
             if (is3DView && renderer3D) {
                 renderer3D.resetView();
-                update3DView();
             } else {
                 resetView(true);
                 redrawView();
@@ -4902,12 +4678,6 @@ Cmd-click: complete lasso</div>
                 const preset = renderer3D.cyclePreset();
                 el.preset3DBtn.textContent = preset.icon;
                 el.preset3DBtn.title = `Style: ${preset.name}`;
-                // Re-render with new preset materials
-                if (isValid && dominoes.length > 0) {
-                    const colors = getColors();
-                    renderer3D.renderDominoes(dominoes, colors);
-                    renderer3D.resetView();
-                }
             }
         });
 
@@ -4938,7 +4708,8 @@ Cmd-click: complete lasso</div>
 
         el.autoRotateBtn.addEventListener('click', () => {
             if (renderer3D && is3DView) {
-                renderer3D.autoRotate = !renderer3D.autoRotate;
+                renderer3D.setAutoRotate(!renderer3D.autoRotate);
+                el.autoRotateBtn.setAttribute('aria-pressed', String(renderer3D.autoRotate));
                 el.autoRotateBtn.classList.toggle('active', renderer3D.autoRotate);
             }
         });
