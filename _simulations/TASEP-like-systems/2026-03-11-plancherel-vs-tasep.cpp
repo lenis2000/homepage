@@ -1,10 +1,10 @@
 // !!!AI AGENT: run the build command in one line for auto-approval!!!
 
 /*
-emcc 2026-03-11-plancherel-vs-tasep.cpp -o 2026-03-11-plancherel-vs-tasep.js \
+em++ 2026-03-11-plancherel-vs-tasep.cpp -o 2026-03-11-plancherel-vs-tasep.js \
  -s WASM=1 \
  -s "EXPORTED_FUNCTIONS=['_plancherelGrow','_getPartition','_getPartitionLen','_profileHeightAtZero','_computeRussianProfile','_getProfileU','_getProfileV','_getProfileLen','_tasepSimulate','_getTasepParticles','_getTasepParticleCount','_getTasepTime','_computeHeightFunction','_getHeightX','_getHeightH','_getHeightLen','_tasepHeightAtZero','_tasepPregenerate','_getTasepMoves','_getTasepTimes','_getTasepMoveCount']" \
- -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPF64"]' \
+ -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAP32","HEAPF64"]' \
  -s ALLOW_MEMORY_GROWTH=1 \
  -s INITIAL_MEMORY=64MB \
  -s STACK_SIZE=2MB \
@@ -16,7 +16,7 @@ emcc 2026-03-11-plancherel-vs-tasep.cpp -o 2026-03-11-plancherel-vs-tasep.js \
 mv 2026-03-11-plancherel-vs-tasep.js ../../js/
 
 Features:
-- Plancherel growth via RSK insertion with binary search (O(N sqrt(N)))
+- Plancherel growth via RSK insertion along a weakly leftward bump path
 - TASEP event-driven simulation with min-heap (O(N log M))
 - Russian profile and height function computation
 - All data returned via typed arrays for zero-copy JS access
@@ -62,18 +62,23 @@ int plancherelGrow(int N) {
     for (int k = 0; k < N; k++) {
         double val = dist(rng);
         bool placed = false;
+        size_t pos = 0;
         for (size_t r = 0; r < tableau.size(); r++) {
             auto& row = tableau[r];
-            // Binary search: find leftmost entry > val
-            auto it = upper_bound(row.begin(), row.end(), val);
-            if (it == row.end()) {
+            if (r == 0) {
+                pos = upper_bound(row.begin(), row.end(), val) - row.begin();
+            } else {
+                // Columns increase strictly. The cell below the previous bump
+                // exceeds val if present, so the bump path can only move left.
+                pos = min(pos, row.size());
+                while (pos > 0 && row[pos - 1] > val) --pos;
+            }
+            if (pos == row.size()) {
                 row.push_back(val);
                 placed = true;
                 break;
             }
-            double bumped = *it;
-            *it = val;
-            val = bumped;
+            swap(row[pos], val);
         }
         if (!placed) {
             tableau.push_back({val});

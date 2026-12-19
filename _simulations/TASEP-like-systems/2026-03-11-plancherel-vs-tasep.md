@@ -591,13 +591,14 @@ details.control-section {
   // ─── JS RSK (kept for animation only) ───
   function rskInsert(tableau, x) {
     let val = x;
+    let pos = tableau.length ? tableau[0].length : 0;
     for (let r = 0; r < tableau.length; r++) {
       const row = tableau[r];
-      let pos = -1;
-      for (let j = 0; j < row.length; j++) {
-        if (row[j] > val) { pos = j; break; }
-      }
-      if (pos === -1) {
+      // Strict columns bound each bump by the previous column. Across all
+      // rows we scan left at most the width of the tableau.
+      pos = Math.min(pos, row.length);
+      while (pos > 0 && row[pos - 1] > val) pos--;
+      if (pos === row.length) {
         row.push(val);
         return;
       }
