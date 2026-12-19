@@ -1,8 +1,8 @@
 /*
-emcc 2025-12-08-triangular-dimers.cpp -o 2025-12-08-triangular-dimers.js \
+em++ 2025-12-08-triangular-dimers.cpp -o 2025-12-08-triangular-dimers.js \
   -s WASM=1 \
-  -s "EXPORTED_FUNCTIONS=['_initFromVertices','_performGlauberSteps','_performGlauberSteps2','_exportDimers','_exportDimers2','_resetDimers2','_clearDimers2','_getTotalSteps','_getFlipCount','_getLozengeFlips','_getTriangleFlips','_getButterflyFlips','_getAcceptRate','_setWeight','_setPeriodicEdgeWeights','_setUsePeriodicWeights','_getUsePeriodicWeights','_getPeriodicK','_getPeriodicL','_setSeed','_getVertexCount','_getEdgeCount','_freeString','_filterLoopsBySize','_getDebugWeights','_setProbePoints','_getSeparationCount','_getSeparatingLoopEdges','_getLoopCount','_getProbeDebugInfo','_findLoopContainingPoint','_computeLoopFractalDimension','_getLoopInfo','_getLoopEdgeIndices','_startFractalAveraging','_sampleFractalDimension','_getFractalAverage','_resetFractalSamples','_getFractalSamples','_setHolesInConfig2','_clearHolesInConfig2','_getHole1','_getHole2','_getHolePath','_computeHolePathFractalDimension','_sampleHolePathFractalDimension','_malloc','_free']" \
-  -s "EXPORTED_RUNTIME_METHODS=['ccall','cwrap','UTF8ToString','setValue','getValue']" \
+  -s "EXPORTED_FUNCTIONS=['_initFromVertices','_initFromCoords','_getDimerCoords','_getDimerCount','_getLoopSizes','_performGlauberSteps','_performGlauberSteps2','_exportDimers','_exportDimers2','_resetDimers2','_clearDimers2','_getTotalSteps','_getFlipCount','_getLozengeFlips','_getTriangleFlips','_getButterflyFlips','_getAcceptRate','_setWeight','_setPeriodicEdgeWeights','_setUsePeriodicWeights','_getUsePeriodicWeights','_getPeriodicK','_getPeriodicL','_setSeed','_getVertexCount','_getEdgeCount','_freeString','_filterLoopsBySize','_getDebugWeights','_setProbePoints','_getSeparationCount','_getSeparatingLoopEdges','_getLoopCount','_getProbeDebugInfo','_findLoopContainingPoint','_computeLoopFractalDimension','_getLoopInfo','_getLoopEdgeIndices','_startFractalAveraging','_sampleFractalDimension','_getFractalAverage','_resetFractalSamples','_getFractalSamples','_setHolesInConfig2','_clearHolesInConfig2','_getHole1','_getHole2','_getHolePath','_computeHolePathFractalDimension','_sampleHolePathFractalDimension','_malloc','_free']" \
+  -s "EXPORTED_RUNTIME_METHODS=['ccall','cwrap','UTF8ToString','setValue','getValue','HEAP32']" \
   -s ALLOW_MEMORY_GROWTH=1 \
   -s INITIAL_MEMORY=32MB \
   -s STACK_SIZE=1MB \
@@ -104,16 +104,6 @@ inline long long edgeKey(int n1, int j1, int n2, int j2) {
         }
     }
     return -1; // Should never happen for adjacent vertices
-}
-
-// For loop detection: canonicalize edge by coordinate comparison
-inline long long loopEdgeKey(int n1, int j1, int n2, int j2) {
-    if (n1 > n2 || (n1 == n2 && j1 > j2)) {
-        std::swap(n1, n2); std::swap(j1, j2);
-    }
-    // Use 16 bits per coordinate to fit all 4 values
-    return ((long long)(n1 + 32768) << 48) | ((long long)(j1 + 32768) << 32) |
-           ((long long)(n2 + 32768) << 16) | ((long long)(j2 + 32768));
 }
 
 // Convert lattice coordinates to Cartesian for distance calculations
@@ -241,7 +231,8 @@ std::string debugPeriodicWeights() {
     return result;
 }
 
-// Loop detection for double dimer
+// Packed render data and loop analysis are shared across all queries until a flip.
+bool dimersDirty = true;
 std::vector<std::array<int, 4>> loopDimers0, loopDimers1;  // {n1, j1, n2, j2}
 std::vector<int> loopSizes;  // Cycle size for each edge
 
@@ -263,7 +254,7 @@ std::vector<double> fractalSamples;  // accumulated fractal dimension samples
 // ============================================================================
 
 // Dense grid for O(1) vertex lookup
-std::vector<int16_t> vertexGrid;  // -1 if no vertex, else vertex index
+std::vector<int> vertexGrid;  // -1 if no vertex, else vertex index
 int gridMinN, gridMaxN, gridMinJ, gridMaxJ;
 size_t gridStrideJ;
 
@@ -275,12 +266,6 @@ inline int getVertexFromGrid(int n, int j) {
     if (n < gridMinN || n > gridMaxN || j < gridMinJ || j > gridMaxJ) return -1;
     return vertexGrid[getGridIdx(n, j)];
 }
-
-// Cached neighbor indices for each vertex (computed once at init)
-struct CachedNeighbors {
-    int16_t neighbors[6];  // Pre-computed neighbor vertex indices (-1 if none)
-};
-std::vector<CachedNeighbors> cachedNeighbors;
 
 // ============================================================================
 // INITIALIZATION
@@ -334,19 +319,7 @@ void buildDenseGrid() {
 
     // Populate grid
     for (size_t i = 0; i < vertices.size(); i++) {
-        vertexGrid[getGridIdx(vertices[i].n, vertices[i].j)] = (int16_t)i;
-    }
-}
-
-// Build cached neighbors for each vertex
-void buildCachedNeighbors() {
-    cachedNeighbors.resize(vertices.size());
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int n = vertices[i].n;
-        int j = vertices[i].j;
-        for (int d = 0; d < 6; d++) {
-            cachedNeighbors[i].neighbors[d] = (int16_t)getVertexFromGrid(n + dir_dn[d], j + dir_dj[d]);
-        }
+        vertexGrid[getGridIdx(vertices[i].n, vertices[i].j)] = (int)i;
     }
 }
 
@@ -372,9 +345,6 @@ void buildAdjacency() {
             }
         }
     }
-
-    // Build cached neighbors for Glauber dynamics
-    buildCachedNeighbors();
 }
 
 // ============================================================================
@@ -1376,10 +1346,9 @@ void performOneStep2() {
 
 extern "C" {
 
-// Initialize from a list of vertices
-// Format: "n1,j1;n2,j2;n3,j3;..."
-EMSCRIPTEN_KEEPALIVE
-int initFromVertices(const char* vertexList) {
+void resetRegion() {
+    dimersDirty = true;
+    holeVertex1 = holeVertex2 = -1;
     vertices.clear();
     vertexMap.clear();
     adjacency.clear();
@@ -1393,7 +1362,41 @@ int initFromVertices(const char* vertexList) {
     butterflyFlips = 0;
     totalSteps2 = 0;
     flipCount2 = 0;
+}
 
+int initializeMatching() {
+    if (vertices.size() == 0) return -1;
+    if (vertices.size() % 2 != 0) return -2; // Odd number of vertices
+
+    // Build adjacency
+    buildAdjacency();
+
+    // Find initial matching
+    if (!initMatching()) {
+        return -3; // No perfect matching exists
+    }
+
+    // Save initial matching as base config
+    dimerPartnerInit = dimerPartner;
+
+    return (int)vertices.size();
+}
+
+// The UI sends the unique vertices of its Map in insertion order.
+EMSCRIPTEN_KEEPALIVE
+int initFromCoords(const int* coords, int count) {
+    resetRegion();
+    vertices.reserve(count);
+    for (int i = 0; i < count; i++) {
+        vertices.push_back({coords[2*i], coords[2*i+1], i});
+    }
+    return initializeMatching();
+}
+
+// Keep the original text API for callers supplying arbitrary vertex lists.
+EMSCRIPTEN_KEEPALIVE
+int initFromVertices(const char* vertexList) {
+    resetRegion();
     // Parse vertex list
     std::string input(vertexList);
     size_t pos = 0;
@@ -1415,28 +1418,18 @@ int initFromVertices(const char* vertexList) {
         addVertex(n, j);
     }
 
-    if (vertices.size() == 0) return -1;
-    if (vertices.size() % 2 != 0) return -2; // Odd number of vertices
-
-    // Build adjacency
-    buildAdjacency();
-
-    // Find initial matching
-    if (!initMatching()) {
-        return -3; // No perfect matching exists
-    }
-
-    // Save initial matching as base config
-    dimerPartnerInit = dimerPartner;
-
-    return (int)vertices.size();
+    return initializeMatching();
 }
 
 EMSCRIPTEN_KEEPALIVE
-void performGlauberSteps(int numSteps) {
+int performGlauberSteps(int numSteps) {
+    const auto before = flipCount;
     for (int i = 0; i < numSteps; i++) {
         performOneStep();
     }
+    if (flipCount == before) return 0;
+    dimersDirty = true;
+    return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -1555,10 +1548,14 @@ const char* getDebugWeights() {
 // ============================================================================
 
 EMSCRIPTEN_KEEPALIVE
-void performGlauberSteps2(int numSteps) {
+int performGlauberSteps2(int numSteps) {
+    const auto before = flipCount2;
     for (int i = 0; i < numSteps; i++) {
         performOneStep2();
     }
+    if (flipCount2 == before) return 0;
+    dimersDirty = true;
+    return 1;
 }
 
 // Helper: find augmenting path for dimerPartner2, avoiding hole vertices
@@ -1617,11 +1614,13 @@ void augmentPath2(int end, const std::vector<int>& parent) {
 
 EMSCRIPTEN_KEEPALIVE
 void resetDimers2() {
+    dimersDirty = true;
     totalSteps2 = 0;
     flipCount2 = 0;
 
     // If no holes, just copy the initial matching
-    if (holeVertex1 < 0 && holeVertex2 < 0) {
+    if (holeVertex1 < 0 || holeVertex2 < 0 || holeVertex1 == holeVertex2) {
+        holeVertex1 = holeVertex2 = -1;
         dimerPartner2 = dimerPartnerInit;
         return;
     }
@@ -1663,6 +1662,7 @@ void resetDimers2() {
 
 EMSCRIPTEN_KEEPALIVE
 void clearDimers2() {
+    dimersDirty = true;
     dimerPartner2.clear();
     totalSteps2 = 0;
     flipCount2 = 0;
@@ -1671,6 +1671,7 @@ void clearDimers2() {
 // Set hole vertices by coordinates (n, j) and reinit config2
 EMSCRIPTEN_KEEPALIVE
 void setHolesInConfig2(int n1, int j1, int n2, int j2) {
+    if (dimerPartnerInit.empty()) return;
     // Look up vertex indices
     holeVertex1 = getVertexFromGrid(n1, j1);
     holeVertex2 = getVertexFromGrid(n2, j2);
@@ -1698,96 +1699,27 @@ int getHole2() {
     return holeVertex2;
 }
 
-// Get the path between two holes as XOR edges (alternating config1/config2)
-// Returns edges as "n1,j1,n2,j2;..." format
+// In the symmetric difference, the path leaving the first hole has exactly
+// one continuation at each step: alternate the two matching partners.
+static std::vector<int> traceHolePath() {
+    if (holeVertex1 < 0 || holeVertex2 < 0 || dimerPartner.empty() || dimerPartner2.empty()) {
+        return {};
+    }
+    std::vector<int> path;
+    int v = holeVertex1;
+    while (v >= 0 && path.size() < vertices.size()) {
+        path.push_back(v);
+        if (v == holeVertex2) return path;
+        v = path.size() % 2 ? dimerPartner[v] : dimerPartner2[v];
+    }
+    return {};
+}
+
 EMSCRIPTEN_KEEPALIVE
 const char* getHolePath() {
     static std::string result;
     result.clear();
-
-    if (holeVertex1 < 0 || holeVertex2 < 0) return result.c_str();
-    if (dimerPartner.empty() || dimerPartner2.empty()) return result.c_str();
-
-    // Build XOR edge set: edges in config1 XOR config2
-    // For each vertex, track which config(s) it's matched in
-    std::unordered_set<long long> xorEdges;  // edges that differ
-
-    auto makeKey = [](int a, int b) -> long long {
-        if (a > b) std::swap(a, b);
-        return ((long long)a << 20) | b;
-    };
-
-    // Add config1 edges
-    std::unordered_set<long long> config1Edges;
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int p = dimerPartner[i];
-        if (p > (int)i) {
-            config1Edges.insert(makeKey(i, p));
-        }
-    }
-
-    // Add config2 edges, tracking XOR
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int p = dimerPartner2[i];
-        if (p > (int)i && p >= 0) {  // Skip holes (-2)
-            long long key = makeKey(i, p);
-            if (config1Edges.count(key)) {
-                // Edge in both configs - not in XOR
-                config1Edges.erase(key);
-            } else {
-                // Edge only in config2
-                xorEdges.insert(key);
-            }
-        }
-    }
-    // Remaining config1 edges are only in config1
-    for (long long key : config1Edges) {
-        xorEdges.insert(key);
-    }
-
-    // Build adjacency for XOR subgraph
-    std::unordered_map<int, std::vector<int>> xorAdj;
-    for (long long key : xorEdges) {
-        int a = key >> 20;
-        int b = key & 0xFFFFF;
-        xorAdj[a].push_back(b);
-        xorAdj[b].push_back(a);
-    }
-
-    // Iterative path tracing (avoids stack overflow for long paths)
-    std::vector<int> path;
-    std::unordered_set<int> visited;
-
-    path.push_back(holeVertex1);
-    visited.insert(holeVertex1);
-
-    bool found = false;
-    while (!path.empty()) {
-        int current = path.back();
-        if (current == holeVertex2) {
-            found = true;
-            break;
-        }
-
-        int nextVertex = -1;
-        for (int neighbor : xorAdj[current]) {
-            if (!visited.count(neighbor)) {
-                nextVertex = neighbor;
-                break;
-            }
-        }
-
-        if (nextVertex >= 0) {
-            path.push_back(nextVertex);
-            visited.insert(nextVertex);
-        } else {
-            path.pop_back();
-        }
-    }
-
-    if (!found) {
-        return result.c_str();  // No path found
-    }
+    const auto path = traceHolePath();
 
     // Convert path to edge list
     for (size_t i = 0; i + 1 < path.size(); i++) {
@@ -1805,80 +1737,8 @@ const char* getHolePath() {
 // Compute fractal dimension of hole path using box counting
 EMSCRIPTEN_KEEPALIVE
 double computeHolePathFractalDimension() {
-    if (holeVertex1 < 0 || holeVertex2 < 0) return -1.0;
-    if (dimerPartner.empty() || dimerPartner2.empty()) return -1.0;
-
-    // Build the hole path (same logic as getHolePath)
-    std::unordered_set<long long> xorEdges;
-    auto makeKey = [](int a, int b) -> long long {
-        if (a > b) std::swap(a, b);
-        return ((long long)a << 20) | b;
-    };
-
-    std::unordered_set<long long> config1Edges;
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int p = dimerPartner[i];
-        if (p > (int)i) config1Edges.insert(makeKey(i, p));
-    }
-
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int p = dimerPartner2[i];
-        if (p > (int)i && p >= 0) {
-            long long key = makeKey(i, p);
-            if (config1Edges.count(key)) {
-                config1Edges.erase(key);
-            } else {
-                xorEdges.insert(key);
-            }
-        }
-    }
-    for (long long key : config1Edges) xorEdges.insert(key);
-
-    // Build adjacency and trace path
-    std::unordered_map<int, std::vector<int>> xorAdj;
-    for (long long key : xorEdges) {
-        int a = key >> 20;
-        int b = key & 0xFFFFF;
-        xorAdj[a].push_back(b);
-        xorAdj[b].push_back(a);
-    }
-
-    // Iterative path tracing (avoids stack overflow for long paths)
-    // The XOR between a perfect matching and a near-perfect matching with 2 holes
-    // forms a single path connecting the holes, so we can just walk along it
-    std::vector<int> path;
-    std::unordered_set<int> visited;
-
-    path.push_back(holeVertex1);
-    visited.insert(holeVertex1);
-
-    bool found = false;
-    while (!path.empty()) {
-        int current = path.back();
-        if (current == holeVertex2) {
-            found = true;
-            break;
-        }
-
-        // Find an unvisited neighbor
-        int nextVertex = -1;
-        for (int neighbor : xorAdj[current]) {
-            if (!visited.count(neighbor)) {
-                nextVertex = neighbor;
-                break;
-            }
-        }
-
-        if (nextVertex >= 0) {
-            path.push_back(nextVertex);
-            visited.insert(nextVertex);
-        } else {
-            // Dead end - backtrack
-            path.pop_back();
-        }
-    }
-
-    if (!found || path.size() < 4) return -1.0;
+    const auto path = traceHolePath();
+    if (path.size() < 4) return -1.0;
 
     // Convert path to edges in Cartesian coordinates
     std::vector<std::array<double, 4>> cartEdges;  // x1, y1, x2, y2
@@ -1987,139 +1847,89 @@ const char* exportDimers2() {
 // LOOP DETECTION FOR DOUBLE DIMER MODEL
 // ============================================================================
 
-// Build loops from the two dimer configurations and populate distinctCycles
+// An edge occurs exactly once with partner[i] > i. Keep that export order
+// so loop selections and probe highlights index the same data as the canvas.
+void collectDimers(const std::vector<int>& partner,
+                   std::vector<std::array<int, 4>>& edges,
+                   std::vector<int>& edgeAt, int offset) {
+    edges.clear();
+    edges.reserve(partner.size() / 2);
+    edgeAt.resize(partner.size());
+    for (int i = 0; i < (int)partner.size(); i++) {
+        int p = partner[i];
+        if (p <= i) continue;
+        edgeAt[i] = edgeAt[p] = offset + (int)edges.size();
+        edges.push_back({vertices[i].n, vertices[i].j, vertices[p].n, vertices[p].j});
+    }
+}
+
 void buildLoops() {
-    // Build edge lists from current configurations
-    loopDimers0.clear();
-    loopDimers1.clear();
+    if (!dimersDirty) return;
+    dimersDirty = false;
     distinctCycles.clear();
     distinctCycleIndices.clear();
 
-    std::unordered_set<long long> seen0;
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int p = dimerPartner[i];
-        if (p > (int)i) {
-            long long ek = loopEdgeKey(vertices[i].n, vertices[i].j, vertices[p].n, vertices[p].j);
-            if (seen0.find(ek) == seen0.end()) {
-                seen0.insert(ek);
-                loopDimers0.push_back({vertices[i].n, vertices[i].j, vertices[p].n, vertices[p].j});
-            }
-        }
-    }
+    static std::vector<int> edgeAt0, edgeAt1;
+    collectDimers(dimerPartner, loopDimers0, edgeAt0, 0);
+    const int n0 = (int)loopDimers0.size();
+    collectDimers(dimerPartner2, loopDimers1, edgeAt1, n0);
+    loopSizes.assign(n0 + loopDimers1.size(), 0);
+    if (dimerPartner2.empty()) return;
 
-    std::unordered_set<long long> seen1;
-    for (size_t i = 0; i < vertices.size(); i++) {
-        int p = dimerPartner2[i];
-        if (p > (int)i) {
-            long long ek = loopEdgeKey(vertices[i].n, vertices[i].j, vertices[p].n, vertices[p].j);
-            if (seen1.find(ek) == seen1.end()) {
-                seen1.insert(ek);
-                loopDimers1.push_back({vertices[i].n, vertices[i].j, vertices[p].n, vertices[p].j});
-            }
-        }
-    }
-
-    size_t totalEdges = loopDimers0.size() + loopDimers1.size();
-    loopSizes.assign(totalEdges, 0);
-
-    // Build edge map for sample 1 (for double dimer detection)
-    std::unordered_map<long long, size_t> edge1Map;
-    for (size_t i = 0; i < loopDimers1.size(); i++) {
-        auto& d = loopDimers1[i];
-        edge1Map[loopEdgeKey(d[0], d[1], d[2], d[3])] = i;
-    }
-
-    // Build adjacency: vertex -> list of {edgeIdx, sample, otherVertex}
-    struct AdjEntry { size_t edgeIdx; int sample; long long otherVert; };
-    std::unordered_map<long long, std::vector<AdjEntry>> adj;
-
-    auto addEdge = [&](int n1, int j1, int n2, int j2, size_t idx, int sample) {
-        long long v1 = vertexKey(n1, j1);
-        long long v2 = vertexKey(n2, j2);
-        adj[v1].push_back({idx, sample, v2});
-        adj[v2].push_back({idx, sample, v1});
-    };
-
-    for (size_t i = 0; i < loopDimers0.size(); i++) {
-        auto& d = loopDimers0[i];
-        addEdge(d[0], d[1], d[2], d[3], i, 0);
-    }
-    for (size_t i = 0; i < loopDimers1.size(); i++) {
-        auto& d = loopDimers1[i];
-        addEdge(d[0], d[1], d[2], d[3], loopDimers0.size() + i, 1);
-    }
-
-    // Mark double dimers as size 2
-    for (size_t i = 0; i < loopDimers0.size(); i++) {
-        auto& d = loopDimers0[i];
-        long long ek = loopEdgeKey(d[0], d[1], d[2], d[3]);
-        auto it = edge1Map.find(ek);
-        if (it != edge1Map.end()) {
-            loopSizes[i] = 2;
-            loopSizes[loopDimers0.size() + it->second] = 2;
-        }
-    }
-
-    // Trace alternating cycles
-    std::vector<bool> visited(totalEdges, false);
-    for (size_t i = 0; i < totalEdges; i++) {
-        if (loopSizes[i] == 2) visited[i] = true;
-    }
-
-    for (size_t startIdx = 0; startIdx < loopDimers0.size(); startIdx++) {
-        if (visited[startIdx]) continue;
-
-        std::vector<size_t> cycleEdgeIndices;
-        std::vector<std::array<int, 4>> cycleEdges;
-        cycleEdgeIndices.push_back(startIdx);
-        cycleEdges.push_back(loopDimers0[startIdx]);
-        visited[startIdx] = true;
-
-        auto& sd = loopDimers0[startIdx];
-        long long startV1 = vertexKey(sd[0], sd[1]);
-        long long startV2 = vertexKey(sd[2], sd[3]);
-        long long currentV = startV2;
-        int lastSample = 0;
-
-        int maxIter = 10000;
-        while (maxIter-- > 0) {
-            int nextSample = 1 - lastSample;
-            bool found = false;
-
-            for (auto& ae : adj[currentV]) {
-                if (ae.sample == nextSample && !visited[ae.edgeIdx]) {
-                    cycleEdgeIndices.push_back(ae.edgeIdx);
-                    visited[ae.edgeIdx] = true;
-                    // Get the actual edge coordinates
-                    if (ae.edgeIdx < loopDimers0.size()) {
-                        cycleEdges.push_back(loopDimers0[ae.edgeIdx]);
-                    } else {
-                        cycleEdges.push_back(loopDimers1[ae.edgeIdx - loopDimers0.size()]);
-                    }
-                    currentV = ae.otherVert;
-                    lastSample = nextSample;
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found || currentV == startV1) break;
+    // Each vertex has at most one edge of each color. Follow the partner
+    // arrays directly. Zero denotes an open path, -1 marks an edge in use.
+    std::vector<size_t> indices;
+    for (int start = 0; start < (int)dimerPartner.size(); start++) {
+        int p = dimerPartner[start];
+        if (p <= start || loopSizes[edgeAt0[start]] != 0) continue;
+        if (p == dimerPartner2[start]) {
+            loopSizes[edgeAt0[start]] = loopSizes[edgeAt1[start]] = 2;
+            continue;
         }
 
-        // Only add properly closed cycles (must return to startV1)
-        bool isClosed = (currentV == startV1);
-        int cycleSize = (int)cycleEdgeIndices.size();
+        indices.clear();
+        int v = start;
+        bool second = false;
+        do {
+            int next = second ? dimerPartner2[v] : dimerPartner[v];
+            if (next < 0) break;
+            int idx = second ? edgeAt1[v] : edgeAt0[v];
+            if (loopSizes[idx] != 0) break;
+            loopSizes[idx] = -1;
+            indices.push_back(idx);
+            v = next;
+            second = !second;
+        } while (v != start);
 
-        for (size_t idx : cycleEdgeIndices) {
-            loopSizes[idx] = isClosed ? cycleSize : 0;
+        if (v != start) continue; // open path ending at a hole
+        auto& cycle = distinctCycles.emplace_back();
+        cycle.reserve(indices.size());
+        for (size_t idx : indices) {
+            loopSizes[idx] = (int)indices.size();
+            cycle.push_back(idx < (size_t)n0 ? loopDimers0[idx] : loopDimers1[idx - n0]);
         }
-
-        // Store the distinct cycle only if closed and not trivial
-        if (isClosed && cycleSize > 2) {
-            distinctCycles.push_back(cycleEdges);
-            distinctCycleIndices.push_back(cycleEdgeIndices);
-        }
+        distinctCycleIndices.push_back(std::move(indices));
     }
+    for (int& size : loopSizes) if (size < 0) size = 0;
+}
+
+// Borrowed views, valid until the next change to the matchings.
+EMSCRIPTEN_KEEPALIVE
+const void* getDimerCoords(int second) {
+    buildLoops();
+    return (second ? loopDimers1 : loopDimers0).data();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int getDimerCount(int second) {
+    buildLoops();
+    return (int)(second ? loopDimers1 : loopDimers0).size();
+}
+
+EMSCRIPTEN_KEEPALIVE
+const int* getLoopSizes() {
+    buildLoops();
+    return loopSizes.data();
 }
 
 // Check if a point (n, j) is inside a loop using ray casting
@@ -2312,6 +2122,7 @@ const char* getProbeDebugInfo() {
 // Get number of distinct loops (for debugging/display)
 EMSCRIPTEN_KEEPALIVE
 int getLoopCount() {
+    buildLoops();
     return (int)distinctCycles.size();
 }
 
@@ -2380,6 +2191,7 @@ int findLoopContainingPoint(double n, double j) {
 // Returns the fractal dimension, or -1 if invalid
 EMSCRIPTEN_KEEPALIVE
 double computeLoopFractalDimension(int loopIndex) {
+    buildLoops();
     if (loopIndex < 0 || loopIndex >= (int)distinctCycles.size()) return -1.0;
 
     const auto& loop = distinctCycles[loopIndex];
@@ -2548,6 +2360,7 @@ const char* getFractalSamples() {
 // Get detailed info about a specific loop
 EMSCRIPTEN_KEEPALIVE
 const char* getLoopInfo(int loopIndex) {
+    buildLoops();
     static std::string result;
     result.clear();
 
@@ -2605,6 +2418,7 @@ const char* getLoopInfo(int loopIndex) {
 // Get edge indices for a specific loop
 EMSCRIPTEN_KEEPALIVE
 const char* getLoopEdgeIndices(int loopIndex) {
+    buildLoops();
     static std::string result;
 
     if (loopIndex < 0 || loopIndex >= (int)distinctCycleIndices.size()) {

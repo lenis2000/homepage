@@ -410,8 +410,9 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
   <span id="status-text" role="status" aria-live="polite">Draw a region or use a preset to begin</span>
 </div>
 
-<!-- Load dependencies -->
-<script src="/js/2025-12-08-triangular-dimers.js"></script>
+<!-- Install onRuntimeInitialized below before the WASM bundle runs. -->
+<script>window.Module = window.Module || {};</script>
+<script defer src="/js/2025-12-08-triangular-dimers.js?v=2"></script>
 
 <script>
 (function() {
@@ -431,8 +432,6 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
     // STATE
     // ========================================================================
     const activeVertices = new Map(); // key -> {n, j}
-    let currentDimers = []; // Array of {n1, j1, n2, j2}
-    let currentDimers2 = []; // Second configuration for double dimer model
     let boundaryEdges = []; // Array of {n1, j1, n2, j2} for boundary outline
     let isValid = false;
     let isRunning = false;
@@ -983,7 +982,7 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
     }
 
     function applyHolesToWasm() {
-        if (!wasmReady) return;
+        if (!wasmReady || !isValid) return;
 
         if (hole1 && hole2) {
             wasmModule._setHolesInConfig2(hole1.n, hole1.j, hole2.n, hole2.j);
@@ -1203,19 +1202,42 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
     // ========================================================================
     // DRAWING
     // ========================================================================
-    function draw() {
-        const rect = canvas.getBoundingClientRect();
-        const w = rect.width;
-        const h = rect.height;
-
-        // Clear
-        ctx.fillStyle = document.documentElement.getAttribute('data-theme') === 'dark' ? '#1a1a1a' : '#ffffff';
-        ctx.fillRect(0, 0, w, h);
-
-        // Draw grid if enabled
+    // Rasterize the grid once at the display resolution. Keep its original
+    // individual strokes and line caps, including antialiasing at intersections.
+    const gridCanvas = document.createElement('canvas');
+    let gridKey = '';
+    function drawBackground() {
+        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        const background = dark ? '#1a1a1a' : '#ffffff';
+        ctx.save();
+        ctx.resetTransform();
         if (document.getElementById('show-grid').checked) {
-            drawGrid();
+            const dpr = window.devicePixelRatio || 1;
+            const key = [canvas.width, canvas.height, dpr, dark, ctx.lineCap,
+                viewScale, viewOffsetX, viewOffsetY].join(',');
+            if (key !== gridKey) {
+                gridCanvas.width = canvas.width;
+                gridCanvas.height = canvas.height;
+                const grid = gridCanvas.getContext('2d', { willReadFrequently: true });
+                grid.fillStyle = background;
+                grid.fillRect(0, 0, canvas.width, canvas.height);
+                grid.scale(dpr, dpr);
+                grid.lineCap = ctx.lineCap;
+                drawGrid(grid);
+                gridKey = key;
+            }
+            if (canvas.width && canvas.height) ctx.drawImage(gridCanvas, 0, 0);
+        } else {
+            ctx.fillStyle = background;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
+        ctx.restore();
+    }
+
+    let lastDrawnTheme;
+    function draw() {
+        lastDrawnTheme = document.documentElement.getAttribute('data-theme');
+        drawBackground();
 
         // Draw boundary if enabled
         if (document.getElementById('show-boundary').checked) {
@@ -1378,7 +1400,7 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         }
     }
 
-    function drawGrid() {
+    function drawGrid(ctx) {
         const rect = canvas.getBoundingClientRect();
         const w = rect.width;
         const h = rect.height;
@@ -1395,19 +1417,20 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         ctx.strokeStyle = document.documentElement.getAttribute('data-theme') === 'dark' ? '#333' : '#e0e0e0';
         ctx.lineWidth = 0.5;
 
+        const dpr = window.devicePixelRatio || 1;
+        const cx = canvas.width / (2 * dpr);
+        const cy = canvas.height / (2 * dpr);
         for (let j = minJ; j <= maxJ; j++) {
+            const y = cy + (viewOffsetY - j * SQRT3_2) * viewScale;
+            const nextY = cy + (viewOffsetY - (j + 1) * SQRT3_2) * viewScale;
             for (let n = minN; n <= maxN; n++) {
-                const p = latticeToScreen(n, j);
-                const neighbors = [
-                    { dn: 1, dj: 0 },
-                    { dn: 0, dj: 1 },
-                    { dn: -1, dj: 1 }
-                ];
-                for (const nb of neighbors) {
-                    const p2 = latticeToScreen(n + nb.dn, j + nb.dj);
+                const x = cx + (n + 0.5 * j - viewOffsetX) * viewScale;
+                if (x < -viewScale - 1 || x > w + viewScale + 1) continue;
+                for (let d = 0; d < 3; d++) {
+                    const nextX = cx + (n + DIR_DN[d] + 0.5 * (j + DIR_DJ[d]) - viewOffsetX) * viewScale;
                     ctx.beginPath();
-                    ctx.moveTo(p.x, p.y);
-                    ctx.lineTo(p2.x, p2.y);
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(nextX, d === 0 ? y : nextY);
                     ctx.stroke();
                 }
             }
@@ -1586,7 +1609,7 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
     }
 
     function drawDimers() {
-        if (currentDimers.length === 0) return;
+        if (!isValid || !wasmReady) return;
 
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
         const colorByOrientation = document.getElementById('color-by-orientation').checked;
@@ -1606,23 +1629,10 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         const dimer1Color = '#0066CC';
         const dimer2Color = '#CC3300';
 
-        // Get loop filter if double dimer is enabled
-        let filteredIndices0 = null;
-        let filteredIndices1 = null;
+        const minLoop = parseInt(document.getElementById('min-loop-size').value) || 2;
         let separatingIndices0 = null;
         let separatingIndices1 = null;
-        if (doubleDimerEnabled && wasmReady) {
-            const minLoop = parseInt(document.getElementById('min-loop-size').value) || 2;
-            const filterResult = wasmModule._filterLoopsBySize(minLoop);
-            if (filterResult) {
-                try {
-                    const parsed = JSON.parse(filterResult);
-                    filteredIndices0 = new Set(parsed.indices0);
-                    filteredIndices1 = new Set(parsed.indices1);
-                } catch (e) {
-                    // Ignore parse errors
-                }
-            }
+        if (doubleDimerEnabled) {
             // Get separating loop edges when paused and both probes set
             if (animationId === null && probeA && probeB) {
                 const sepResult = wasmModule._getSeparatingLoopEdges();
@@ -1658,70 +1668,48 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         const selectedLoopColor = '#00FF00';  // Bright green for selected loop
         const defaultLineWidth = ctx.lineWidth;
 
-        for (let i = 0; i < currentDimers.length; i++) {
-            // Skip if filtering and this edge is not in the filtered set
-            if (filteredIndices0 && !filteredIndices0.has(i)) continue;
-
-            const d = currentDimers[i];
-            const p1 = latticeToScreen(d.n1, d.j1);
-            const p2 = latticeToScreen(d.n2, d.j2);
-
-            const isSeparating = separatingIndices0 && separatingIndices0.has(i);
-            const isSelectedLoop = selectedLoopIndices0 && selectedLoopIndices0.has(i);
-            if (isSelectedLoop) {
-                ctx.strokeStyle = selectedLoopColor;
-                ctx.lineWidth = defaultLineWidth * 2.5;
-            } else if (isSeparating) {
-                ctx.strokeStyle = separatingColor;
-                ctx.lineWidth = defaultLineWidth * 2;
-            } else if (doubleDimerEnabled) {
-                ctx.strokeStyle = dimer1Color;
-                ctx.lineWidth = defaultLineWidth;
-            } else if (colorByOrientation) {
-                const dn = d.n2 - d.n1;
-                const dj = d.j2 - d.j1;
-                const orientation = getEdgeOrientation(dn, dj);
-                ctx.strokeStyle = DIMER_COLORS[orientation];
-                ctx.lineWidth = defaultLineWidth;
-            } else {
-                ctx.strokeStyle = defaultColor;
-                ctx.lineWidth = defaultLineWidth;
-            }
-
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y);
-            ctx.lineTo(p2.x, p2.y);
-            ctx.stroke();
-        }
-
-        // Draw second configuration if double dimer is enabled
-        if (doubleDimerEnabled && currentDimers2.length > 0) {
-            for (let i = 0; i < currentDimers2.length; i++) {
-                // Skip if filtering and this edge is not in the filtered set
-                if (filteredIndices1 && !filteredIndices1.has(i)) continue;
-
-                const d = currentDimers2[i];
-                const p1 = latticeToScreen(d.n1, d.j1);
-                const p2 = latticeToScreen(d.n2, d.j2);
-
-                const isSeparating = separatingIndices1 && separatingIndices1.has(i);
-                const isSelectedLoop = selectedLoopIndices1 && selectedLoopIndices1.has(i);
-                if (isSelectedLoop) {
-                    ctx.strokeStyle = selectedLoopColor;
-                    ctx.lineWidth = defaultLineWidth * 2.5;
-                } else if (isSeparating) {
-                    ctx.strokeStyle = separatingColor;
-                    ctx.lineWidth = defaultLineWidth * 2;
-                } else {
-                    ctx.strokeStyle = dimer2Color;
-                    ctx.lineWidth = defaultLineWidth;
+        // Read the packed endpoint coordinates only after WASM queries that may
+        // grow memory. Edge order matches the filter and highlight indices.
+        const count0 = Module._getDimerCount(0);
+        const loopStart = doubleDimerEnabled ? Module._getLoopSizes() >>> 2 : 0;
+        const dpr = window.devicePixelRatio || 1;
+        const cx = canvas.width / (2 * dpr);
+        const cy = canvas.height / (2 * dpr);
+        function drawMatching(second, count, color, selected, separating) {
+            const start = Module._getDimerCoords(second) >>> 2;
+            const heap = Module.HEAP32;
+            const sizes = loopStart + (second ? count0 : 0);
+            let prevColor, prevWidth;
+            for (let i = 0; i < count; i++) {
+                if (doubleDimerEnabled && heap[sizes + i] < minLoop) continue;
+                const k = start + 4 * i;
+                const n1 = heap[k], j1 = heap[k + 1], n2 = heap[k + 2], j2 = heap[k + 3];
+                let stroke = color, width = defaultLineWidth;
+                if (selected && selected.has(i)) {
+                    stroke = selectedLoopColor;
+                    width *= 2.5;
+                } else if (separating && separating.has(i)) {
+                    stroke = separatingColor;
+                    width *= 2;
+                } else if (!doubleDimerEnabled && colorByOrientation) {
+                    stroke = DIMER_COLORS[getEdgeOrientation(n2 - n1, j2 - j1)];
                 }
+                if (stroke !== prevColor) ctx.strokeStyle = prevColor = stroke;
+                if (width !== prevWidth) ctx.lineWidth = prevWidth = width;
 
                 ctx.beginPath();
-                ctx.moveTo(p1.x, p1.y);
-                ctx.lineTo(p2.x, p2.y);
+                ctx.moveTo(cx + (n1 + 0.5 * j1 - viewOffsetX) * viewScale,
+                           cy + (viewOffsetY - j1 * SQRT3_2) * viewScale);
+                ctx.lineTo(cx + (n2 + 0.5 * j2 - viewOffsetX) * viewScale,
+                           cy + (viewOffsetY - j2 * SQRT3_2) * viewScale);
                 ctx.stroke();
             }
+        }
+        drawMatching(0, count0, doubleDimerEnabled ? dimer1Color : defaultColor,
+                     selectedLoopIndices0, separatingIndices0);
+        if (doubleDimerEnabled) {
+            drawMatching(1, Module._getDimerCount(1), dimer2Color,
+                         selectedLoopIndices1, separatingIndices1);
         }
         ctx.lineWidth = defaultLineWidth;
     }
@@ -1913,8 +1901,8 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         }
         updateProbeUI();
 
-        reinitialize();
         fitView();
+        reinitialize();
         updateStatus(`Scaled region to ${activeVertices.size} vertices`);
     }
 
@@ -1927,18 +1915,30 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
     function initFromVertices(vertices) {
         if (!wasmReady) return false;
 
-        const vertexStr = Array.from(vertices.values())
-            .map(v => `${v.n},${v.j}`)
-            .join(';');
-
-        const result = wasmModule._initFromVertices(vertexStr);
+        // Avoid allocating a large string on the fixed WebAssembly stack.
+        const ptr = Module._malloc(vertices.size * 8);
+        if (!ptr) {
+            isValid = false;
+            updateStatus('Region is too large for available memory.');
+            return false;
+        }
+        let result;
+        try {
+            const heap = Module.HEAP32;
+            let i = ptr >>> 2;
+            for (const v of vertices.values()) {
+                heap[i++] = v.n;
+                heap[i++] = v.j;
+            }
+            result = Module._initFromCoords(ptr, vertices.size);
+        } finally {
+            Module._free(ptr);
+        }
         if (result < 0) {
             if (result === -1) updateStatus('Error: No vertices');
             else if (result === -2) updateStatus('Error: Odd number of vertices (need even for matching)');
             else if (result === -3) updateStatus('Error: No perfect matching exists');
             isValid = false;
-            currentDimers = [];
-            currentDimers2 = [];
             return false;
         }
 
@@ -1948,72 +1948,19 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         } else {
             updateStatus(`Initialized with ${result} vertices`);
         }
-        fetchDimers();
-        // Only initialize second config if double dimer is enabled
-        if (document.getElementById('double-dimer').checked) {
-            wasmModule._resetDimers2();
-            fetchDimers2();
-        } else {
-            currentDimers2 = [];
-        }
+        if (document.getElementById('double-dimer').checked) applyHolesToWasm();
         return true;
-    }
-
-    function fetchDimers() {
-        if (!wasmReady || !isValid) return;
-
-        const dimerStr = wasmModule._exportDimers();
-        currentDimers = [];
-
-        if (dimerStr && dimerStr.length > 0) {
-            const parts = dimerStr.split(';');
-            for (const part of parts) {
-                const coords = part.split(',').map(Number);
-                if (coords.length === 4) {
-                    currentDimers.push({
-                        n1: coords[0], j1: coords[1],
-                        n2: coords[2], j2: coords[3]
-                    });
-                }
-            }
-        }
-    }
-
-    function fetchDimers2() {
-        if (!wasmReady || !isValid) return;
-
-        const dimerStr = wasmModule._exportDimers2();
-        currentDimers2 = [];
-
-        if (dimerStr && dimerStr.length > 0) {
-            const parts = dimerStr.split(';');
-            for (const part of parts) {
-                const coords = part.split(',').map(Number);
-                if (coords.length === 4) {
-                    currentDimers2.push({
-                        n1: coords[0], j1: coords[1],
-                        n2: coords[2], j2: coords[3]
-                    });
-                }
-            }
-        }
     }
 
     if (typeof Module !== 'undefined') {
         Module.onRuntimeInitialized = function() {
             wasmReady = true;
             wasmModule = {
-                _initFromVertices: Module.cwrap('initFromVertices', 'number', ['string']),
-                _performGlauberSteps: Module.cwrap('performGlauberSteps', null, ['number']),
-                _exportDimers: Module.cwrap('exportDimers', 'string', []),
-                _performGlauberSteps2: Module.cwrap('performGlauberSteps2', null, ['number']),
-                _exportDimers2: Module.cwrap('exportDimers2', 'string', []),
-                _resetDimers2: Module.cwrap('resetDimers2', null, []),
+                _performGlauberSteps: Module.cwrap('performGlauberSteps', 'number', ['number']),
+                _performGlauberSteps2: Module.cwrap('performGlauberSteps2', 'number', ['number']),
                 _clearDimers2: Module.cwrap('clearDimers2', null, []),
                 _getDebugWeights: Module.cwrap('getDebugWeights', 'string', []),
-                _filterLoopsBySize: Module.cwrap('filterLoopsBySize', 'string', ['number']),
                 _getTotalSteps: Module.cwrap('getTotalSteps', 'number', []),
-                _getFlipCount: Module.cwrap('getFlipCount', 'number', []),
                 _getLozengeFlips: Module.cwrap('getLozengeFlips', 'number', []),
                 _getTriangleFlips: Module.cwrap('getTriangleFlips', 'number', []),
                 _getButterflyFlips: Module.cwrap('getButterflyFlips', 'number', []),
@@ -2066,8 +2013,8 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
                 activeVertices.set(key, { n, j });
             }
         }
-        reinitialize();
         fitView();
+        reinitialize();
     }
 
     function createTriangleUp(size) {
@@ -2079,17 +2026,15 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
                 activeVertices.set(key, { n, j });
             }
         }
-        reinitialize();
         fitView();
+        reinitialize();
     }
 
     function reinitialize() {
-        stopSimulation();
+        stopSimulation(false);
         computeBoundary();
         if (activeVertices.size === 0) {
             isValid = false;
-            currentDimers = [];
-            currentDimers2 = [];
             updateStatus('Draw a region or use a preset');
         } else {
             initFromVertices(activeVertices);
@@ -2134,7 +2079,7 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         animationId = requestAnimationFrame(animate);
     }
 
-    function stopSimulation() {
+    function stopSimulation(redraw = true) {
         isRunning = false;
         if (animationId) {
             cancelAnimationFrame(animationId);
@@ -2142,30 +2087,32 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         }
         document.getElementById('btn-start').disabled = false;
         document.getElementById('btn-stop').disabled = true;
-        draw();  // Redraw to show separating loop highlighting
+        if (redraw) draw();  // Redraw to show separating loop highlighting
     }
+
+    // A suspended tab should resume from its last state without trying to
+    // execute minutes of missed steps in the first visible frame.
+    document.addEventListener('visibilitychange', () => { lastFrameTime = 0; });
 
     function animate(currentTime) {
         if (!isRunning) return;
 
         // Calculate steps based on elapsed time
-        if (lastFrameTime === 0) lastFrameTime = currentTime;
+        const firstFrame = lastFrameTime === 0;
+        if (firstFrame) lastFrameTime = currentTime;
         const deltaTime = (currentTime - lastFrameTime) / 1000; // seconds
         lastFrameTime = currentTime;
 
         const stepsThisFrame = Math.max(1, Math.round(stepsPerSecond * deltaTime));
-        wasmModule._performGlauberSteps(stepsThisFrame);
-        fetchDimers();
+        let changed = wasmModule._performGlauberSteps(stepsThisFrame);
 
         // Run second Glauber if double dimer mode is enabled
         const doubleDimerEnabled = document.getElementById('double-dimer').checked;
         if (doubleDimerEnabled) {
-            wasmModule._performGlauberSteps2(stepsThisFrame);
-            fetchDimers2();
+            changed = wasmModule._performGlauberSteps2(stepsThisFrame) || changed;
         }
 
         const totalSteps = wasmModule._getTotalSteps();
-        const flipCount = wasmModule._getFlipCount();
         const lozengeFlips = wasmModule._getLozengeFlips();
         const triangleFlips = wasmModule._getTriangleFlips();
         const butterflyFlips = wasmModule._getButterflyFlips();
@@ -2177,9 +2124,11 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         if (doubleDimerEnabled && probeA && probeB) {
             stepsSinceLastSample += stepsThisFrame;
 
-            // Sample when we've accumulated enough steps
-            while (stepsSinceLastSample >= sampleInterval) {
-                stepsSinceLastSample -= sampleInterval;
+            // All samples in this frame observe the same final configuration.
+            // Compute the separation and update the display just once.
+            const samples = Math.floor(stepsSinceLastSample / sampleInterval);
+            if (samples > 0) {
+                stepsSinceLastSample -= samples * sampleInterval;
 
                 const separationL = wasmModule._getSeparationCount();
                 const loopCount = wasmModule._getLoopCount();
@@ -2187,9 +2136,12 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
                 if (separationL >= 0) {
                     const u = parseFloat(document.getElementById('param-u').value) || 0.5;
                     const angle = 2 * Math.PI * u * separationL;
-                    sumCos += Math.cos(angle);
-                    sumSin += Math.sin(angle);
-                    statsCount++;
+                    const cos = Math.cos(angle), sin = Math.sin(angle);
+                    for (let i = 0; i < samples; i++) {
+                        sumCos += cos;
+                        sumSin += sin;
+                    }
+                    statsCount += samples;
 
                     updateStatsDisplay(separationL, loopCount);
                 }
@@ -2214,7 +2166,11 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
             }
         }
 
-        draw();
+        // A rejected move leaves all the geometry unchanged. The first frame
+        // still needs to remove paused highlights, even without a flip.
+        if (firstFrame || changed || lastDrawnTheme !== document.documentElement.getAttribute('data-theme')) {
+            draw();
+        }
         animationId = requestAnimationFrame(animate);
     }
 
@@ -2450,13 +2406,10 @@ CFTP (Coupling From The Past) is not directly applicable due to lack of monotone
         document.getElementById('fractal-dim-group').style.display = doubleDimerEnabled ? '' : 'none';
         if (wasmReady && isValid) {
             if (doubleDimerEnabled) {
-                // Start fresh second config from current first config
-                wasmModule._resetDimers2();
-                fetchDimers2();
+                applyHolesToWasm();
             } else {
                 // Clear second config
                 wasmModule._clearDimers2();
-                currentDimers2 = [];
             }
         }
         // Reset stats and clear selected loop when toggling double dimer mode
