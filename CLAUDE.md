@@ -166,7 +166,7 @@ simulations: simulations/YYYY-MM-DD-slug/    # optional
 - Setting a=1 recovers standard (unweighted) polynomial
 
 ### KaTeX on This Site
-- Version 0.7.1, loaded async — use retry with setTimeout for initial render
+- Default and simulation pages load KaTeX 0.7.1 (`_includes/header.html`, `_includes/math.js`), async; the slides layout loads 0.16.9 (`_includes/katex.html`), and the pages under `talk/` load 0.16.9 themselves. On 0.7.1 pages, use retry with setTimeout for initial render
 - Inline mode (`displayMode: false`) with `\displaystyle` prefix allows natural line wrapping
 - Add `.katex { white-space: normal !important; }` CSS for wrapping
 - Truncate polynomials >60 terms with "... (N more terms)" to avoid KaTeX crashes
@@ -179,4 +179,4 @@ simulations: simulations/YYYY-MM-DD-slug/    # optional
 - Avoid redundant status text — show sample counts in ONE place (e.g., under histogram only, not also under the path canvas)
 - When switching rendering modes (LEGO, Minecraft), do NOT announce the mode in descriptions — just silently change the visual style while keeping the mathematical description unchanged
 - Grid column widths are per-slide — adjust to fit content (e.g., `52vw 40vw` for text-heavy left, `42vw 50vw` for balanced)
-- Wait for Jekyll rebuild (~15s) before taking agent-browser screenshots after file changes
+- Wait for Jekyll rebuild (~15s) before taking Claude in Chrome screenshots after file changes

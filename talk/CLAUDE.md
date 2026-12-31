@@ -289,21 +289,12 @@ controls.addEventListener('change', () => {
 4. Remove logging from that slide when done
 5. Repeat for next slide - keep logs scoped to current work
 
-**Visual debugging with agent-browser:**
-`agent-browser` (installed at `/opt/homebrew/bin/agent-browser`) enables headless browser automation for inspecting slides without user involvement.
-```bash
-agent-browser open http://localhost:4000/talk/visual/#slide-id
-agent-browser set viewport 1920 1080    # Match projector resolution
-# Advance through build steps
-for i in $(seq 1 N); do agent-browser press ArrowRight; sleep 0.3; done
-agent-browser screenshot /tmp/slide-check.png   # Capture current state
-agent-browser eval "document.getElementById('el').style.opacity"  # Check JS state
-agent-browser close
-```
-- Always set viewport to `1920 1080` for accurate projector layout testing
-- Read the PNG screenshot with the Read tool to visually inspect
-- Use `press ArrowRight` to advance through fragments and simulation steps
-- Use `eval` to query DOM state or run JS expressions
+**Visual debugging in Chrome:**
+Inspect slides with the Claude in Chrome tools (`mcp__claude-in-chrome__*`), not with another browser driver.
+- Open `http://localhost:4000/talk/visual/#slide-id` in a new tab
+- Set the window to 1920 x 1080 (`resize_window`) for projector layout
+- Press ArrowRight to advance through fragments and simulation steps, with a short wait between presses
+- Take a screenshot to inspect the state; use `javascript_tool` to query the DOM, e.g. `document.getElementById('el').style.opacity`
 
 **Slow Step-by-Step Animation:**
 ```javascript
