@@ -54,14 +54,26 @@ function closePanel() {
 }
 dialog.oncancel=e=>{e.preventDefault(); closePanel()};
 function levels() {
-  modal('Starting map','<p>'+waves.length+' waves per map. Start anywhere and play through map 30. After victory or defeat, take a 15-minute break.</p><div id="levels"></div>',[['Back']]);
+  if(locked)return;
+  modal('New game','<p>Choose a starting map. Each has '+waves.length+' waves. After victory or defeat, take a 15-minute break.</p><div id="levels"></div>',[['Back']]);
   routes.forEach((_,i)=>{
     const b=document.createElement('button');
     b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small>';
     const unlock=i>0&&towers.find(t=>t.map===i+1);
     if(unlock)b.innerHTML+='<small style="color:'+unlock.color+'">+ '+unlock.name+'</small>';
     b.setAttribute('aria-pressed',i===stage);
-    b.onclick=()=>{closePanel();begin(i)};
+    b.onclick=()=>{
+      const start=()=>{
+        if(locked)return;
+        begin(i);
+        checkpoint();
+      };
+      closePanel();
+      if(running||popped||wave>1){
+        modal('Replace this run?','<p>Start on map '+(i+1)+' · '+levelName(i)+'? This replaces your current game and its saved progress.</p>',
+          [['Keep playing'],['New game',start]]);
+      }else start();
+    };
     $('#levels').append(b);
   });
 }
@@ -289,8 +301,8 @@ function sync() {
   $('#wave').textContent='WAVE '+wave+'/'+waves.length;
   $('#life').textContent='♥ '+lives;
   $('#money').textContent=coins;
-  $('#level').textContent=(stage+1)+' · '+levelName(stage)+(popped||running||wave>1?'':' ▾');
-  $('#level').disabled=locked||running||wave!==1||popped>0;
+  $('#mapName').textContent=(stage+1)+' · '+levelName(stage);
+  $('#level').disabled=locked;
   $('#shop').textContent='★ '+stars+' Shop';
   $('#shop').disabled=running||locked;
   go.textContent=running?'Ⅱ  Pause':'▶  Start wave '+wave;

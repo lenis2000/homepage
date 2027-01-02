@@ -70,6 +70,8 @@ h2 { color:#ffca65; font-size:22px }
 #perks { display:grid; gap:6px }
 dialog .row { margin-top:12px }
 section button { font: bold 14px monospace }
+#level,#shop { white-space:nowrap; flex-shrink:0 }
+#mapName { font-size:clamp(12px,3vw,14px); text-align:center; line-height:1.2 }
 @media(min-width:930px) {
   main { width:min(96vw,1150px,calc(130svh + 350px)); display:grid; grid-template-columns:1fr 325px; gap:12px 26px; align-items:center }
   #map { grid-area:1/1/7/2 }
@@ -81,7 +83,7 @@ section button { font: bold 14px monospace }
   section { padding:0 }
 }
 @media(min-width:550px) and (max-height:620px) {
-  main { width:min(97vw,980px,calc(133svh + 249px)); display:grid; grid-template-columns:1fr 235px; gap:3px 14px }
+  main { width:min(100%,97vw,980px,calc(133svh + 249px)); display:grid; grid-template-columns:1fr 235px; gap:3px 14px }
   #map { grid-area:1/1/7/2; align-self:center }
   h1 { font-size:15px; left:53% }
   a { font-size:0 } a:before { content:'←'; font-size:18px }
@@ -90,6 +92,7 @@ section button { font: bold 14px monospace }
   nav.dense canvas { width:28px }
   nav.dense .name { display:none }
   section button { font-size:11px; padding:2px }
+  #mapName { font-size:11px }
   #tip { font-size:13px; min-height:34px; padding:0 }
   footer { margin-top:5px; gap:5px }
   footer button,#guide,footer .primary { padding:4px; font-size:13px }
@@ -127,7 +130,11 @@ section button { font: bold 14px monospace }
 <body>
 <main>
 <header><a href="/">← lpetrov.cc</a><h1>FACTOR <em>FORT</em></h1><button id="help" aria-label="How to play">?</button></header>
-<section><button id="level"></button><button id="shop"></button></section>
+<section>
+<button id="level" aria-haspopup="dialog">New game</button>
+<span id="mapName"></span>
+<button id="shop"></button>
+</section>
 <section aria-label="Game stats">
 <span id="life" aria-label="Lives"></span><span id="wave"></span><span id="money" aria-label="Coins"></span>
 </section>

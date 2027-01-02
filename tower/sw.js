@@ -1,4 +1,4 @@
-const version='factor-fort-v5';
+const version='factor-fort-v6';
 const assets=['./','./index.html','./towers.js','./art.js','./game.js','./manifest.webmanifest','./fort.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(assets))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(
