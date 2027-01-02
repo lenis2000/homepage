@@ -58,7 +58,7 @@ function levels() {
   modal('New game','<p>Choose a starting map. After victory or defeat, take a 15-minute break.</p><div id="levels"></div>',[['Back']]);
   routes.forEach((_,i)=>{
     const b=document.createElement('button');
-    b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small><small>'+campaign[i].length+' waves+'</small>';
+    b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small><small>'+campaign[i].length+' waves</small>';
     const unlock=i>0&&towers.find(t=>t.map===i+1);
     if(unlock)b.innerHTML+='<small style="color:'+unlock.color+'">+ '+unlock.name+'</small>';
     b.setAttribute('aria-pressed',i===stage);
@@ -286,7 +286,18 @@ const campaign=[
   // Keep
   'FBDCHRTK','FDOBPSCHRAW','FBHDCPSATL','FOCPBHRSATKW','FDBCHSRTA',
   'FOBDHPRCSTAK','FDPCBHRSW','FBOCHDPSRATL','FDHBCPRSTAK','FOBDCPHSRTAW'
-].map(sequence=>Array.from(sequence,key=>waveTypes[key]));
+].map((sequence,i)=>{
+  // Faster, closer final waves on long routes with ample tower coverage.
+  // Map 27 has a tight finish even with the new Factorizer.
+  const finale={13:.12,17:.24,20:.24,22:.24,24:.24,26:.18,27:-.06}[i+1]??0;
+  return Array.from(sequence,(key,index)=>{
+    const plan=waveTypes[key], waveNumber=index+1;
+    if(plan.pack&&waveNumber===2)return {...plan,speed:44,gap:.84,count:12};
+    if(plan.pack&&waveNumber===3)return {...plan,speed:plan.speed*.92};
+    const factor=1+finale*Math.max(0,(waveNumber+3-sequence.length)/3);
+    return {...plan,speed:plan.speed*factor,gap:plan.gap/factor};
+  });
+});
 function lineup() {
   const plan=waves[wave-1];
   const count=plan.count+Math.floor(stage/5);
