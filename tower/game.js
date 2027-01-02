@@ -55,10 +55,10 @@ function closePanel() {
 dialog.oncancel=e=>{e.preventDefault(); closePanel()};
 function levels() {
   if(locked)return;
-  modal('New game','<p>Choose a starting map. Each has '+waves.length+' waves. After victory or defeat, take a 15-minute break.</p><div id="levels"></div>',[['Back']]);
+  modal('New game','<p>Choose a starting map. After victory or defeat, take a 15-minute break.</p><div id="levels"></div>',[['Back']]);
   routes.forEach((_,i)=>{
     const b=document.createElement('button');
-    b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small>';
+    b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small><small>'+campaign[i].length+' waves+'</small>';
     const unlock=i>0&&towers.find(t=>t.map===i+1);
     if(unlock)b.innerHTML+='<small style="color:'+unlock.color+'">+ '+unlock.name+'</small>';
     b.setAttribute('aria-pressed',i===stage);
@@ -159,6 +159,7 @@ function makePaths(layout) {
 }
 function loadMap(i) {
   stage=i;
+  waves=campaign[i];
   wave=1;
   paths=makePaths(routes[i]);
   const gates=paths.filter(p=>p.entry===0);
@@ -257,16 +258,35 @@ function build(t) {
 // Put a suitable target in the first group on each unlock map.
 const samples={4:[11],7:[20],10:[25],14:[31],18:[42],23:[48,50],27:[58]};
 // Speed in board units per second. A pack leaves a breather after each group.
-const waves=[
-  {name:'First strike', count:10, speed:37, gap:1.21, numbers:[8,12,9,10,15,16,11,18,21,24]},
-  {name:'Odd squad', count:12, speed:39, gap:1.07, odd:true, numbers:[11,15,17,21,13,23,19,25]},
-  {name:'Bat rush', count:16, speed:55, gap:.59, pack:4, numbers:[18,24,14,21,27,20,16,30]},
-  {name:'Crowned guard', count:15, speed:44, gap:.9, bosses:1, numbers:[28,33,26,35,24,37,27,32]},
-  {name:'Prime patrol', count:16, speed:48, gap:.78, primes:true, numbers:[23,29,31,37,41,43]},
-  {name:'Bat swarm', count:21, speed:68, gap:.45, pack:7, numbers:[32,36,25,48,33,42,28,39]},
-  {name:'Twin siege', count:20, speed:55, gap:.62, bosses:2, numbers:[52,43,51,63,46,55,48,57]},
-  {name:'Last stand', count:24, speed:65, gap:.46, bosses:3, numbers:[54,64,59,72,55,67,81,76]}
-];
+let waves;
+const waveTypes={
+  F:{name:'First strike', count:10, speed:37, gap:1.21, numbers:[8,12,9,10,15,16,11,18,21,24]},
+  O:{name:'Odd squad', count:12, speed:39, gap:1.07, odd:true, numbers:[11,15,17,21,13,23,19,25]},
+  B:{name:'Bat rush', count:16, speed:55, gap:.59, pack:4, numbers:[18,24,14,21,27,20,16,30]},
+  C:{name:'Crowned guard', count:15, speed:44, gap:.9, bosses:1, numbers:[28,33,26,35,24,37,27,32]},
+  P:{name:'Prime patrol', count:16, speed:48, gap:.78, primes:true, numbers:[23,29,31,37,41,43]},
+  S:{name:'Bat swarm', count:21, speed:68, gap:.45, pack:7, numbers:[32,36,25,48,33,42,28,39]},
+  T:{name:'Twin siege', count:20, speed:55, gap:.62, bosses:2, numbers:[52,43,51,63,46,55,48,57]},
+  L:{name:'Last stand', count:24, speed:65, gap:.46, bosses:3, numbers:[54,64,59,72,55,67,81,76]},
+  D:{name:'Darting pairs', count:14, speed:57, gap:.36, pack:2, numbers:[12,19,14,23,16,21]},
+  H:{name:'Heavy march', count:11, speed:35, gap:1.05, numbers:[45,49,56,42,54,50]},
+  R:{name:'Prime rush', count:18, speed:61, gap:.48, pack:3, primes:true, numbers:[31,37,43,47]},
+  A:{name:'Royal flight', count:21, speed:72, gap:.36, pack:7, bosses:2, numbers:[48,55,61,57,64]},
+  K:{name:'Four kings', count:20, speed:56, gap:.6, bosses:4, numbers:[63,72,65,75,81]},
+  W:{name:'Nightfall', count:30, speed:74, gap:.32, pack:6, bosses:3, numbers:[51,56,60,53,67]}
+};
+// One sequence per route, in map picker order. Keep all eight legacy saves valid.
+const campaign=[
+  // Bay
+  'FOBCPSTL','FDOBHCRTA','FBCHPSAK','FODPBCSRTL','FDBCPHAW',
+  'FOHDBPRSK','FBDCSHPTAL','FDOPHRTW','FOBCDHSAK','FBDPHCSRTW',
+  // Pass
+  'FDBPHSTAK','FOCHBRAL','FBDOPCSRHTW','FODHCPRAK','FBPCSHRTAL',
+  'FDCHBSTW','FBOHRPCSATK','FODBCRHTW','FDCBHPSRAK','FOBPHCRSATW',
+  // Keep
+  'FBDCHRTK','FDOBPSCHRAW','FBHDCPSATL','FOCPBHRSATKW','FDBCHSRTA',
+  'FOBDHPRCSTAK','FDPCBHRSW','FBOCHDPSRATL','FDHBCPRSTAK','FOBDCPHSRTAW'
+].map(sequence=>Array.from(sequence,key=>waveTypes[key]));
 function lineup() {
   const plan=waves[wave-1];
   const count=plan.count+Math.floor(stage/5);
@@ -335,7 +355,7 @@ go.onclick=()=>{
   sync();
 };
 $('#speed').onclick=()=>{
-  speed=speed===1 ? 2 : speed===2 ? .5 : 1;
+  speed=speed===1 ? 2 : speed===2 ? 4 : speed===4 ? .5 : 1;
   $('#speed').textContent=speed===.5?'½×':speed+'×';
 };
 document.addEventListener('keydown',e=>{
