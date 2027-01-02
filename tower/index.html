@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Factor Fort</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101426">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="fort.svg">
+<style>
+* { box-sizing:border-box }
+body {
+  margin:0; background:#101426; color:#f8f4e6; color-scheme:dark;
+  font:16px "Franklin Gothic Medium",Arial,sans-serif;
+  min-height:100svh; display:grid; place-items:center;
+  padding:max(6px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));
+}
+main { width:min(100%,740px,max(310px,calc((100svh - 395px) * 1.42857))); min-width:0 }
+header,section,footer,nav,.row { display:flex; align-items:center; justify-content:space-between; gap:8px }
+header { position:relative; margin-bottom:10px }
+a,small,#tip { color:#bdc5dd }
+a { font-size:13px; text-decoration:none }
+h1,h2 { margin:0; font:900 clamp(17px,4.8vw,29px) 'Courier New',monospace; letter-spacing:1px }
+h1 { position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap; text-shadow:0 3px #65412b }
+em,#money,.cost { font-style:normal; color:#ffcb58 }
+button {
+  font:inherit; font-weight:bold; color:inherit; cursor:pointer; touch-action:manipulation;
+  min-height:44px; min-width:44px; border-radius:10px; border:1px solid #404967;
+  background:#232d4b; box-shadow:0 3px #080e20; padding:5px 10px
+}
+button:enabled:hover,a:hover { filter:brightness(1.2) }
+button:enabled:active { transform:translateY(2px) }
+:focus-visible { outline:3px solid white; outline-offset:2px }
+button:disabled { opacity:.55; cursor:default }
+section { font:bold clamp(14px,3vw,18px) monospace; padding:0 4px 10px }
+#life { color:#ff8290 }
+#money:before,.cost:before { content:''; display:inline-block; width:.65em; height:.65em; background:#ffb42b; border:2px solid #ffe47c; border-radius:50%; margin-right:5px; box-shadow:0 2px #ba7019 }
+#map { position:relative; border-radius:14px; box-shadow:0 4px #060b19; isolation:isolate }
+canvas { width:100%; display:block; border-radius:inherit }
+.pad { position:absolute; transform:translate(-50%,-50%)!important; width:12%; aspect-ratio:1; background:transparent; border:none; box-shadow:none; padding:0; border-radius:50% }
+.pad:enabled:hover { outline:2px dashed white }
+#tip { text-align:center; font-size:clamp(13px,3.5vw,16px); min-height:46px; display:grid; align-items:center; padding:5px 0 }
+nav { display:grid; grid-template-columns:repeat(var(--columns,3),minmax(0,1fr)) }
+nav button { padding:7px 1px; line-height:1.4; font-size:clamp(14px,3.6vw,18px); border:2px solid #35405e }
+nav button[aria-pressed=true] { background:#343954; border-color:#ffbf52 }
+nav canvas { width:44px; margin:auto }
+nav.dense { gap:5px }
+nav.dense button { padding:3px 0; font-size:12px; line-height:1.25 }
+nav.dense canvas { width:32px }
+nav.dense .cost { display:block; margin:0; font-size:12px }
+#rules { max-height:50svh; overflow:auto; overscroll-behavior:contain; margin:8px -6px; padding:0 6px }
+.rule { display:grid; grid-template-columns:46px 1fr; gap:8px; padding:12px 0; font-size:15px; border-top:1px solid #414c6a }
+.rule p { margin:3px 0 }
+.rule:first-child { border:none }
+.rule strong { font: bold 14px monospace; color:#fff0ba }
+small { font-size:clamp(11px,3vw,14px); display:block; font-weight:400 }
+.cost { margin-left:6px; font:bold .85em monospace }
+footer { margin-top:14px }
+.primary { background:#ffac39; color:#271910; border-color:#ffd378; box-shadow:0 3px #b65a17; flex:1; font-size:17px }
+#speed { width:18%; padding:2px }
+#guide { font-size:14px }
+dialog { background:#1b233d; color:inherit; border:2px solid #47567c; border-radius:16px; width:min(92%,390px); padding:24px; line-height:1.45 }
+dialog::backdrop { background:#070b1bbb }
+dialog button { flex:1 }
+h2 { color:#ffca65; font-size:22px }
+#levels { display:grid; grid-template-columns:repeat(3,1fr); max-height:48svh; overflow:auto; gap:5px; padding:4px }
+#levels button { padding:6px 0; font: bold 16px monospace }
+#levels small { font:12px Arial }
+#levels [aria-pressed=true],#shop { color:#ffce66; border-color:#ffb33f }
+#perks { display:grid; gap:6px }
+dialog .row { margin-top:12px }
+section button { font: bold 14px monospace }
+@media(min-width:930px) {
+  main { width:min(96vw,1150px,calc(130svh + 350px)); display:grid; grid-template-columns:1fr 325px; gap:12px 26px; align-items:center }
+  #map { grid-area:1/1/7/2 }
+  header,footer { margin:0 }
+  h1 { font-size:17px; letter-spacing:0 }
+  nav button { font-size:16px }
+  nav small { font-size:12px }
+  #tip { font-size:15px }
+  section { padding:0 }
+}
+@media(min-width:550px) and (max-height:620px) {
+  main { width:min(97vw,980px,calc(133svh + 249px)); display:grid; grid-template-columns:1fr 235px; gap:3px 14px }
+  #map { grid-area:1/1/7/2; align-self:center }
+  h1 { font-size:15px; left:53% }
+  a { font-size:0 } a:before { content:'←'; font-size:18px }
+  nav canvas { width:28px } nav button { font-size:12px } .cost { display:block }
+  nav.dense { gap:3px }
+  nav.dense canvas { width:28px }
+  nav.dense .name { display:none }
+  section button { font-size:11px; padding:2px }
+  #tip { font-size:13px; min-height:34px; padding:0 }
+  footer { margin-top:5px; gap:5px }
+  footer button,#guide,footer .primary { padding:4px; font-size:13px }
+  header,section { margin:0; padding:0 }
+}
+@media(max-width:420px){ a { font-size:11px } h1 { letter-spacing:0 } }
+@media(max-width:360px){
+  nav.dense button { font-size:11px }
+  section button { font-size:12px; padding:4px }
+}
+@media(max-height:700px){ nav canvas { width:32px } header { margin-bottom:3px } }
+@media(max-height:700px) and (max-width:549px), (min-height:621px) and (max-height:700px) and (max-width:679px) {
+  main { width:min(100%,max(290px,calc((100svh - 340px) * 1.42857))) }
+  section { padding-bottom:4px }
+  #tip { min-height:34px }
+  nav.double canvas { width:27px }
+  nav.double .name { display:none }
+  footer { margin-top:9px }
+}
+@media(min-width:550px) and (max-height:360px) {
+  main { gap:1px 10px }
+  header { margin:0 }
+  nav.dense canvas { width:20px }
+  nav.dense button { padding:0 }
+  footer { margin-top:3px }
+}
+@media(max-height:470px) {
+  dialog { padding:12px 16px }
+  dialog p { margin:6px 0; font-size:14px }
+  #rules { max-height:42svh }
+}
+@media(prefers-contrast:more){button{border-color:white} small,#tip,a{color:white}}
+</style>
+</head>
+<body>
+<main>
+<header><a href="/">← lpetrov.cc</a><h1>FACTOR <em>FORT</em></h1><button id="help" aria-label="How to play">?</button></header>
+<section><button id="level"></button><button id="shop"></button></section>
+<section aria-label="Game stats">
+<span id="life" aria-label="Lives"></span><span id="wave"></span><span id="money" aria-label="Coins"></span>
+</section>
+<div id="map"><canvas id="field" width="320" height="224" role="img" aria-label="Monsters follow the sand trail from the left to the castle on the right."></canvas></div>
+<div role="status" id="tip"></div>
+<nav aria-label="Choose a tower"></nav>
+<footer>
+<button id="speed" aria-label="Cycle game speed between normal, double and half">1×</button>
+<button id="go" class="primary"></button>
+<button id="guide" aria-label="Tower guide" aria-keyshortcuts="G">Guide</button>
+</footer>
+</main>
+<dialog aria-labelledby="heading">
+<h2 id="heading"></h2><div id="body"></div><div class="row" id="actions"></div>
+</dialog>
+<script src="towers.js"></script>
+<script src="art.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
