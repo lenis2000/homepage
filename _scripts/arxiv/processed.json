@@ -64650,6 +64650,11 @@
     "decision": "REJECT",
     "source": "fetch"
   },
+  "2612.41910": {
+    "date": "2026-12-30",
+    "decision": "ACCEPT",
+    "source": "manual"
+  },
   "2612.42088": {
     "date": "2026-12-25",
     "decision": "REJECT",
@@ -64664,6 +64669,11 @@
     "date": "2026-12-25",
     "decision": "REJECT",
     "source": "fetch"
+  },
+  "2612.42408": {
+    "date": "2026-12-31",
+    "decision": "ACCEPT",
+    "source": "manual"
   },
   "2612.42448": {
     "date": "2026-12-26",
@@ -64769,6 +64779,11 @@
     "date": "2026-12-28",
     "decision": "REJECT",
     "source": "fetch"
+  },
+  "2612.45153": {
+    "date": "2026-12-28",
+    "decision": "ACCEPT",
+    "source": "manual"
   },
   "2612.45165": {
     "date": "2026-12-28",
