@@ -106,32 +106,43 @@ $('#guide').onclick=()=>{
   drawIcons();
   $('#rules').scrollTop=$('#rules').children[chosen].offsetTop-$('#rules').firstChild.offsetTop;
 };
+const rewardGuide='Hearts left at map clear · 1–2 ♥ earns 1 ★, 3–4 ♥ earns 2 ★, 5 ♥ earns 3 ★.';
+const prices=[1,1,1,2,2,2,3,3,4,4];
+function buyPerk(i) {
+  const cost=prices[buffs[i]];
+  if(cost===undefined||stars<cost)return false;
+  stars-=cost;
+  buffs[i]++;
+  if(i===2)coins+=5;
+  return true;
+}
 function shop() {
-  modal('Fort upgrades · '+stars+' ★','<p>Lasts for this run. Each upgrade costs 1 star.</p><div id="perks"></div>',[['Back to map']]);
-  if(stars>=3) {
+  modal('Fort upgrades · '+stars+' ★','<p>Upgrades last for this run. Each perk gets more expensive as it levels up.</p><p>'+rewardGuide+'</p><div id="perks"></div>',[['Back to map']]);
+  const lowest=()=>buffs.indexOf(Math.min(...buffs));
+  if(stars>=prices[buffs[lowest()]]) {
     const auto=document.createElement('button');
-    auto.textContent='Spread all stars evenly';
+    auto.textContent='Spread stars evenly';
     auto.onclick=()=>{
-      while(stars>0){
-        const i=buffs.indexOf(Math.min(...buffs));
-        buffs[i]++;stars--;
-        if(i===2)coins+=5;
-      }
+      while(buyPerk(lowest())){ /* Recheck the price after each purchase. */ }
       sync();shop();
     };
     $('#perks').append(auto);
   }
   perks.forEach((name,i)=>{
     const b=document.createElement('button');
-    b.textContent=name+'  +'+buffs[i]*[5,3,5][i]+['%',' px',''][i]+'  →  '+(buffs[i]===10?'Max':'+'+(buffs[i]+1)*[5,3,5][i]+['%',' px',''][i]);
-    b.disabled=!stars || buffs[i]>=10;
-    b.onclick=()=>{stars--;buffs[i]++;if(i===2) coins+=5;sync();shop()};
+    const value=n=>'+'+n*[5,3,5][i]+['%',' px',''][i];
+    const cost=prices[buffs[i]];
+    b.textContent=name+'  '+value(buffs[i])+'  →  '+(cost===undefined?'Max':value(buffs[i]+1)+' · '+cost+' ★');
+    b.disabled=cost===undefined||stars<cost;
+    b.onclick=()=>{buyPerk(i);sync();shop()};
     $('#perks').append(b);
   });
 }
 $('#shop').onclick=shop;
 function begin(i) {
-  stars=i;
+  // Direct starts still afford one evenly distributed upgrade per skipped map.
+  stars=0;
+  for(let j=0;j<i;j++)stars+=prices[Math.floor(j/perks.length)];
   buffs=[0,0,0];
   popped=0;
   loadMap(i);
@@ -408,11 +419,13 @@ function advance() {
     sync();
   } else if(stage===29) finish(true);
   else {
-    stars++;
+    const hearts=lives;
+    const reward=Math.ceil(hearts/2);
+    stars+=reward;
     loadMap(stage+1);
     const unlock=towers.find(t=>t.map===stage+1);
     const news=unlock?'<p style="color:'+unlock.color+'">New tower · '+unlock.name+'</p>':'';
-    modal('Map cleared! +1 ★',news+'<p>Up next · '+levelName(stage)+'. Your hearts and coins have been refilled.</p>',[['Continue'],['Spend stars',shop]]);
+    modal('Map cleared! '+hearts+' ♥ · +'+reward+' ★',news+'<p>Up next · '+levelName(stage)+'. Your hearts and coins have been refilled.</p>',[['Continue'],['Spend stars',shop]]);
   }
 }
 function position(e) {
@@ -560,4 +573,3 @@ cooldown();
 if(!locked)restore();
 setInterval(cooldown,500);
 requestAnimationFrame(frame);
-if('serviceWorker' in navigator && location.hostname!=='localhost')navigator.serviceWorker.register('./sw.js').catch(()=>{});

@@ -150,6 +150,15 @@ section button { font: bold 14px monospace }
 <dialog aria-labelledby="heading">
 <h2 id="heading"></h2><div id="body"></div><div class="row" id="actions"></div>
 </dialog>
+<script>
+if('serviceWorker' in navigator && location.hostname!=='localhost'){
+  // Recover a failed startup without interrupting a game in progress.
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(!document.querySelector('#wave').textContent)location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').catch(()=>{});
+}
+</script>
 <script src="towers.js"></script>
 <script src="art.js"></script>
 <script src="game.js"></script>
