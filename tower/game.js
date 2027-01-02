@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const dialog=$('dialog'), go=$('#go'), tip=$('#tip');
 const perks=['Faster shots','Longer range','Starting coins'];
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let stage=0, wave=1, lives, coins, stars, buffs, pads, road, lengthPx;
+let stage=0, wave=1, lives, coins, stars, buffs, pads, paths, entryCount, gateCount;
 let chosen=0, speed=1, running=false, locked=false, inspecting=null;
 let enemies=[], shots=[], effects=[], queue=[], delay=0, popped=0, lastEnd=0;
 const key='factor-fort-end';
@@ -11,7 +11,7 @@ const saveKey='factor-fort-wave-v1';
 function checkpoint() {
   const placed=pads.map(({type,rank,spent})=>({type,rank,spent}));
   try {
-    localStorage.setItem(saveKey,JSON.stringify({stage,wave,lives,coins,stars,buffs,popped,towers:placed}));
+    localStorage.setItem(saveKey,JSON.stringify({stage,wave,lives,coins,stars,buffs,popped,towers:placed,layout:routes[stage]}));
   } catch {}
 }
 function restore() {
@@ -20,7 +20,15 @@ function restore() {
     if(!save || !routes[save.stage])return;
     begin(save.stage);
     ({wave,lives,coins,stars,buffs,popped}=save);
-    pads.forEach((t,i)=>Object.assign(t,save.towers[i]));
+    if(save.layout!==routes[stage] && paths.length>1) {
+      // Old pads no longer line up. Credit the old defense, less the original free Dart.
+      const invested=save.towers.reduce((sum,t)=>sum+(t.type>=0?t.spent:0),0);
+      coins+=Math.max(0,invested-towers[0].price);
+      checkpoint();
+      modal('New roads','<p>We kept your wave and refunded your tower purchases. Each castle starts with a Dart.</p>',[['Rebuild']]);
+    } else {
+      pads.forEach((t,i)=>Object.assign(t,save.towers[i]));
+    }
     sync();
   } catch {begin(0)}
 }
@@ -50,6 +58,8 @@ function levels() {
   routes.forEach((_,i)=>{
     const b=document.createElement('button');
     b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small>';
+    const unlock=i>0&&towers.find(t=>t.map===i+1);
+    if(unlock)b.innerHTML+='<small style="color:'+unlock.color+'">+ '+unlock.name+'</small>';
     b.setAttribute('aria-pressed',i===stage);
     b.onclick=()=>{closePanel();begin(i)};
     $('#levels').append(b);
@@ -58,6 +68,7 @@ function levels() {
 $('#level').onclick=levels;
 $('#help').onclick=()=>modal('Defend the fort',`
   <p>Get each monster to zero before it reaches the gate. An escape costs one heart, or two for a crowned boss.</p>
+  <p>From map 5, monsters enter at the yellow arrows, meet on the middle road and split toward different castles. All castles share your hearts.</p>
   <p>Bats rush in packs. During Prime patrol, use Darts to turn odd primes into even numbers for Frost.</p>
   <p>Pick a tower and tap a +. Hold to see its reach and slide off to cancel. Tap a tower to upgrade or sell it. Before a wave you get a full refund.</p>
   <p>Dart hits any monster. Specialists wait until their rule applies. Open the guide to see each one.</p>
@@ -113,36 +124,55 @@ function begin(i) {
   popped=0;
   loadMap(i);
 }
+function makePaths(layout) {
+  const [west,middle,east]=layout.includes('|')?layout.split('|'):['',layout,''];
+  return west.split(' ').flatMap((start,entry)=>east.split(' ').map((end,gate)=>{
+    const path=Array.from(start+middle+end,k=>{
+      const n=k.charCodeAt(0)-97;
+      return [40+60*(n%5),34+52*Math.floor(n/5)];
+    });
+    path.unshift([-12,path[0][1]]);
+    path.entry=entry;
+    path.gate=gate;
+    path.distance=0;
+    for(let j=1;j<path.length;j++){
+      const pt=path[j],prev=path[j-1];
+      pt[2]=Math.hypot(pt[0]-prev[0],pt[1]-prev[1]);
+      path.distance+=pt[2];
+      if(j===start.length+1)path.joinAt=path.distance;
+      if(j===start.length+middle.length)path.forkAt=path.distance;
+    }
+    return path;
+  }));
+}
 function loadMap(i) {
   stage=i;
   wave=1;
-  coins=(stage===0?100:130)+5*buffs[2]+lengthBonus(i);
+  paths=makePaths(routes[i]);
+  const gates=paths.filter(p=>p.entry===0);
+  gateCount=gates.length;
+  entryCount=paths.length/gateCount;
+  const shortTrailBonus=paths.length===1?Math.max(0,12-routes[i].length)*10:0;
+  coins=(stage===0?100:130)+5*buffs[2]+shortTrailBonus;
   lives=5;
   running=false;
   enemies=[]; shots=[]; effects=[];
   inspecting=null;
-  road=[...routes[i]].map(k=>{
-    const n=k.charCodeAt(0)-97;
-    return [40+60*(n%5),34+52*Math.floor(n/5)];
-  });
-  road.unshift([-12,road[0][1]]);
-  lengthPx=0;
-  for(let j=1;j<road.length;j++) {
-    const pt=road[j],prev=road[j-1];
-    pt[2]=Math.hypot(pt[0]-prev[0],pt[1]-prev[1]);
-    lengthPx+=pt[2];
-  }
+  field.setAttribute('aria-label',paths.length===1?'Monsters follow the trail from the left to the castle on the right.':
+    entryCount+' entrances on the left lead to '+gateCount+' castles on the right. All castles share hearts.');
   document.querySelectorAll('.pad').forEach(b=>b.remove());
   pads=[];
   for(let y=60;y<=164;y+=52) for(let x=70;x<=250;x+=60) {
-    const count=road.filter(([a,b])=>Math.hypot(x-a,y-b)<41).length;
-    if(count>=2) pads.push({x,y,type:-1,rank:0,wait:0});
+    if(paths.some(path=>path.filter(([a,b])=>Math.hypot(x-a,y-b)<41).length>=2))
+      pads.push({x,y,type:-1,rank:0,wait:0});
   }
   // Guard the gate against ones, which no specialist can finish.
-  const [gateX,gateY]=road.at(-1);
-  const distance=t=>Math.hypot(t.x-gateX,t.y-gateY);
-  const starter=pads.reduce((best,t)=>distance(t)<distance(best)?t:best);
-  Object.assign(starter,{type:0,spent:towers[0].price});
+  for(const path of gates){
+    const [gateX,gateY]=path.at(-1);
+    const distance=t=>Math.hypot(t.x-gateX,t.y-gateY);
+    const starter=pads.filter(t=>t.type<0).reduce((best,t)=>distance(t)<distance(best)?t:best);
+    Object.assign(starter,{type:0,spent:towers[0].price});
+  }
   for(const t of pads) {
     const b=document.createElement('button');
     b.className='pad';
@@ -161,7 +191,7 @@ function loadMap(i) {
     $('#map').append(b);
     t.button=b;
   }
-  landscape(stage,road.map(([x,y])=>[x,y]),pads);
+  landscape(stage,paths,pads);
   const count=towers.filter(t=>t.map<=stage+1).length;
   const tray=$('nav');
   tray.style.setProperty('--columns',count>5?Math.ceil(count/2):count);
@@ -169,10 +199,6 @@ function loadMap(i) {
   tray.classList.toggle('double',count>5);
   [...tray.children].forEach((b,j)=>b.hidden=j>=count);
   choose(0);
-}
-// Shorter trails leave fewer opportunities to shoot.
-function lengthBonus(i) {
-  return Math.max(0,12-routes[i].length)*10;
 }
 function choose(i) {
   if(locked||!towers[i]||towers[i].map>stage+1)return;
@@ -234,19 +260,27 @@ function lineup() {
   const count=plan.count+Math.floor(stage/5);
   const shift=stage*2+(wave-1)*Math.floor(stage/4);
   // Short paths get a slower pace. Later waves tighten as fort upgrades accumulate.
+  // Shared roads are easy to cover with a single cluster of towers. Bring
+  // those waves in faster until the late campaign's speed increase takes over.
+  const rush=paths.length===1?1:1+Math.max(0,20-stage)*.012;
   const pressure=1+Math.max(0,stage-13)*.018*wave/waves.length;
-  const pace=plan.speed*(1+stage*.014)*Math.min(1.08,lengthPx/730)*pressure;
+  const lengthPx=paths.reduce((sum,path)=>sum+path.distance,0)/paths.length;
+  const pace=plan.speed*(1+stage*.014)*Math.min(1.08,lengthPx/730)*pressure*rush;
   const gap=plan.gap*(1-stage*.003)/pressure;
   const bossGap=plan.bosses?Math.ceil(count/plan.bosses):count+1;
   return Array.from({length:count},(_,j)=>{
     const boss=plan.bosses>0&&(count-1-j)%bossGap===0;
+    // Alternate entrances. Rotate destinations after each trip through the entrances.
+    const entry=j%entryCount;
+    const rotation=boss?(count-1-j)/bossGap:Math.floor(j/entryCount)+entry;
+    const lane=entry*gateCount+(rotation+wave-1)%gateCount;
     let n=plan.numbers[(j+stage)%plan.numbers.length]+shift;
     if(plan.odd&&n%2===0)n++;
     if(plan.primes)while(!isPrime(n))n++;
     if(wave===1)n=samples[stage+1]?.[j]??n;
     const kind=plan.pack?2:(stage+wave-1+j)%6;
     const rest=plan.pack&&(j+1)%plan.pack===0?1:0;
-    return {n:boss?3*n:n,boss,kind,pace:boss?pace*.82:pace,gap:gap+rest};
+    return {n:boss?3*n:n,boss,kind,lane,pace:boss?pace*.82:pace,gap:(gap+rest)/rush};
   });
 }
 function sync() {
@@ -268,6 +302,8 @@ function sync() {
   }
   if(running)tip.textContent=plan.name+' · '+(queue.length+enemies.length)+' left';
   else if(!pads.some(t=>t.type===0))tip.textContent='Add a Dart to stop monsters at 1.';
+  else if(wave===1&&paths.length>1&&pads.filter(t=>t.type>=0).length===gateCount)
+    tip.textContent=entryCount+' entrances · '+gateCount+' castles · shared ♥';
   else if(wave===1&&pads.filter(t=>t.type>=0).length===1)
     tip.textContent='Tap + to build '+towers[chosen].name+'. Hold to see range.';
   else if(plan.bosses)tip.textContent=plan.name+' · '+plan.bosses+(plan.bosses===1?' boss':' bosses')+' · 2 ♥ each';
@@ -337,6 +373,7 @@ function advance() {
   }
 }
 function position(e) {
+  const road=paths[e.lane];
   let d=e.d;
   for(let j=1;j<road.length;j++) {
     const [x,y,len]=road[j],[a,b]=road[j-1];
@@ -396,15 +433,26 @@ function step(dt) {
     enemies.push({...next,d:0,slow:0,hit:0});
     delay=next.gap;
   }
-  let ahead=Infinity;
+  // Measure progress relative to the junction. Approaches queue separately
+  // until they merge, then release each other once clear of the fork.
+  const progress=e=>e.d-paths[e.lane].joinAt;
+  if(paths.length>1)enemies.sort((a,b)=>progress(b)-progress(a));
+  const limit=paths.map(()=>Infinity);
   for(const e of enemies) {
+    const path=paths[e.lane];
     e.slow-=dt;
     e.hit-=dt;
-    e.d=Math.min(ahead-22,e.d+dt*e.pace*(e.slow>0?.56:1));
-    ahead=e.d;
-    if(e.d>=lengthPx){e.n=0;lives=Math.max(0,lives-(e.boss?2:1))}
+    e.d=Math.min(limit[e.lane],e.d+dt*e.pace*(e.slow>0?.56:1));
+    for(let i=0;i<paths.length;i++){
+      const other=paths[i];
+      if(other.gate!==path.gate&&e.d>=path.forkAt+22)continue;
+      const offset=other.entry!==path.entry?Math.max(0,progress(e)):progress(e);
+      limit[i]=Math.min(limit[i],other.joinAt+offset-22);
+    }
+    if(e.d>=path.distance){e.n=0;lives=Math.max(0,lives-(e.boss?2:1))}
     else position(e);
   }
+  if(paths.length>1)enemies.sort((a,b)=>(paths[a.lane].distance-a.d)-(paths[b.lane].distance-b.d));
   if(lives<=0)return finish(false);
   effects=effects.filter(f=>(f.age+=dt)<.52);
   shots=shots.filter(s=>{
@@ -418,7 +466,7 @@ function step(dt) {
   const count=enemies.length;
   enemies=enemies.filter(e=>{
     if(e.n>0)return true;
-    if(e.d<lengthPx){
+    if(e.d<paths[e.lane].distance){
       coins+=e.boss?8:3;popped++;
       effects.push({x:e.x,y:e.y,age:0,color:'#ffcb37',pop:true});
     }
@@ -430,8 +478,9 @@ function step(dt) {
 function paint() {
   ctx.drawImage(terrain,0,0,320,224);
   if(!running&&!locked) {
-    lineup().slice(0,3).forEach((e,i)=>{
-      e.d=82-i*28;
+    const count=paths.length===1?3:entryCount;
+    lineup().slice(0,count).forEach((e,i)=>{
+      e.d=paths.length===1?82-i*28:52;
       position(e);
       slime(e.x,e.y,e.n,false,0,false,false,e.kind);
     });

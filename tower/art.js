@@ -1,12 +1,34 @@
 'use strict';
 // Each row of five letters runs west to east, from abcde to pqrst.
-const routes = [
-  'abghmlqrsnijo','klgfabcdinst','pqlmhcdejo','fgbcdihmrsto','pklgbchmnide',
-  'abchgfklqrsto','klmhgfabcdejo','fabcdihmrsto','pqlghcdejot','abcdihglqrsto',
-  'fgbchmlqrsnijo','klqrmhgbcdijo','pklghmrsnidej','abgfklmhcdejo','fghcdinmrstoj',
-  'klgbchijot','pqrmlgbchide','abcdihmnsto','fabchglqrmnide','klmhgfabcdejot',
-  'pklqrmhcdij','abglmhcdejonst','fgbcdejinmrst','pqlkfabchmnst','klqrmhije',
-  'abchgfklmrsnijo','fklghmnide','pklgbcdihmrsto','abglqrmhcdejo','fgbchmlqrsnidej'
+// On branching maps, the common stretch sits between the entrances and exits.
+const routes=[
+  'abghmlqrsnijo','klgfabcdinst','pqlmhcdejo','fgbcdihmrsto',
+  'ab pql|ghmn|ide st',
+  'fg pq|lmhcdi|j no',
+  'abc pqlg|hmrsn|ide o',
+  'ab f|glmn|ihcde st',
+  'fgbch klqr|mn|ide st',
+  'afk pq|lghmn|ije ot',
+  'abg k pq|lmhi|de nst',
+  'f kl|gbc|dij hmnst',
+  'ab pql|ghmn|ide o st',
+  'abg fk|lqrm|hcdej not',
+  'ab f kl|ghmrsn|ij o',
+  'k pq|lghcd|e inst',
+  'fg k|lqrmhi|de j nst',
+  'abg k pq|lm|hcdij rsno',
+  'ab pqrml|ghcdin|o st',
+  'f kl|gbchmn|ide o st',
+  'ab f kl|ghcdin|o mrst',
+  'ab f pql|ghmn|ide oj st',
+  'abc pqrmlg|hi|de no',
+  'abg k pq|lmrsn|ide o',
+  'ab f|glqrmhi|de j no',
+  'abg fk pq|lmhi|de j nst',
+  'afg k pq|lmhi|de jo nst',
+  'abg k pq|lmhcd|e inst',
+  'a pklg|bchmn|ij o st',
+  'ab kf pql|ghmn|ide o st'
 ];
 const biomes = [
   // ground, grass, highlight, water, tree shadow, leaves, crown
@@ -220,16 +242,21 @@ function drawImpact({x,y,color,age,pop,from},reduced) {
   }
   ctx.restore();
 }
-function castle(x,y) {
+function castle(x,y,index=0) {
+  const [flag,roof,shade]=[
+    ['#ff4960','#ff5462','#bb324c'],
+    ['#3caaff','#55c4ff','#2469bb'],
+    ['#bf75ff','#d78cff','#8242b5']
+  ][index];
   oval(bg,x,y,19,5,'#65413288');
-  poly(bg,x,y,[[0,-32],[12,-30],[0,-25]],'#ff4960',ink);
+  poly(bg,x,y,[[0,-32],[12,-30],[0,-25]],flag,ink);
   box(bg,x-1,y-33,1,12,ink);
   for(const dx of [0,-11,11]) {
     const u=x+dx,v=dx?-11:-18;
     poly(bg,u,y,[[-6,v],[6,v],[6,1],[-6,1]],'#fff1cb',ink,1.4);
     box(bg,u+3,y+v+1,2,-v-1,'#bf98a0');
-    poly(bg,u,y,[[-8,v],[0,v-10],[8,v]],'#ff5462',ink,1.4);
-    poly(bg,u,y,[[0,v-8],[6,v-.7],[1,v-.7]],'#bb324c');
+    poly(bg,u,y,[[-8,v],[0,v-10],[8,v]],roof,ink,1.4);
+    poly(bg,u,y,[[0,v-8],[6,v-.7],[1,v-.7]],shade);
     oval(bg,u,y+v+4,1.3,2.5,ink);
   }
   oval(bg,x,y-3,4,5,'#975138',ink,1.4);
@@ -253,7 +280,7 @@ function pine(x,y,p,size) {
   }
   bg.restore();
 }
-function landscape(i,points,pads) {
+function landscape(i,paths,pads) {
   let seed=587+i;
   const rand=n=>Math.floor(((seed=seed*16807%2147483647)/2147483647)*n);
   const p=biomes[i%10].map(h=>'#'+h);
@@ -274,25 +301,40 @@ function landscape(i,points,pads) {
     rect(x,y,2+rand(6),2,p[1]);
     if(j%3===0) rect(x+2,y-2,2,2,p[2]);
   }
+  // Stroke all paths together so joins and forks have no seams across the sand.
+  const segments=new Map(),entries=new Set(),gates=new Map();
   bg.beginPath();
-  for(const [x,y] of points) bg.lineTo(x,y);
+  for(const path of paths) {
+    entries.add(path[0][1]);
+    gates.set(path.at(-1)[1],path.at(-1)[0]);
+    bg.moveTo(path[0][0],path[0][1]);
+    for(let j=1;j<path.length;j++){
+      const [x,y]=path[j-1],[u,v]=path[j];
+      bg.lineTo(u,v);
+      segments.set([x,y,u,v].join(','),[x,y,u-x,v-y]);
+    }
+  }
+  const edges=[...segments.values()];
   bg.lineJoin='round';
   for(const [w,color] of [[28,p[1]],[24,'#b87846'],[21,'#ffe696'],[17,'#f4c575']]) {
     bg.strokeStyle=color;
     bg.lineWidth=w;
     bg.stroke();
   }
-  for(let j=1;j<points.length;j++) {
-    const [x,y]=points[j-1],dx=points[j][0]-x,dy=points[j][1]-y;
+  for(const [x,y,dx,dy] of edges) {
     for(let k=0;k<12;k++) rect(x+dx*k/12+rand(10)-5,y+dy*k/12+rand(10)-5,3,2,k%2?'#eab365':'#ffda8b');
+    if(x<0&&entries.size>1)continue;
     const a=Math.sign(dx),b=Math.sign(dy);
     for(let k=-4;k<=4;k++) rect(x+dx/2-Math.abs(k)*a+k*b,y+dy/2-Math.abs(k)*b+k*a,3,3,'#cc8949');
+  }
+  if(entries.size>1)for(const y of entries)for(const x of [3,11]){
+    poly(bg,x,y,[[0,-6],[4,-6],[9,0],[4,6],[0,6],[5,0]],'#ffef90',ink,1.4);
   }
   // Cacti only grow in the dunes.
   const cactus=['...00....','..0220...','..0210.00','000210.20','020210010','01121110.','.002100..','..0210...','..0110...'];
   for(let y=20;y<210;y+=13) for(let x=9+rand(12);x<314;x+=12+rand(11)) {
     if(pads.some(t=>Math.hypot(t.x-x,t.y-y)<27) ||
-       points.some(([a,b],j)=>j && Math.abs(x-a)+Math.abs(x-points[j-1][0])+Math.abs(y-b)+Math.abs(y-points[j-1][1]) < 49+Math.abs(a-points[j-1][0])+Math.abs(b-points[j-1][1]))) continue;
+       edges.some(([a,b,dx,dy])=>Math.abs(x-a)+Math.abs(x-a-dx)+Math.abs(y-b)+Math.abs(y-b-dy)<49+Math.abs(dx)+Math.abs(dy))) continue;
     if(rand(4)) {
       if(i%10===4)sprite(bg,x-9,y-11,cactus,[p[4],p[5],p[6],'#764438'],2);
       else pine(x,y,p,.74+rand(40)/100);
@@ -301,7 +343,7 @@ function landscape(i,points,pads) {
       rect(x,y-2,2,6,'#ffdd56');
     }
   }
-  castle(...points.at(-1));
+  [...gates.keys()].sort((a,b)=>a-b).forEach((y,j)=>castle(gates.get(y),y,j));
   for(const {x,y} of pads) {
     oval(bg,x,y+2,13,12,'#724947',ink,1.2);
     oval(bg,x,y,13,12,'#fff0bc','#764333',1);
