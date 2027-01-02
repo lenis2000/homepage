@@ -1,4 +1,4 @@
-const version='factor-fort-v8';
+const version='factor-fort-v9';
 const assets=['./','./index.html','./towers.js','./art.js','./game.js','./manifest.webmanifest','./fort.svg'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(version);

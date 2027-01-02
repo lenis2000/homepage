@@ -8,10 +8,11 @@ let chosen=0, speed=1, running=false, locked=false, inspecting=null;
 let enemies=[], shots=[], effects=[], queue=[], delay=0, popped=0, lastEnd=0;
 const key='factor-fort-end';
 const saveKey='factor-fort-wave-v1';
+let mapStart,retryUsed=false;
 function checkpoint() {
   const placed=pads.map(({type,rank,spent})=>({type,rank,spent}));
   try {
-    localStorage.setItem(saveKey,JSON.stringify({stage,wave,lives,coins,stars,buffs,popped,towers:placed,layout:routes[stage]}));
+    localStorage.setItem(saveKey,JSON.stringify({stage,wave,lives,coins,stars,buffs,popped,mapStart,retryUsed,towers:placed,layout:routes[stage]}));
   } catch {}
 }
 function restore() {
@@ -20,6 +21,9 @@ function restore() {
     if(!save || !routes[save.stage])return;
     begin(save.stage);
     ({wave,lives,coins,stars,buffs,popped}=save);
+    retryUsed=save.retryUsed??false;
+    // Older checkpoints only recorded the current fort upgrades.
+    mapStart=save.mapStart??{stars,buffs:buffs.slice(),popped};
     if(save.layout!==routes[stage] && paths.length>1) {
       // Old pads no longer line up. Credit the old defense, less the original free Dart.
       const invested=save.towers.reduce((sum,t)=>sum+(t.type>=0?t.spent:0),0);
@@ -55,7 +59,7 @@ function closePanel() {
 dialog.oncancel=e=>{e.preventDefault(); closePanel()};
 function levels() {
   if(locked)return;
-  modal('New game','<p>Choose a starting map. After victory or defeat, take a 15-minute break.</p><div id="levels"></div>',[['Back']]);
+  modal('New game','<p>Choose a starting map. Your first defeat restarts that map. Victory or a second defeat starts a 15-minute break.</p><div id="levels"></div>',[['Back']]);
   routes.forEach((_,i)=>{
     const b=document.createElement('button');
     b.innerHTML=(i+1)+'<small>'+levelName(i)+'</small><small>'+campaign[i].length+' waves</small>';
@@ -84,7 +88,8 @@ $('#help').onclick=()=>modal('Defend the fort',`
   <p>Bats rush in packs. During Prime patrol, use Darts to turn odd primes into even numbers for Frost.</p>
   <p>Pick a tower and tap a +. Hold to see its reach and slide off to cancel. Tap a tower to upgrade or sell it. Before a wave you get a full refund.</p>
   <p>Dart hits any monster. Specialists wait until their rule applies. Open the guide to see each one.</p>
-  <p>Start on any map. Spend coins on this map and stars on upgrades for the whole run. Winning map 30 or losing all hearts starts a 15-minute break.</p>
+  <p>Start on any map. Spend coins on this map and stars on upgrades for the whole run. Your first defeat restarts the map from wave 1 with its original resources. Winning map 30 or losing again starts a 15-minute break.</p>
+  <p>Map retry · ${retryUsed?'Used':'Available'}</p>
   <small>1–9, 0 select towers · G opens the guide · Space starts or pauses · Tab and Enter operate buttons</small>`,
   (running||popped)&&!locked?[['End run',()=>modal('End this run?','<p>This starts the 15-minute break.</p>',[['Back'],['End run',()=>finish(false)]])],['Got it']]:[['Got it']]);
 function rule(i) {
@@ -140,6 +145,7 @@ function shop() {
 }
 $('#shop').onclick=shop;
 function begin(i) {
+  retryUsed=false;
   // Direct starts still afford one evenly distributed upgrade per skipped map.
   stars=0;
   for(let j=0;j<i;j++)stars+=prices[Math.floor(j/perks.length)];
@@ -169,6 +175,7 @@ function makePaths(layout) {
   }));
 }
 function loadMap(i) {
+  mapStart={stars,buffs:buffs.slice(),popped};
   stage=i;
   waves=campaign[i];
   wave=1;
@@ -405,6 +412,15 @@ function cooldown() {
   go.textContent='Next game in '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
   tip.textContent='Break time · The fort will reopen automatically.';
 }
+function defeat() {
+  if(retryUsed)return finish(false);
+  retryUsed=true;
+  const lostWave=wave;
+  ({stars,buffs,popped}=mapStart);
+  loadMap(stage);
+  checkpoint();
+  modal('One more try','<p>Map '+(stage+1)+' · You fell on wave '+lostWave+'. Your starting hearts, coins, towers and shop budget are restored.</p><p>This was your one retry for the campaign.</p>',[['Restart map']]);
+}
 function finish(won) {
   lastEnd=Date.now();
   try{localStorage.setItem(key,String(lastEnd))}catch{}
@@ -509,7 +525,7 @@ function step(dt) {
     else position(e);
   }
   if(paths.length>1)enemies.sort((a,b)=>(paths[a.lane].distance-a.d)-(paths[b.lane].distance-b.d));
-  if(lives<=0)return finish(false);
+  if(lives<=0)return defeat();
   effects=effects.filter(f=>(f.age+=dt)<.52);
   shots=shots.filter(s=>{
     if(s.target.n<=0)return false;
